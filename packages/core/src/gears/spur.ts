@@ -13,8 +13,10 @@ import { deg, involute, involuteInverse, pressureAngleAt, rad } from "./involute
 export const ADDENDUM_COEF = 1;
 /** Coefficiente di dedendum (addendum + gioco di testa 0,25). */
 export const DEDENDUM_COEF = 1.25;
-/** Ricoprimento minimo (docs/schema_json.md §5.3). */
+/** Ricoprimento consigliato: sotto si ha un avviso (docs/schema_json.md §5.3). */
 export const MIN_CONTACT_RATIO = 1.2;
+/** Ricoprimento minimo: sotto l'ingranamento è discontinuo (errore). */
+export const MIN_CONTACT_RATIO_ERROR = 1;
 /** Spessore minimo consigliato in testa al dente, in moduli. */
 export const MIN_TIP_THICKNESS_MODULE = 0.25;
 

@@ -10,6 +10,7 @@ import { type BevelPairGeometry, bevelPairGeometry } from "./gears/bevel";
 import { AXIS_INTERSECTION_TOL_MM, bevelLayout, spurLayout } from "./gears/layout";
 import {
   MIN_CONTACT_RATIO,
+  MIN_CONTACT_RATIO_ERROR,
   MIN_TIP_THICKNESS_MODULE,
   type SpurGearGeometry,
   type SpurPairGeometry,
@@ -58,7 +59,7 @@ export interface TransmissionAnalysis {
 
 export const TRANSMISSION_RULES = [
   "spur_pair: interasse calcolato = distanza tra gli alberi (scarto < 0,01 mm)",
-  "ingranaggi: sottotaglio, ricoprimento ≥ 1,2, spessore in testa",
+  "ingranaggi: sottotaglio, ricoprimento (errore < 1, avviso < 1,2), spessore in testa",
   "bevel_pair_90: tallone della ruota motrice alla distanza m·z2/2 dal vertice, fascia ≤ R/3",
 ] as const;
 
@@ -125,12 +126,7 @@ function checkSpur(
     );
   }
   checkGearTeeth(t.id, ["motrice", "condotta"], g.gears, t.module, warning, error);
-  if (g.contactRatio < MIN_CONTACT_RATIO) {
-    error(
-      "gear_contact_ratio_low",
-      `"${t.id}": ricoprimento ${fmt(g.contactRatio)} < ${MIN_CONTACT_RATIO}`,
-    );
-  }
+  checkContactRatio(t.id, g.contactRatio, warning, error);
   out.derived.push({
     id: t.id,
     kind: "spur_pair",
@@ -181,12 +177,7 @@ function checkBevel(
       );
     }
   });
-  if (g.contactRatio < MIN_CONTACT_RATIO) {
-    error(
-      "gear_contact_ratio_low",
-      `"${t.id}": ricoprimento ${fmt(g.contactRatio)} < ${MIN_CONTACT_RATIO}`,
-    );
-  }
+  checkContactRatio(t.id, g.contactRatio, warning, error);
   if (g.faceTooWide) {
     warning(
       "bevel_face_too_wide",
@@ -232,6 +223,26 @@ function checkGearTeeth(
       );
     }
   });
+}
+
+/** Ricoprimento: errore sotto 1 (ingranamento discontinuo), avviso sotto 1,2. */
+function checkContactRatio(
+  id: string,
+  contactRatio: number,
+  warning: (code: string, message: string) => void,
+  error: (code: string, message: string) => void,
+): void {
+  if (contactRatio < MIN_CONTACT_RATIO_ERROR) {
+    error(
+      "gear_contact_ratio_insufficient",
+      `"${id}": ricoprimento ${fmt(contactRatio)} < ${MIN_CONTACT_RATIO_ERROR}: l'ingranamento è discontinuo`,
+    );
+  } else if (contactRatio < MIN_CONTACT_RATIO) {
+    warning(
+      "gear_contact_ratio_low",
+      `"${id}": ricoprimento ${fmt(contactRatio)} < ${fmt(MIN_CONTACT_RATIO)} (consigliato per ruote stampate)`,
+    );
+  }
 }
 
 const fmt = (x: number): string => (Math.round(x * 1000) / 1000).toString().replace(".", ",");

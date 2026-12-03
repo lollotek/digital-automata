@@ -40,7 +40,7 @@ describe("verifiche delle coppie cilindriche (schema_json.md §5.3)", () => {
     expect(codes(spurDoc(12, 40, 0, 0))).toEqual(["warning:gear_undercut"]);
   });
 
-  it("denti appuntiti e ricoprimento insufficiente", () => {
+  it("denti appuntiti e ricoprimento: errore sotto 1, avviso sotto 1,2", () => {
     // 8/40 con x = 1 / −0,8: la ruota motrice si appuntisce (sa < 0) ed ε ≈ 1,12.
     const g = spurPairGeometry({
       module: 1,
@@ -52,10 +52,10 @@ describe("verifiche delle coppie cilindriche (schema_json.md §5.3)", () => {
     expect(g.contactRatio).toBeLessThan(1.2);
     expect(codes(spurDoc(8, 40, 1, -0.8))).toEqual([
       "error:gear_tip_pointed",
-      "error:gear_contact_ratio_low",
+      "warning:gear_contact_ratio_low",
     ]);
     // 8/8 con x = 1,2: teste accorciate, non appuntite, ma ε ≈ 0,61.
-    expect(codes(spurDoc(8, 8, 1.2, 1.2))).toEqual(["error:gear_contact_ratio_low"]);
+    expect(codes(spurDoc(8, 8, 1.2, 1.2))).toEqual(["error:gear_contact_ratio_insufficient"]);
   });
 
   it("spostamenti così negativi che la coppia non ingrana: errore, nessuna eccezione", () => {
