@@ -6,6 +6,7 @@ Ogni decisione ha un numero stabile. Le decisioni si **sostituiscono** (stato `s
 | --- | --- | --- |
 | D001–D013 | accettate | 2026-12-03 |
 | D014 | proposta | 2026-12-03 |
+| D015–D016 | accettate | 2026-12-03 |
 
 ---
 
@@ -50,3 +51,9 @@ Remote `origin`: `git@github.com:lollotek/digital-automata.git`. Le feature arri
 
 ### D014 — Forma come adapter di fabbricazione opzionale (proposta, da confermare con uno spike in M5)
 [Forma](https://github.com/wrong-nebula/forma) (kernel mesh in Rust, WASM ~0,8 MB, GPL-3.0) **non** sostituisce `manifold-3d` né il backend `build123d`: produce solo mesh poliedriche e STEP sfaccettati, e il progetto è molto giovane. Si valuta come **adapter opzionale** dietro l'IR di fabbricazione (parti decorative, gusci, testo in rilievo dei provini, export 3MF, anteprime PNG/SVG per le verifiche dell'AI) e come server MCP per lo sviluppo. La geometria dei componenti meccanici resta nel core TS (D008). Licenza: compatibile con l'uso personale (D001); se un giorno il tool venisse distribuito includendo Forma, andrebbe distribuito sotto GPL-3.0.
+
+### D015 — Merge delle PR solo su ok esplicito dell'utente
+Gli agenti AI possono aprire PR, correggere la CI e preparare il merge, ma eseguono `gh pr merge` **solo** dopo un ok esplicito dell'utente nella conversazione, dato per quella PR. Un ok non vale per le PR successive. In `.claude/settings.json` `git push` e `gh pr merge` sono in lista `ask`.
+
+### D016 — Nessuna migrazione 0.4 → 0.5; solo il framework di migrazione
+Non esistono progetti reali in formato 0.4, quindi la migrazione `0.4 → 0.5` prevista in M0 non si scrive. `packages/schema` fornisce il framework (`migrate()` con registro di passi `from → to`, rilevamento di cicli e versioni sconosciute, test). La prima migrazione reale nascerà con il primo cambio di schema dopo la 0.5.0 (regola 4 di `AGENTS.md`).

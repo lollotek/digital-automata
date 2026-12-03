@@ -46,24 +46,47 @@
 
 ### 3.1 Tipi di meccanismo e loro uscite
 
-| `kind` | Parametri principali | Uscite collegabili (`member`) |
+Campi comuni a tutti i meccanismi: `id`, `kind`, `enabled`, `placement`, `shaft_id`, `axial_position`, `u_axis` e, facoltativi, `layer` (intero ≥ 0) e `phase_offset_deg`.
+
+| `kind` | Parametri | Uscite collegabili (`member`) |
 | --- | --- | --- |
-| `crank_direct` | raggio | `crank` |
-| `eccentric` | eccentricità, raggio collare, direzione guida | `follower` |
-| `scotch_yoke` | raggio manovella, direzione guida | `slider` |
-| `slider_crank` | manovella, biella, offset guida, direzione guida | `slider`, `rod` |
-| `slotted_lever` | manovella, posizione perno leva, lunghezza leva | `lever` |
-| `four_bar` | `crank`, `coupler`, `rocker`, `ground_pivot`, `assembly_branch`, `coupler_point` | `crank`, `coupler`, `coupler_point`, `rocker` |
-| `radial_cam` | raggio base, cedente, fasi | `follower` |
-| `multi_phase_wave` | stadio (uno dei tipi sopra), `segment_count`, `phase_step_deg`, passo | `segment_<n>` |
+| `crank_direct` | `radius` | `crank` |
+| `eccentric` | `eccentricity`, `collar_radius`, `direction` (guida nel piano `[u, v]`) | `follower` |
+| `scotch_yoke` | `crank_radius`, `direction` | `slider` |
+| `slider_crank` | `crank`, `rod`, `guide_offset`, `direction` | `slider`, `rod` |
+| `slotted_lever` | `crank`, `lever_pivot` (`[u, v]`), `lever_length` | `lever` |
+| `four_bar` | `crank`, `coupler`, `rocker`, `ground_pivot` (`[u, v]`), `assembly_branch` (`open` / `crossed`), `coupler_point` facoltativo (`along`, `normal`) | `crank`, `coupler`, `coupler_point`, `rocker` |
+| `radial_cam` | `base_radius`, `follower`, `phases` | `follower` |
+| `multi_phase_wave` | `stage` (`eccentric`, `scotch_yoke` o `four_bar` con i loro parametri), `segment_count` (≥ 2), `phase_step_deg`, `pitch` | `segment_<n>` |
+
+**Cedente della camma (`follower`):** `motion` (`translating` / `oscillating`), `contact` (`knife` / `roller` / `flat`), `return` (`gravity` / `spring_external` / `positive`); `roller_radius` obbligatorio con `contact: "roller"`; `direction` (e `offset` facoltativo) per il traslante; `pivot` e `arm_length` per l'oscillante.
+
+**Fasi (`phases[]`):** `from_deg`, `to_deg`, `law` (`dwell`, `cycloidal`, `harmonic`, `polynomial_345`, `drop`, `snap`), `to_lift`.
 
 ### 3.2 Tipi di trasmissione
 
-| `kind` | Note |
-| --- | --- |
-| `spur_pair` | `design_mode`: `from_teeth` o `from_center_distance`; spostamenti di profilo `profile_shift_*` |
-| `rack_pinion` | uscita lineare: la cremagliera è collegabile come uscita (`member: "rack"`) |
-| `bevel_pair_90` | alberi a 90° con assi che si intersecano; denti diritti |
+Campi comuni: `id`, `kind`, `axial_position`, `module`, `pressure_angle_deg`, `face_width`, `driver_shaft_id`.
+
+| `kind` | Parametri | Note |
+| --- | --- | --- |
+| `spur_pair` | `driven_shaft_id`, `design_mode` (`from_teeth` / `from_center_distance`), `teeth_driver`, `teeth_driven`, `profile_shift_driver`, `profile_shift_driven` | denti ≥ 5 |
+| `rack_pinion` | `teeth_pinion`, `profile_shift_pinion`, `rack_direction` (3D, perpendicolare all'albero), `rack_length` | uscita lineare: la cremagliera è collegabile (`member: "rack"`) |
+| `bevel_pair_90` | `driven_shaft_id`, `teeth_driver`, `teeth_driven` | alberi a 90° con assi che si intersecano; denti diritti |
+
+### 3.3 Altri campi ed enum
+
+* **`mount.exit_ports[]`:** `id`, `shape` (`cylinder` con `radius` e `length`, oppure `box` con `size`), `mode` (`boolean_subtract` = foro reale nel supporto, `translucent` = solo anteprima), `position`, `axis`.
+* **`drives[]`:** `kind` (`crank` / `motor`), `shaft_id`, `shaft_end` (`min` / `max`, estremità di `span` su cui agisce), `rpm`, `direction` (`cw` / `ccw`).
+* **`shafts[].material`:** `printed`, `steel_rod`, `brass_rod`, `wood_dowel`.
+* **`placement`:** `internal`, `external`, `mount`. **`joint_type`:** `running_fit`, `sliding_fit`, `press_fit`, `gear_mesh`, `fixed`.
+* **`parts[].attach`:** esattamente una forma tra `{ "mount": true }`, `{ "shaft_id" }`, `{ "mechanism_id", "member" }`, `{ "transmission_id", "member" }`.
+* **`parts[].proxy`:** `anchor` (`center` / `min_corner`), `offset` e `shape`: `box` (`size`), `cylinder` (`radius`, `height`, `axis`), `plane` (`size` 2D, `normal`).
+* **`parts[].fabrication`:** `process` (`fdm`, `resin`, `laser_panels`, `cnc`, `commercial`), `exports` (`stl`, `3mf`, `step`, `svg`, `dxf`, `blender`).
+* **`motions[]`:** `target` (`mechanism_id`, `member`), `kind` (`rotate`, `oscillate`, `translate`, `path`) e **una sola** tra `keys` (≥ 2 chiavi `theta_deg`, `value`, `law` facoltativa: `linear`, `hold`, `smooth`, `fast`) e `params` (`amplitude_deg`, `amplitude_mm`, `period_deg`, `phase_deg`, `return_ratio`, `ratio`).
+* **`calibration_tests[]`:** `process` (`fdm`, `resin`, `laser`, `cnc`), `marker_style` (`embossed` / `notches`), `parameters[]` (`name` = nome di tolleranza globale, `series` ≥ 2 valori, `selected` = valore della serie o `null`), `applied_to_global`.
+* Gli oggetti sono **chiusi**: un campo sconosciuto è un errore di schema.
+
+Lo schema eseguibile è `packages/schema/src/automa.ts` (Zod); `packages/schema/generated/automa.schema.json` ne è la versione JSON Schema (draft 2020-12), usata anche dal backend.
 
 ---
 
@@ -349,8 +372,8 @@ Il risultato della validazione (stato, allarmi con angolo `θ` critico) è un **
 ## 6. Versioni e migrazioni
 
 * `schema_version` segue semver: cambi incompatibili → nuova minor finché si è in `0.x`.
-* Ogni cambio di versione ha una migrazione `vN → vN+1` in `packages/schema/migrations`, con test che migrano i fixture della versione precedente.
-* Migrazione `0.4.0 → 0.5.0`: `drives[].position` rimosso (il drive è sull'albero); `ratio` e `center_distance_mm` rimossi (derivati); `collision.status` rimosso; `gear_backlash_radial` → `gear_backlash_circular`; `overrides` da mappa a lista; enum `*_or_*` sostituiti; `calibration_tests` per parametro; ingranaggi spostati da `mechanisms` a `transmissions`.
+* Ogni cambio di versione ha una migrazione `vN → vN+1` registrata in `packages/schema/src/migrations/index.ts`, con test che migrano i fixture della versione precedente. `pnpm validate` e il caricamento nella PWA applicano le migrazioni prima di validare.
+* **Nessuna migrazione `0.4.0 → 0.5.0` (D016):** non esistono progetti 0.4. Per memoria, le differenze erano: `drives[].position` rimosso (il drive è sull'albero); `ratio` e `center_distance_mm` rimossi (derivati); `collision.status` rimosso; `gear_backlash_radial` → `gear_backlash_circular`; `overrides` da mappa a lista; enum `*_or_*` sostituiti; `calibration_tests` per parametro; ingranaggi spostati da `mechanisms` a `transmissions`.
 
 ---
 

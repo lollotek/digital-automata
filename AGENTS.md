@@ -6,13 +6,13 @@
 
 ## Stato del progetto
 
-Fase di documentazione (**v0.5**). Il codice parte dalla **Milestone 0** di `docs/roadmap.md`. Le sezioni **Struttura** e **Comandi** vanno aggiornate e verificate in M0 man mano che gli script vengono creati.
+Documentazione **v0.5**; **Milestone 0** (fondamenta) implementata: monorepo, schema Zod e validazione, shell PWA con Impostazioni, backend `/api/health`, script worktree, CI. Prossima: **M1** (core cinematico) di `docs/roadmap.md`.
 
 ## Documenti da leggere prima di lavorare
 
 Consulta sempre la documentazione in `docs/` prima di proporre o implementare modifiche:
 
-- `docs/decisions.md` — decisioni architetturali vincolanti (`D001`–`D014`). **Non contraddirle**: se serve cambiarne una, proponi una nuova decisione che superi la precedente.
+- `docs/decisions.md` — decisioni architetturali vincolanti (`D001`–`D016`). **Non contraddirle**: se serve cambiarne una, proponi una nuova decisione che superi la precedente.
 - `docs/spec.md` — requisiti funzionali, catalogo meccanismi, moti desiderati, gravità, esportazioni e casi d'uso.
 - `docs/architecture.md` — stack tecnologico, moduli del monorepo, pipeline di export, viewport line-art, integrazione Blender.
 - `docs/schema_json.md` — formato `automa.json`, convenzioni geometriche, regole di validazione e valori attesi dell'esempio (test di regressione).
@@ -32,38 +32,49 @@ Consulta sempre la documentazione in `docs/` prima di proporre o implementare mo
    - documentazione in `docs/schema_json.md`.
 5. **Flusso Git e Worktree (D011, D013):**
    - `main` deve restare sempre verde; nessun commit diretto di feature su `main`.
-   - Ogni feature vive in un git worktree dedicato (`..\digital-automata-wt\<nome>`, branch `feat/...`, `fix/...`, `docs/...`, `chore/...`).
+   - Ogni feature vive in un git worktree dedicato creato con `pnpm wt:new` (`..\digital-automata-wt\<type>-<nome>`, branch `feat/...`, `fix/...`, `docs/...`, `chore/...`).
    - Commit in formato *Conventional Commits* (es. `feat(core): aggiungi solutore scotch_yoke`).
    - Integrazione in `main` tramite PR su `origin` (`git@github.com:lollotek/digital-automata.git`) solo con `pnpm check` e CI verdi.
+   - **Merge (D015):** un agente può fare il merge di una PR solo dopo un ok esplicito dell'utente per quella PR.
 6. **Lingua e naming:**
    - Documentazione, messaggi di commit descrittivi e interfaccia utente in **italiano**.
    - Identificatori di codice, tipi, chiavi JSON ed enum in **inglese** (`camelCase` in TS, `snake_case` in schema JSON e Python).
 7. **Rigenerabile vs manuale:** non sovrascrivere mai parti marcate `locked_manual_edits: true` o sezionate in Blender; segnalare sempre tramite report d'impatto.
 
-## Struttura del repository (target M0)
+## Struttura del repository
 
 ```text
 digital-automata/
 ├─ AGENTS.md / CLAUDE.md   # istruzioni operative per agenti AI
+├─ .claude/                # impostazioni Claude Code, hook di formattazione, skill di progetto
+├─ .github/workflows/      # CI (pnpm check, validate, E2E)
 ├─ docs/                   # documentazione di progetto (v0.5)
+├─ scripts/                # check.mjs, dev.mjs, worktree.mjs, format-hook.mjs
 ├─ packages/
-│  ├─ schema/              # Zod → automa.schema.json, migrazioni, CLI validate
-│  ├─ core/                # grafo cinematico, meccanismi, ingranaggi, camme, gravità, collisioni, sintesi
-│  └─ fabrication/         # profili 2D, tolleranze, provini, IR di fabbricazione, SVG/DXF/STL
+│  ├─ schema/              # Zod → generated/*.schema.json, regole, migrazioni, CLI validate, Settings
+│  ├─ core/                # (M1) grafo cinematico, meccanismi, ingranaggi, camme, gravità, collisioni
+│  └─ fabrication/         # (M5) profili 2D, tolleranze, provini, IR, SVG/DXF/STL
 ├─ apps/
-│  └─ web/                 # PWA React 19 + Three.js (R3F) + Zustand + Tailwind/shadcn
-├─ backend/                # Python 3.12 (uv) + FastAPI + build123d (STEP)
-├─ blender/                # Addon bpy (import unidirezionale + manifest)
+│  └─ web/                 # PWA React 19 + Vite + Tailwind/shadcn + Zustand (Three.js/R3F da M3); e2e/ Playwright
+├─ backend/                # Python 3.12 (uv) + FastAPI (build123d da M5); tests/ pytest
+├─ blender/                # (M8) addon bpy
 └─ fixtures/               # automa.json di riferimento per test di regressione
 ```
 
-## Comandi standard (da implementare in M0)
+## Comandi
 
-- `pnpm dev` — avvia PWA e backend locale in sviluppo (porte isolate per worktree via `.env.local`).
-- `pnpm check` — esegue format/lint (Biome + Ruff), typecheck e test unitari/proprietà/schema (Vitest + pytest).
-- `pnpm test:e2e` — esegue i test E2E e di regressione visiva con Playwright.
-- `pnpm validate <file>` — valida un `automa.json` (schema + regole cinematiche) da CLI headless.
-- `pnpm wt:new <nome>` / `pnpm wt:rm <nome>` — crea o rimuove un worktree con porte dedicate.
+| Comando | Cosa fa |
+|---|---|
+| `pnpm dev` | PWA (Vite) + backend (uvicorn `--reload`) sulle porte di `.env.local` |
+| `pnpm check` | Biome, typecheck, Vitest, Ruff, pytest (`pnpm check:ts` / `pnpm check:py` per una metà) |
+| `pnpm test:e2e` | Playwright sulla build di produzione (porta `WEB_PORT + 1000`) |
+| `pnpm validate <file…> [--json]` | valida `automa.json` (migrazione + schema + regole strutturali) |
+| `pnpm schema:gen` | rigenera `packages/schema/generated/*.schema.json` |
+| `pnpm format` | formatta con Biome |
+| `pnpm wt:new <nome> [--type feat\|fix\|docs\|chore]` | crea worktree + branch, porte dedicate, installa le dipendenze |
+| `pnpm wt:rm <nome> [--type …] [--delete-branch]` / `pnpm wt:list` | rimuove / elenca i worktree |
+
+Backend da solo: `uv --directory backend run pytest`, `uv --directory backend run ruff check`.
 
 ## Definition of Done
 
@@ -76,5 +87,6 @@ Una feature è completa solo quando:
 ## Ambiente locale (Windows / PowerShell)
 
 - Sistema operativo: Windows con PowerShell.
-- Toolchain: Node.js + `pnpm` (gestione workspace TS), Python 3.12 + `uv` (gestione `backend/`), `gh` (GitHub CLI per PR e CI).
+- Toolchain: Node.js 24 + `pnpm` (versione fissata in `package.json` → `packageManager`, attivata con `corepack enable`; se `pnpm` non è nel PATH usa `corepack pnpm …`), Python 3.12 + `uv` (gestione `backend/`), `gh` (GitHub CLI per PR e CI).
+- Hook git (lefthook, installati da `pnpm install`): pre-commit formatta i file in stage, pre-push esegue `pnpm check`.
 - Per verifiche visive della PWA usare Playwright o browser subagent; dalla M8 usare **Blender MCP** per ispezionare la scena Blender.
