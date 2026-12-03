@@ -19,7 +19,7 @@ export function readEnvFile(dir, file = ".env.local") {
   return env;
 }
 
-/** Porte del worktree: `.env.local`, poi variabili d'ambiente, poi predefinite. */
+/** Porte del worktree. Precedenza: variabili d'ambiente, poi `.env.local`, poi predefinite. */
 export function worktreePorts(dir) {
   const env = { ...readEnvFile(dir), ...pick(process.env, ["WEB_PORT", "API_PORT"]) };
   return {
