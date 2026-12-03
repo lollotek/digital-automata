@@ -70,11 +70,11 @@ flowchart LR
 2. **`packages/core`** (TS puro, nessuna dipendenza da DOM o React, eseguibile in Node e in Web Worker):
    * **grafo cinematico**: drive → alberi → trasmissioni → meccanismi → uscite → parti; calcolo di rapporti, versi e periodo macchina;
    * **solutori** per ogni tipo di meccanismo (forma chiusa dove esiste), con diagnostica (Grashof, angolo di trasmissione, chiusura);
-   * **ingranaggi**: evolvente, spostamento di profilo, sottotaglio, ricoprimento, gioco; cremagliera; conici (cono primitivo, approssimazione di Tredgold);
+   * **ingranaggi**: evolvente, spostamento di profilo, sottotaglio, ricoprimento, gioco; cremagliera; conici (cono primitivo, approssimazione di Tredgold; in M1–M5 inviluppo conico per cinematica/collisioni, in M7 solidi dentati 3D nel backend via parametri IR);
    * **camme**: leggi di moto, profilo per ogni cedente, angolo di pressione, raggio di curvatura;
    * **gravità**: verifiche analitiche (D006);
    * **collisioni**: inviluppi, campionamento adattivo, report per angolo;
-   * **sintesi** (Milestone 5): catalogo dei candidati e dimensionamento.
+   * **sintesi** (Milestone 6): catalogo dei candidati e dimensionamento.
 3. **`packages/fabrication`:** profili 2D con tolleranze applicate, raccordi, provini, **IR di fabbricazione** (profili + operazioni), export SVG/DXF/STL.
 4. **`apps/web`:** editor, timeline, viewport, impostazioni. Il calcolo del ciclo completo e delle collisioni gira in un **Web Worker** per non bloccare l'interfaccia.
 5. **`backend/`:** riceve l'IR, costruisce i solidi, restituisce STEP (e STL ad alta qualità per i conici).
@@ -87,7 +87,7 @@ flowchart LR
 * Camera **ortografica** con `OrbitControls`; Home = vista isometrica (azimut 45°, elevazione ≈ 35,26°).
 * Ogni oggetto ha tre livelli di rendering:
   1. **superfici** bianche che scrivono solo la profondità (oppure semitrasparenti in vista esplosa);
-  2. **spigoli visibili** (`EdgesGeometry` con soglia d'angolo, linee spesse `LineSegments2`) con test di profondità normale;
+  2. **spigoli visibili** (`EdgesGeometry` con soglia d'angolo + pass di silhouette/contorno per superfici curve come alberi, cilindri e rulli, linee spesse `LineSegments2`) con test di profondità normale;
   3. **spigoli nascosti** con test di profondità invertito (`GreaterDepth`), materiale tratteggiato e opacità ridotta.
 * Lo stile del livello 3 viene da **Impostazioni** (`hidden` / `dashed_translucent` / `dashed` / `visible`), come colori, spessori e soglia d'angolo.
 * Evidenziazione: colore dedicato sulla selezione e sugli elementi in allarme (collisione, angolo critico).
@@ -107,7 +107,7 @@ flowchart LR
     FAB --> PKG["Pacchetto Blender<br/>(automa.json + mesh + manifest)"]
 ```
 
-* **IR di fabbricazione:** per ogni parte, profili 2D (polilinee ad alta risoluzione + archi dove esatti), operazioni (estrusione, foro calibrato, piatto a D, gola, smusso), materiale e processo. Il backend non ricalcola la cinematica.
+* **IR di fabbricazione:** per ogni parte, profili 2D (polilinee ad alta risoluzione + archi dove esatti), operazioni (estrusione, fori calibrati, piatto a D, gola, smusso), materiale e processo. Il backend non ricalcola la cinematica e resta **stateless via HTTP**: la PWA invia l'IR (ed eventuali mesh) nel payload POST e riceve i file generati (STEP/zip) da salvare tramite File System Access API, senza dipendere da percorsi assoluti su disco.
 * Il **manifest** del pacchetto Blender elenca ogni parte con `id`, hash dei parametri che l'hanno generata e trasformazione: serve al report d'impatto.
 
 ---

@@ -98,7 +98,7 @@ flowchart TD
   * `from_center_distance` — interasse imposto dagli alberi + rapporto desiderato → combinazioni proposte, con spostamento di profilo per chiudere l'interasse.
 
   Controlli: sottotaglio (pochi denti), ricoprimento > 1,2, gioco applicato. Il rapporto è sempre **derivato** dai denti.
-* **Camme:** profilo esatto dalla legge di moto e dal cedente; controlli di **angolo di pressione** (avviso/critico configurabili, applicati alla corsa spinta dalla camma), **raggio di curvatura** rispetto al rullo (no sottotaglio del profilo), forma del profilo per `drop` (caduta su arco breve) e `snap` (gradino, solo con ritorno per gravità o molla).
+* **Camme:** profilo esatto dalla legge di moto e dal cedente; controlli di **angolo di pressione** (avviso/critico configurabili, applicati alla corsa spinta dalla camma), **raggio di curvatura** rispetto al rullo (no sottotaglio del profilo), forma del profilo per `drop` (discesa con legge cicloidale su arco breve, soggetta a verifica di gravità) e `snap` (gradino/rampa di scarico rapido compatibile con la geometria del cedente, ammesso solo con ritorno per gravità o molla).
 
 ### 3.4 Gravità
 

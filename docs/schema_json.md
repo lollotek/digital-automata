@@ -12,10 +12,16 @@
 
 * **Lunghezze** in mm; **angoli** in gradi; **tempo** in s; accelerazioni in mm/s².
 * **Sistema di riferimento** destro `(X, Y, Z)`, origine al centro della base del supporto. Piedistallo: `Z` verso l'alto. Parete: `Y` uscente dalla parete, `Z` verso l'alto.
-* **Verso di rotazione:** `ccw` = positivo secondo la regola della mano destra attorno al vettore `axis` (cioè antiorario guardando dalla punta del vettore verso l'origine); `cw` = negativo.
+* **Verso di rotazione e avanzamento di `θ`:** `ccw` = positivo secondo la regola della mano destra attorno al vettore `axis` (cioè antiorario guardando dalla punta del vettore verso l'origine); `cw` = negativo. Sulla timeline, `θ ∈ [0, periodo macchina]` avanza nel verso dichiarato dal drive collegato a `timeline.master_shaft_id`.
 * **Piano di un meccanismo:** perpendicolare all'albero d'ingresso, origine sull'asse dell'albero alla quota `axial_position`; asse locale `u` dichiarato (`u_axis`), `v = axis × u`. Coordinate locali `[u, v]`.
-* **Fasi:** gli angoli delle camme sono riferiti al **loro** albero; le chiavi dei moti sono riferite a `θ` dell'albero principale, su `[0, periodo macchina)`.
-* **Corse delle camme:** `to_lift` è la posizione **assoluta** del cedente a fine fase (0 = cerchio base).
+* **Sistema di riferimento dei `member` collegabili (`parts[].attach`):**
+  * `crank`, `rocker`, `lever`: origine sul perno fisso (o asse dell'albero), asse locale `u'` lungo il membro verso l'estremità mobile, asse `w'` parallelo a `axis`;
+  * `coupler`, `rod`: origine sul perno lato manovella, asse locale `u'` verso il perno opposto, `w'` parallelo a `axis`;
+  * `coupler_point`: origine nel punto di biella (`along`, `normal` nel frame di `coupler`), orientamento solidale alla biella;
+  * `follower`, `slider`, `rack`: origine sul punto di riferimento del cedente/cursore (centro rullo o contatto a lift 0 + corsa), asse `u'` lungo la direzione di traslazione (o lungo la leva per cedente oscillante);
+  * `segment_<n>`: frame del rispettivo membro d'uscita dello stadio `n` (0-indexed) traslato lungo `axis` di `n × pitch`.
+* **Fasi e chiavi:** gli angoli delle camme sono riferiti al **loro** albero su `[0, 360]`; le chiavi dei `motions` sono riferite a `θ` dell'albero principale sull'intervallo chiuso `[0, periodo macchina]` (con `valore(0) == valore(periodo macchina)` per moti ciclici).
+* **Corse delle camme:** `to_lift` è la posizione **assoluta** del cedente a fine fase (0 = cerchio base). La legge `drop` usa profilo cicloidale su arco breve (soggetto a verifica di gravità); `snap` definisce un gradino/rampa di scarico rapido compatibile con il cedente, ammesso solo con ritorno `gravity` o `spring_external`.
 * **Identificatori:** stringhe `snake_case` uniche e stabili; i riferimenti usano sempre gli `id`.
 * **Enum:** solo valori singoli (niente `X_or_Y`).
 
@@ -27,7 +33,7 @@
 | --- | --- |
 | `schema_version`, `meta` | versione semver dello schema, nome, date, note |
 | `world` | gravità (direzione + modulo) |
-| `mount` | tipo (`pedestal` / `wall`), dimensioni, `safe_zone`, `forbidden_zones`, `exit_ports` |
+| `mount` | tipo (`pedestal` / `wall`), dimensioni, `panels` (opzionale: spessore e denti per `laser_panels`), `safe_zone`, `forbidden_zones`, `exit_ports` |
 | `timeline` | albero principale, passo base di campionamento |
 | `tolerances`, `fasteners`, `calibration_tests` | giochi globali e override, raccordi stampabili, provini |
 | `drives` | sorgente di moto collegata a un albero |
@@ -47,7 +53,7 @@
 | `scotch_yoke` | raggio manovella, direzione guida | `slider` |
 | `slider_crank` | manovella, biella, offset guida, direzione guida | `slider`, `rod` |
 | `slotted_lever` | manovella, posizione perno leva, lunghezza leva | `lever` |
-| `four_bar` | `crank`, `coupler`, `rocker`, `ground_pivot`, `assembly_branch`, `coupler_point` | `crank`, `coupler`, `rocker` |
+| `four_bar` | `crank`, `coupler`, `rocker`, `ground_pivot`, `assembly_branch`, `coupler_point` | `crank`, `coupler`, `coupler_point`, `rocker` |
 | `radial_cam` | raggio base, cedente, fasi | `follower` |
 | `multi_phase_wave` | stadio (uno dei tipi sopra), `segment_count`, `phase_step_deg`, passo | `segment_<n>` |
 
@@ -79,6 +85,7 @@ Piedistallo con manovella a sinistra. L'albero principale porta un pignone e, al
   "mount": {
     "kind": "pedestal",
     "size": [180.0, 110.0, 70.0],
+    "panels": { "thickness": 5.0, "finger_width": 12.0 },
     "safe_zone": { "min": [-80.0, -48.0, 5.0], "max": [80.0, 48.0, 65.0] },
     "forbidden_zones": [
       { "id": "battery_bay", "box": { "min": [40.0, -48.0, 5.0], "max": [80.0, -30.0, 25.0] } }
@@ -134,7 +141,7 @@ Piedistallo con manovella a sinistra. L'albero principale porta un pignone e, al
   "fasteners": {
     "printable_retainers": [
       { "id": "dflat_main", "target_shaft_id": "shaft_main", "kind": "d_shaft", "flat_depth": 0.8, "span": [-40.0, 100.0] },
-      { "id": "circlip_main_right", "target_shaft_id": "shaft_main", "kind": "circlip", "axial_position": 84.0, "groove_width": 1.4, "groove_depth": 0.6 }
+      { "id": "circlip_main_right", "target_shaft_id": "shaft_main", "kind": "circlip", "axial_position": 78.0, "groove_width": 1.4, "groove_depth": 0.6 }
     ]
   },
   "calibration_tests": [
@@ -289,7 +296,7 @@ Piedistallo con manovella a sinistra. L'albero principale porta un pignone e, al
     },
     {
       "id": "part_pedestal_shell",
-      "placement": "internal",
+      "placement": "mount",
       "attach": { "mount": true },
       "joint_type": "fixed",
       "proxy": { "shape": "box", "size": [180.0, 110.0, 70.0], "anchor": "min_corner", "offset": [-90.0, -55.0, 0.0] },
@@ -331,7 +338,7 @@ Piedistallo con manovella a sinistra. L'albero principale porta un pignone e, al
 3. **Trasmissioni:** la distanza tra gli assi coincide con l'interasse calcolato (scarto < 0,01 mm); sottotaglio segnalato se i denti scendono sotto il limite senza spostamento di profilo; ricoprimento ≥ 1,2. Con `from_center_distance` il sistema propone le combinazioni e salva solo quella scelta.
 4. **Meccanismi:** chiusura del 4-bar su tutto il periodo; angolo di trasmissione; angolo di pressione sulle corse spinte dalla camma; raggio di curvatura ≥ raggio del rullo; `snap` ammesso solo con `return` `gravity` o `spring_external`.
 5. **Gravità:** distacco del cedente, orientamento del ritorno, report dell'rpm massimo.
-6. **Volumi:** parti interne dentro `safe_zone`; nessuna intersezione con `forbidden_zones`; parti esterne fuori dal supporto salvo passaggio da un `exit_port`; collisioni tra parti in moto sul periodo macchina.
+6. **Volumi:** parti con `placement: "internal"` dentro `safe_zone`; parti con `placement: "mount"` rappresentano il supporto/guscio stesso (escluse dal controllo `safe_zone`); nessuna intersezione con `forbidden_zones`; parti con `placement: "external"` fuori dal supporto salvo passaggio da un `exit_port`; collisioni tra parti in moto sul periodo macchina.
 7. **Raccordi:** `d_shaft` e `circlip` solo su alberi con `material: "printed"`.
 8. **Tolleranze:** valore effettivo = override per `target_id` (+ `joint_type`) se presente, altrimenti globale.
 
