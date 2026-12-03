@@ -4,6 +4,7 @@ import { analyzeProject, solvePlanar } from "@da/core";
 import { type Automa, Mechanism } from "@da/schema";
 import { beforeEach, describe, expect, it } from "vitest";
 import { defaultFor, type Schema, unionOptions } from "../project/schemaForm";
+import { useProject } from "../project/store";
 import { motionTracks, timelineMarkers } from "../timeline/markers";
 import { clampTheta, degreesPerSecond, useTimeline, wrapTheta } from "../timeline/store";
 import {
@@ -85,7 +86,10 @@ describe("forme dei meccanismi", () => {
     expect(links).toHaveLength(3);
     expect(shapes.filter((s) => s.kind === "joint")).toHaveLength(3);
     expect(shapes.filter((s) => s.kind === "pivot")).toHaveLength(2);
-    expect(couplerTrace(leg)?.length).toBe(180);
+    const [trace, ...rest] = couplerTrace(leg);
+    expect(rest).toEqual([]);
+    expect(trace?.closed).toBe(true);
+    expect(trace?.pts).toHaveLength(180);
   });
 
   it("posa che non si chiude: manovella in allarme, nessun membro", () => {
@@ -95,6 +99,10 @@ describe("forme dei meccanismi", () => {
     const shapes = mechanismShapes(leg, pose, 4);
     expect(shapes.some((s) => s.kind === "line" && s.role === "alarm")).toBe(true);
     expect(shapes.some((s) => s.kind === "line" && s.role === "link")).toBe(false);
+    // Si chiude solo su due archi (|A - G| tra 10 e 70 mm): due tratti aperti, nessuna corda.
+    const traces = couplerTrace(leg);
+    expect(traces).toHaveLength(2);
+    expect(traces.every((t) => !t.closed && t.pts.length > 10)).toBe(true);
   });
 });
 
@@ -134,6 +142,25 @@ describe("timeline", () => {
       ["four_bar_transmission_angle", 0],
       ["four_bar_transmission_angle", 360],
     ]);
+    // Un problema non legato a una manovella resta anche alla fine esatta del periodo.
+    report.issues.push({
+      code: "motion_peak",
+      severity: "warning",
+      path: "motions[1]",
+      message: "scarto massimo a fine periodo",
+      theta_deg: 720,
+    });
+    expect(timelineMarkers(report, 720).at(-1)).toMatchObject({
+      code: "motion_peak",
+      thetaDeg: 720,
+    });
+  });
+
+  it("aprire un progetto riporta la timeline a 0 e ferma la riproduzione", () => {
+    state().setTheta(300, 720);
+    state().setPlaying(true);
+    useProject.getState().load(example() as unknown as Record<string, unknown>, null);
+    expect(state()).toMatchObject({ thetaDeg: 0, playing: false });
   });
 
   it("tracce dei moti: curve solo per i moti valutabili", () => {

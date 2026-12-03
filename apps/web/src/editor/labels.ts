@@ -220,6 +220,18 @@ export const KIND_LABELS: Record<string, string> = {
   path: "traiettoria",
 };
 
+/** Membri dei meccanismi (valori scalari mostrati sotto la vista 2D). */
+export const MEMBER_LABELS: Record<string, string> = {
+  crank: "manovella",
+  coupler: "biella",
+  rocker: "bilanciere",
+  lever: "leva",
+  rod: "biella",
+  slider: "corsoio",
+  follower: "cedente",
+  coupler_point: "punto di biella",
+};
+
 /** Titolo dell'elemento selezionato: sezione, id e tipo. */
 export function itemTitle(doc: ProjectDoc, path: Path): string {
   const section = SECTIONS.find((s) => s.key === path[0]);

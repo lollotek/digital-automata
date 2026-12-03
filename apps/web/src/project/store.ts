@@ -6,6 +6,7 @@
 import { MECHANISM_MEMBERS } from "@da/schema";
 import { temporal } from "zundo";
 import { create } from "zustand";
+import { useTimeline } from "../timeline/store";
 import type { ProjectDoc } from "./io";
 import { serializeProject } from "./io";
 import { getIn, insertAfter, isPrefix, type Path, removeAt, setIn } from "./paths";
@@ -106,6 +107,7 @@ export const useProject = create<ProjectState>()(
       load: (doc, file, migratedFrom = null) => {
         set({ doc, file, savedText: serializeProject(doc), migratedFrom, selection: ["meta"] });
         useProject.temporal.getState().clear();
+        useTimeline.getState().reset();
       },
       edit: (path, value) => {
         const { doc } = get();

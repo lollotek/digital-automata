@@ -17,7 +17,7 @@ import {
 import type { Automa, Settings } from "@da/schema";
 import { cn } from "cn";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
-import { KIND_LABELS } from "../editor/labels";
+import { KIND_LABELS, MEMBER_LABELS } from "../editor/labels";
 import { useProject } from "../project/store";
 import { useSettings } from "../settings/store";
 import { useTimeline } from "../timeline/store";
@@ -33,6 +33,7 @@ import {
   planeForPath,
   type Role,
   type Shape,
+  type Trace,
   viewBox,
 } from "./scene";
 
@@ -155,7 +156,7 @@ function MechanismPlane({
   // Ingombro e traiettorie non dipendono da θ: si calcolano una volta per progetto.
   const fixed = useMemo(() => {
     let bounds: Bounds = [Infinity, Infinity, -Infinity, -Infinity];
-    const traces: V2[][] = [];
+    const traces: Trace[] = [];
     for (const m of mechanisms) {
       const b = mechanismBounds(m, shaftRadius);
       bounds = [
@@ -164,8 +165,7 @@ function MechanismPlane({
         Math.max(bounds[2], b[2]),
         Math.max(bounds[3], b[3]),
       ];
-      const trace = couplerTrace(m);
-      if (trace) traces.push(trace);
+      traces.push(...couplerTrace(m));
     }
     return { bounds, traces };
   }, [mechanisms, shaftRadius]);
@@ -176,7 +176,7 @@ function MechanismPlane({
   });
   const box = viewBox(fixed.bounds);
   const shapes: Shape[] = [
-    ...fixed.traces.map((pts): Shape => ({ kind: "poly", pts, closed: true, role: "trace" })),
+    ...fixed.traces.map((t): Shape => ({ kind: "poly", ...t, role: "trace" })),
     ...states.flatMap(({ m, pose }) => (pose ? mechanismShapes(m, pose, shaftRadius) : [])),
   ];
 
@@ -233,7 +233,7 @@ function MechanismPlane({
                   .filter(([name, v]) => name !== "crank" && typeof v.value === "number")
                   .map(([name, v]) => (
                     <span key={name} className="text-ink-soft">
-                      {name} {fmt(v.value as number)}
+                      {MEMBER_LABELS[name] ?? name} {fmt(v.value as number)}
                       {name === "slider" || name === "follower" ? " mm" : "°"}
                     </span>
                   ))}
@@ -300,9 +300,12 @@ function SpurPlane({
   const R = Math.max(g1.tipRadius, g2.tipRadius);
   const box = viewBox([-g1.tipRadius, -R, plane.shaftDistance + g2.tipRadius, R]);
   const { colors, line_width: lw } = viewport;
+  // Primitivi di funzionamento a·z/(z1+z2): tangenti anche con spostamento di profilo.
+  const a = geometry.centerDistance;
+  const zSum = g1.teeth + g2.teeth;
   const shapes: Shape[] = [
-    { kind: "circle", c: [0, 0], r: g1.pitchRadius, role: "pitch" },
-    { kind: "circle", c: c2, r: g2.pitchRadius, role: "pitch" },
+    { kind: "circle", c: [0, 0], r: (a * g1.teeth) / zSum, role: "pitch" },
+    { kind: "circle", c: c2, r: (a * g2.teeth) / zSum, role: "pitch" },
     { kind: "circle", c: [0, 0], r: driver.diameter / 2, role: "shaft" },
     { kind: "circle", c: c2, r: driven.diameter / 2, role: "shaft" },
   ];
@@ -311,10 +314,10 @@ function SpurPlane({
     <>
       <PlaneSvg box={box} viewport={viewport}>
         {[
-          { c: [0, 0] as V2, angle: a1, gear: g1, profile: profiles?.[0] },
-          { c: c2, angle: a2 + rest2, gear: g2, profile: profiles?.[1] },
-        ].map(({ c, angle, gear, profile }) => (
-          <g key={c[0]} transform={`translate(${c[0]} ${c[1]}) rotate(${angle})`}>
+          { key: "driver", c: [0, 0] as V2, angle: a1, gear: g1, profile: profiles?.[0] },
+          { key: "driven", c: c2, angle: a2 + rest2, gear: g2, profile: profiles?.[1] },
+        ].map(({ key, c, angle, gear, profile }) => (
+          <g key={key} transform={`translate(${c[0]} ${c[1]}) rotate(${angle})`}>
             {profile ? (
               <polygon
                 points={profile.map((p) => p.join(",")).join(" ")}

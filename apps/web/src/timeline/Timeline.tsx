@@ -223,8 +223,15 @@ function Markers({
   );
 }
 
+const TICK_STEPS = [
+  90,
+  180,
+  ...[1, 10, 100, 1000].flatMap((p) => [1, 2, 5].map((k) => 360 * k * p)),
+];
+
 function Ticks({ period }: { period: number }) {
-  const step = period <= 720 ? 90 : period <= 1800 ? 180 : 360;
+  // Al più ~9 etichette: 90°, 180° o 1, 2, 5 × 10ⁿ giri.
+  const step = TICK_STEPS.find((s) => period / s <= 8) ?? period;
   const ticks = Array.from({ length: Math.floor(period / step) + 1 }, (_, i) => i * step);
   return (
     <div className="relative h-3 text-[10px] text-ink-soft">

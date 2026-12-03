@@ -262,13 +262,34 @@ export function mechanismShapes(
   return shapes;
 }
 
-/** Traiettoria chiusa del punto di biella su un giro di manovella, se c'è. */
-export function couplerTrace(m: DrawableMechanism, stepDeg = 2): V2[] | null {
-  if (m.kind !== "four_bar" || !m.coupler_point) return null;
-  const pts = crankCycle(m, stepDeg)
-    .map((pose) => pose.points.P)
-    .filter((p): p is V2 => p !== undefined);
-  return pts.length > 2 ? pts : null;
+export interface Trace {
+  pts: V2[];
+  /** `true` se il quadrilatero si chiude su tutto il giro: la curva si richiude. */
+  closed: boolean;
+}
+
+/**
+ * Traiettoria del punto di biella su un giro di manovella. Se il quadrilatero si
+ * chiude solo su alcuni archi (non Grashof), un tratto aperto per arco, senza corde
+ * tra estremi lontani.
+ */
+export function couplerTrace(m: DrawableMechanism, stepDeg = 2): Trace[] {
+  if (m.kind !== "four_bar" || !m.coupler_point) return [];
+  const points = crankCycle(m, stepDeg).map((pose) => (pose.closed ? pose.points.P : undefined));
+  if (points.every((p) => p !== undefined)) return [{ pts: points as V2[], closed: true }];
+  // Si parte da una posa aperta, così un arco a cavallo di 0° resta intero.
+  const start = points.indexOf(undefined);
+  const runs: V2[][] = [];
+  let run: V2[] = [];
+  for (let i = 1; i <= points.length; i++) {
+    const p = points[(start + i) % points.length];
+    if (p) run.push(p);
+    else if (run.length) {
+      runs.push(run);
+      run = [];
+    }
+  }
+  return runs.filter((r) => r.length > 1).map((pts) => ({ pts, closed: false }));
 }
 
 export function shapeBounds(shapes: readonly Shape[], into?: Bounds): Bounds {
@@ -307,8 +328,9 @@ export function mechanismBounds(m: DrawableMechanism, shaftRadius: number, stepD
   for (let phi = 0; phi < 360; phi += stepDeg) {
     b = shapeBounds(mechanismShapes(m, solvePlanar(m, phi), shaftRadius), b);
   }
-  const trace = couplerTrace(m);
-  if (trace) b = shapeBounds([{ kind: "poly", pts: trace, closed: true, role: "trace" }], b);
+  for (const t of couplerTrace(m)) {
+    b = shapeBounds([{ kind: "poly", pts: t.pts, closed: t.closed, role: "trace" }], b);
+  }
   return b;
 }
 

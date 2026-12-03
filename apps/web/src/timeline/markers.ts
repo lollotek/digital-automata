@@ -26,20 +26,25 @@ export function timelineMarkers(report: ProjectReport | null, periodDeg: number)
   const markers: Marker[] = [];
   for (const d of report?.issues ?? []) {
     if (d.theta_deg === undefined) continue;
-    let every = periodDeg;
-    const index = /^mechanisms\[(\d+)\]/.exec(d.path)?.[1];
-    const m = index === undefined ? undefined : data?.mechanisms[Number(index)];
-    const ratio = m && graph?.shafts.get(m.shaft_id)?.ratio;
-    if (ratio) every = 360 / Math.abs(toNumber(ratio));
-    for (let t = d.theta_deg; t < periodDeg - 1e-9; t += every) {
+    const push = (thetaDeg: number) =>
       markers.push({
-        thetaDeg: t,
+        thetaDeg,
         severity: d.severity,
         code: d.code,
         message: d.message,
         path: d.path,
       });
+    const index = /^mechanisms\[(\d+)\]/.exec(d.path)?.[1];
+    const m = index === undefined ? undefined : data?.mechanisms[Number(index)];
+    const ratio = m && graph?.shafts.get(m.shaft_id)?.ratio;
+    if (!ratio) {
+      // Un solo θ (moti, trasmissioni): vale anche alla fine esatta del periodo.
+      push(Math.min(d.theta_deg, periodDeg));
+      continue;
     }
+    // θ nel primo giro della manovella, ripetuto: la fine del periodo coincide con 0°.
+    const every = 360 / Math.abs(toNumber(ratio));
+    for (let t = d.theta_deg; t < periodDeg - 1e-9; t += every) push(t);
   }
   return markers;
 }
