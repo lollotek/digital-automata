@@ -1,0 +1,158 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "settings_version": {
+      "type": "number",
+      "const": 1
+    },
+    "viewport": {
+      "type": "object",
+      "properties": {
+        "hidden_edges": {
+          "type": "string",
+          "enum": [
+            "hidden",
+            "dashed_translucent",
+            "dashed",
+            "visible"
+          ]
+        },
+        "hidden_edge_opacity": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "line_width": {
+          "type": "number",
+          "minimum": 0.5,
+          "maximum": 8
+        },
+        "edge_threshold_deg": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 90
+        },
+        "explode_default": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "colors": {
+          "type": "object",
+          "properties": {
+            "background": {
+              "type": "string",
+              "pattern": "^#[0-9a-fA-F]{6}$"
+            },
+            "line": {
+              "type": "string",
+              "pattern": "^#[0-9a-fA-F]{6}$"
+            },
+            "secondary": {
+              "type": "string",
+              "pattern": "^#[0-9a-fA-F]{6}$"
+            },
+            "highlight": {
+              "type": "string",
+              "pattern": "^#[0-9a-fA-F]{6}$"
+            },
+            "alarm": {
+              "type": "string",
+              "pattern": "^#[0-9a-fA-F]{6}$"
+            }
+          },
+          "required": [
+            "background",
+            "line",
+            "secondary",
+            "highlight",
+            "alarm"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "hidden_edges",
+        "hidden_edge_opacity",
+        "line_width",
+        "edge_threshold_deg",
+        "explode_default",
+        "colors"
+      ],
+      "additionalProperties": false
+    },
+    "simulation": {
+      "type": "object",
+      "properties": {
+        "base_step_deg": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 90
+        },
+        "pressure_angle_warn_deg": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 90
+        },
+        "pressure_angle_critical_deg": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 90
+        },
+        "transmission_angle_min_deg": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 90
+        },
+        "gravity_margin": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "max_machine_period_deg": {
+          "type": "number",
+          "minimum": 360
+        }
+      },
+      "required": [
+        "base_step_deg",
+        "pressure_angle_warn_deg",
+        "pressure_angle_critical_deg",
+        "transmission_angle_min_deg",
+        "gravity_margin",
+        "max_machine_period_deg"
+      ],
+      "additionalProperties": false
+    },
+    "general": {
+      "type": "object",
+      "properties": {
+        "language": {
+          "type": "string",
+          "enum": [
+            "it",
+            "en"
+          ]
+        },
+        "backend_url": {
+          "type": "string",
+          "format": "uri"
+        }
+      },
+      "required": [
+        "language",
+        "backend_url"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "settings_version",
+    "viewport",
+    "simulation",
+    "general"
+  ],
+  "additionalProperties": false,
+  "title": "settings.json"
+}
