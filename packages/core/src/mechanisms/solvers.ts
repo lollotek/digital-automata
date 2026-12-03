@@ -186,3 +186,22 @@ export function solveFourBar(m: FourBarParams, phiDeg: number): PlanarPose {
   }
   return { closed: true, members, points };
 }
+
+/** Pose su un giro completo della manovella, da 0° a 360° esclusi (traiettorie, ingombri). */
+export function crankCycle(m: PlanarMechanism, stepDeg = 1): PlanarPose[] {
+  const n = Math.max(1, Math.round(360 / stepDeg));
+  return Array.from({ length: n }, (_, i) => solvePlanar(m, (360 * i) / n));
+}
+
+/**
+ * Angolo di trasmissione del quadrilatero nella posa data: angolo in `B` tra biella
+ * e bilanciere, in `[0°, 180°]`. `null` se la posa non è chiusa o non è un 4-bar.
+ */
+export function transmissionAngleDeg(pose: PlanarPose): number | null {
+  const { A, B, G } = pose.points;
+  if (!pose.closed || !A || !B || !G) return null;
+  const ba = sub2(A, B);
+  const bg = sub2(G, B);
+  const c = dot2(ba, bg) / (len2(ba) * len2(bg) || 1);
+  return (Math.acos(Math.min(1, Math.max(-1, c))) * 180) / Math.PI;
+}
