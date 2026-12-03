@@ -29,12 +29,12 @@ flowchart LR
 
 * **Deliverable:**
   * monorepo pnpm + `uv`, struttura cartelle di `development.md` §1, TypeScript strict, Biome, Vitest, Playwright, lefthook;
-  * `packages/schema` con lo schema v0.5 in Zod, generazione di `automa.schema.json`, validatore CLI `pnpm validate`, migrazione `0.4 → 0.5`;
+  * `packages/schema` con lo schema v0.5 in Zod, generazione di `automa.schema.json`, validatore CLI `pnpm validate`, framework di migrazione (nessuna migrazione `0.4 → 0.5`, D016);
   * `fixtures/` con l'esempio di `schema_json.md` §4 come primo test;
   * guscio della PWA (Vite + React + `vite-plugin-pwa`) installabile, con pannello Impostazioni vuoto ma persistente;
   * GitHub Actions su ogni PR (`pnpm check` + E2E), protezione di `main`;
   * `CLAUDE.md` completo, `.claude/settings.json`, skill di progetto (`new-mechanism`, `validate-automa`, `visual-check`, `feature-worktree`), script `wt:new` / `wt:rm`.
-* **Fatto quando:** un nuovo worktree si crea con un comando, `pnpm check` è verde, il fixture valida e l'AI esegue una feature di prova (es. un campo nuovo nello schema) dal worktree al merge senza intervento.
+* **Fatto quando:** un nuovo worktree si crea con un comando, `pnpm check` è verde, il fixture valida e l'AI esegue una feature di prova (es. un campo nuovo nello schema) dal worktree alla PR con CI verde senza intervento; il merge avviene dopo l'ok esplicito dell'utente (D015).
 
 ### M1 — Core cinematico, ingranaggi e timeline
 

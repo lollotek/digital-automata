@@ -1,0 +1,31 @@
+[project]
+name = "digital-automata-backend"
+version = "0.5.0"
+description = "Backend locale di Digital Automata: solidi B-Rep/STEP e bridge Blender (architecture.md §2.2)"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.165.1",
+    "jsonschema>=4.26.0",
+    "uvicorn[standard]>=0.55.0",
+]
+
+[dependency-groups]
+dev = [
+    "httpx2>=2.17.1",
+    "pytest>=9.2.0",
+    "ruff>=0.17.6",
+]
+
+[tool.uv]
+package = false
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "SIM", "RUF"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

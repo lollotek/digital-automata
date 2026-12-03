@@ -1,0 +1,257 @@
+import type { HiddenEdgeStyle, Settings } from "@da/schema";
+import { Settings2 } from "lucide-react";
+import { type ChangeEvent, useId, useRef } from "react";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Slider } from "@/components/ui/slider";
+import { exportSettings, useSettings } from "./store";
+
+export const HIDDEN_EDGE_LABELS: Record<HiddenEdgeStyle, string> = {
+  dashed_translucent: "Tratteggiati semitrasparenti",
+  dashed: "Tratteggiati",
+  visible: "Visibili pieni",
+  hidden: "Nascosti",
+};
+
+const COLOR_LABELS: Record<keyof Settings["viewport"]["colors"], string> = {
+  background: "Sfondo",
+  line: "Linee",
+  secondary: "Linee secondarie",
+  highlight: "Evidenziazione",
+  alarm: "Allarmi",
+};
+
+type SimulationKey = keyof Settings["simulation"];
+const SIMULATION_FIELDS: { key: SimulationKey; label: string; step: number }[] = [
+  { key: "base_step_deg", label: "Passo di campionamento (°)", step: 0.5 },
+  { key: "pressure_angle_warn_deg", label: "Angolo di pressione: avviso (°)", step: 1 },
+  { key: "pressure_angle_critical_deg", label: "Angolo di pressione: critico (°)", step: 1 },
+  { key: "transmission_angle_min_deg", label: "Angolo di trasmissione minimo (°)", step: 1 },
+  { key: "gravity_margin", label: "Margine sulla gravità (0–1)", step: 0.05 },
+  { key: "max_machine_period_deg", label: "Periodo macchina massimo (°)", step: 360 },
+];
+
+function Section({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <section className="grid gap-3 border-t border-rule pt-4 first:border-t-0 first:pt-0">
+      <h3 className="text-sm font-medium text-ink">{title}</h3>
+      {children}
+    </section>
+  );
+}
+
+function Row({
+  label,
+  htmlFor,
+  children,
+}: {
+  label: string;
+  htmlFor: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="grid grid-cols-[1fr_15rem] items-center gap-3">
+      <Label htmlFor={htmlFor} className="font-normal text-ink-soft">
+        {label}
+      </Label>
+      {children}
+    </div>
+  );
+}
+
+export function SettingsDialog() {
+  const { settings, error, update, replace, reset } = useSettings();
+  const fileInput = useRef<HTMLInputElement>(null);
+  const id = useId();
+
+  const onImport = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    try {
+      replace(JSON.parse(await file.text()));
+    } catch {
+      replace(null);
+    }
+  };
+
+  const vp = settings.viewport;
+
+  return (
+    <Dialog>
+      <DialogTrigger asChild>
+        <Button variant="outline" size="sm" data-testid="open-settings">
+          <Settings2 />
+          Impostazioni
+        </Button>
+      </DialogTrigger>
+      <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-xl">
+        <DialogHeader>
+          <DialogTitle>Impostazioni</DialogTitle>
+          <DialogDescription>
+            Salvate in questo browser. Le soglie salvate in un progetto prevalgono su queste.
+          </DialogDescription>
+        </DialogHeader>
+
+        {error && (
+          <p
+            role="alert"
+            className="rounded-md border border-alarm/40 px-3 py-2 text-sm text-alarm"
+          >
+            {error}
+          </p>
+        )}
+
+        <div className="grid gap-5">
+          <Section title="Viewport">
+            <Row label="Spigoli nascosti" htmlFor={`${id}-hidden`}>
+              <Select
+                value={vp.hidden_edges}
+                onValueChange={(v) =>
+                  update((s) => {
+                    s.viewport.hidden_edges = v as HiddenEdgeStyle;
+                  })
+                }
+              >
+                <SelectTrigger id={`${id}-hidden`} className="w-full" data-testid="hidden-edges">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {Object.entries(HIDDEN_EDGE_LABELS).map(([value, label]) => (
+                    <SelectItem key={value} value={value} data-testid={`hidden-edges-${value}`}>
+                      {label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </Row>
+            <Row
+              label={`Opacità spigoli nascosti (${Math.round(vp.hidden_edge_opacity * 100)}%)`}
+              htmlFor={`${id}-opacity`}
+            >
+              <Slider
+                id={`${id}-opacity`}
+                min={0}
+                max={1}
+                step={0.05}
+                value={[vp.hidden_edge_opacity]}
+                onValueChange={([v]) =>
+                  update((s) => {
+                    s.viewport.hidden_edge_opacity = v ?? 0;
+                  })
+                }
+              />
+            </Row>
+            <Row label="Spessore linee (px)" htmlFor={`${id}-width`}>
+              <Input
+                id={`${id}-width`}
+                type="number"
+                min={0.5}
+                max={8}
+                step={0.5}
+                value={vp.line_width}
+                onChange={(e) =>
+                  update((s) => {
+                    s.viewport.line_width = e.target.valueAsNumber;
+                  })
+                }
+              />
+            </Row>
+            {(Object.keys(COLOR_LABELS) as (keyof typeof COLOR_LABELS)[]).map((key) => (
+              <Row
+                key={key}
+                label={`Colore: ${COLOR_LABELS[key].toLowerCase()}`}
+                htmlFor={`${id}-${key}`}
+              >
+                <Input
+                  id={`${id}-${key}`}
+                  type="color"
+                  className="h-8 p-1"
+                  value={vp.colors[key]}
+                  onChange={(e) =>
+                    update((s) => {
+                      s.viewport.colors[key] = e.target.value;
+                    })
+                  }
+                />
+              </Row>
+            ))}
+          </Section>
+
+          <Section title="Simulazione">
+            {SIMULATION_FIELDS.map(({ key, label, step }) => (
+              <Row key={key} label={label} htmlFor={`${id}-${key}`}>
+                <Input
+                  id={`${id}-${key}`}
+                  type="number"
+                  step={step}
+                  value={settings.simulation[key]}
+                  onChange={(e) =>
+                    update((s) => {
+                      s.simulation[key] = e.target.valueAsNumber;
+                    })
+                  }
+                />
+              </Row>
+            ))}
+          </Section>
+
+          <Section title="Generali">
+            <Row label="Indirizzo del backend locale" htmlFor={`${id}-backend`}>
+              <Input
+                id={`${id}-backend`}
+                type="url"
+                defaultValue={settings.general.backend_url}
+                key={settings.general.backend_url}
+                onBlur={(e) =>
+                  update((s) => {
+                    s.general.backend_url = e.target.value;
+                  })
+                }
+              />
+            </Row>
+          </Section>
+        </div>
+
+        <DialogFooter className="gap-2 sm:justify-between">
+          <Button variant="ghost" onClick={reset} data-testid="reset-settings">
+            Ripristina predefiniti
+          </Button>
+          <div className="flex gap-2">
+            <input
+              ref={fileInput}
+              type="file"
+              accept="application/json,.json"
+              className="hidden"
+              onChange={onImport}
+              data-testid="import-settings"
+            />
+            <Button variant="outline" onClick={() => fileInput.current?.click()}>
+              Importa
+            </Button>
+            <Button onClick={() => exportSettings(settings)} data-testid="export-settings">
+              Esporta settings.json
+            </Button>
+          </div>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
