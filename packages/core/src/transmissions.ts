@@ -178,7 +178,12 @@ function checkBevel(
     }
   });
   checkContactRatio(t.id, g.contactRatio, warning, error);
-  if (g.faceTooWide) {
+  if (g.faceExceedsCone) {
+    error(
+      "bevel_face_exceeds_cone",
+      `"${t.id}": fascia ${fmt(g.faceWidth)} mm non minore della generatrice (${fmt(g.coneDistance)} mm): i denti arriverebbero al vertice`,
+    );
+  } else if (g.faceTooWide) {
     warning(
       "bevel_face_too_wide",
       `"${t.id}": fascia ${fmt(g.faceWidth)} mm oltre un terzo della generatrice (${fmt(g.coneDistance / 3)} mm)`,

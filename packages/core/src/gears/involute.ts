@@ -24,6 +24,7 @@ export function involuteInverse(value: number): number {
 
 /** Angolo di pressione del profilo al raggio `r` di una ruota con raggio base `rb`. */
 export function pressureAngleAt(rb: number, r: number): number {
+  if (!(r > 0 && rb > 0)) throw new RangeError(`raggi non positivi: rb ${rb}, r ${r}`);
   return Math.acos(Math.min(1, rb / r));
 }
 

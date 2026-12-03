@@ -48,6 +48,8 @@ export interface BevelPairGeometry {
   contactRatio: number;
   /** `faceWidth > coneDistance / 3`. */
   faceTooWide: boolean;
+  /** `faceWidth ≥ coneDistance`: la fascia arriverebbe al vertice dei coni. */
+  faceExceedsCone: boolean;
 }
 
 /**
@@ -76,7 +78,7 @@ export function bevelPairGeometry(input: BevelPairInput): BevelPairGeometry {
       pitchAngleDeg: deg(delta),
       pitchRadius: r,
       tipRadius: ra,
-      innerTipRadius: ra * shrink,
+      innerTipRadius: Math.max(0, ra * shrink),
       heelDistance: R * Math.cos(delta),
       faceAxialLength: b * Math.cos(delta),
       virtualTeeth: v.teeth,
@@ -90,5 +92,6 @@ export function bevelPairGeometry(input: BevelPairInput): BevelPairGeometry {
     gears: [gear(z1, delta1, 0), gear(z2, rad(90) - delta1, 1)],
     contactRatio: virtual.contactRatio,
     faceTooWide: b > R * MAX_FACE_WIDTH_RATIO + 1e-9,
+    faceExceedsCone: b >= R,
   };
 }

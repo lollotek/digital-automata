@@ -77,8 +77,10 @@ export function minShiftSum(teethSum: number, pressureAngleDeg: number): number 
  * - accorciamento delle teste `k = (x1+x2) − (a − a0)/m` (solo se positivo);
  * - ricoprimento `ε = (√(ra1²−rb1²) + √(ra2²−rb2²) − a·sin αw) / (π·m·cos α)`.
  *
- * Lancia `RangeError` se la somma degli spostamenti è così negativa che
- * `inv αw ≤ 0`: la coppia non può ingranare (vedi `minShiftSum`).
+ * Lancia `RangeError` se la coppia non può esistere: somma degli spostamenti così
+ * negativa che `inv αw ≤ 0` (vedi `minShiftSum`), oppure uno spostamento così
+ * estremo che una ruota ha raggio di piede ≤ 0, testa sotto il piede o nessun
+ * tratto a evolvente (testa dentro il cerchio base).
  */
 export function spurPairGeometry(input: SpurPairInput): SpurPairGeometry {
   const { module: m, teeth, profileShift } = input;
@@ -101,6 +103,13 @@ export function spurPairGeometry(input: SpurPairInput): SpurPairGeometry {
     const rb = r * Math.cos(alpha);
     const ra = r + m * (ADDENDUM_COEF + x - k);
     const rf = r - m * (DEDENDUM_COEF - x);
+    const which = `ruota da ${z} denti (spostamento ${x})`;
+    if (!(rf > 0)) throw new RangeError(`${which}: raggio di piede ${fmt(rf)} ≤ 0`);
+    if (!(ra > rf))
+      throw new RangeError(`${which}: testa (${fmt(ra)}) non oltre il piede (${fmt(rf)})`);
+    if (!(ra > rb)) {
+      throw new RangeError(`${which}: testa (${fmt(ra)}) dentro il cerchio base (${fmt(rb)})`);
+    }
     const s = m * (Math.PI / 2 + 2 * x * Math.tan(alpha));
     const alphaA = pressureAngleAt(rb, ra);
     const sa = 2 * ra * (s / (2 * r) + involute(alpha) - involute(alphaA));
@@ -137,6 +146,8 @@ export function spurPairGeometry(input: SpurPairInput): SpurPairGeometry {
   };
 }
 
+const fmt = (x: number): string => (Math.round(x * 1000) / 1000).toString();
+
 // ---------------------------------------------------------------------------
 // Profilo del dente (D008: unica fonte della geometria 2D)
 // ---------------------------------------------------------------------------
@@ -152,7 +163,13 @@ export interface ProfileOptions {
 
 /**
  * Contorno chiuso della ruota nel suo piano, centrato sull'asse, in senso antiorario.
- * Il dente 0 è centrato sull'asse `+u`. Punti `[u, v]` in mm, senza ripetere il primo.
+ * Il dente 0 è centrato sull'asse `+u`. Punti `[u, v]` in mm, senza ripetere il primo
+ * né punti duplicati.
+ *
+ * Se il dente (gioco compreso) si appuntisce prima del cerchio di testa, i fianchi
+ * si fermano al raggio in cui si incontrano e il dente termina con un vertice unico.
+ * Lancia `RangeError` se il dente è più largo del passo al piede o si appuntisce
+ * già sul cerchio base.
  */
 export function spurGearProfile(
   gear: SpurGearGeometry,
@@ -166,24 +183,45 @@ export function spurGearProfile(
   const halfAngle = (R: number) => halfPitchAngle + invAlpha - involute(pressureAngleAt(rb, R));
 
   const flankStart = Math.max(rb, rf);
-  const tipHalf = Math.max(0, halfAngle(ra));
-  const radii: number[] = [];
-  if (rf < rb) radii.push(rf);
-  for (let i = 0; i <= flankPoints; i++)
-    radii.push(flankStart + ((ra - flankStart) * i) / flankPoints);
   const rootHalf = halfAngle(flankStart);
   const toothPitch = (2 * Math.PI) / z;
+  if (!(rootHalf > 0)) throw new RangeError(`ruota da ${z} denti: dente appuntito già al piede`);
+  if (!(rootHalf < toothPitch / 2)) {
+    throw new RangeError(`ruota da ${z} denti: dente più largo del passo al piede`);
+  }
+  // Raggio esterno del fianco: la testa, oppure il punto in cui i due fianchi si incontrano.
+  const pointed = halfAngle(ra) <= 0;
+  let outer = ra;
+  if (pointed) {
+    let lo = flankStart;
+    let hi = ra;
+    for (let i = 0; i < 80; i++) {
+      const mid = (lo + hi) / 2;
+      if (halfAngle(mid) > 0) lo = mid;
+      else hi = mid;
+    }
+    outer = lo;
+  }
+  const tipHalf = pointed ? 0 : halfAngle(ra);
+  const radii: number[] = [];
+  if (rf < rb) radii.push(rf);
+  for (let i = 0; i <= flankPoints; i++) {
+    radii.push(flankStart + ((outer - flankStart) * i) / flankPoints);
+  }
+  const flankAngle = (R: number) => (R <= rb ? rootHalf : halfAngle(R));
 
   const pts: [number, number][] = [];
   const polar = (R: number, phi: number) => pts.push([R * Math.cos(phi), R * Math.sin(phi)]);
+  // Con il dente appuntito l'ultimo punto dei fianchi diventa il vertice, emesso una volta.
+  const flank = pointed ? radii.slice(0, -1) : radii;
   for (let i = 0; i < z; i++) {
     const c = i * toothPitch;
     // Fianco destro dal piede alla testa (angolo crescente).
-    for (const R of radii) polar(R, c - (R <= rb ? rootHalf : Math.max(tipHalf, halfAngle(R))));
-    for (let j = 1; j < arcPoints; j++) polar(ra, c - tipHalf + (2 * tipHalf * j) / arcPoints);
+    for (const R of flank) polar(R, c - flankAngle(R));
+    if (pointed) polar(outer, c);
+    else for (let j = 1; j < arcPoints; j++) polar(ra, c - tipHalf + (2 * tipHalf * j) / arcPoints);
     // Fianco sinistro dalla testa al piede.
-    for (const R of [...radii].reverse())
-      polar(R, c + (R <= rb ? rootHalf : Math.max(tipHalf, halfAngle(R))));
+    for (const R of [...flank].reverse()) polar(R, c + flankAngle(R));
     // Arco di piede fino al dente successivo.
     const from = c + rootHalf;
     const to = c + toothPitch - rootHalf;
@@ -224,7 +262,8 @@ export interface SpurProposal {
 /**
  * Combinazioni di modulo, denti e spostamenti che chiudono `centerDistance`
  * esattamente, senza sottotaglio, con ricoprimento ≥ 1,2 e teste non appuntite.
- * Ordinate per scarto dal rapporto, poi per spostamento totale, poi per numero di denti.
+ * Ordinate per scarto dal rapporto, poi per spostamenti più piccoli (`|x1| + |x2|`,
+ * quindi ruote non spostate prima), poi per numero di denti.
  */
 export function proposeSpurPairs(q: SpurProposalQuery): SpurProposal[] {
   const { minTeeth = 8, maxTeeth = 150, ratioTolerance = 0.02, maxShiftSum = 1, limit = 10 } = q;
@@ -232,16 +271,24 @@ export function proposeSpurPairs(q: SpurProposalQuery): SpurProposal[] {
   const out: SpurProposal[] = [];
   for (const m of q.modules) {
     // Somma dei denti compatibile con l'interasse: cos αw = a0·cos α / a ≤ 1.
-    const zSumMax = Math.floor((2 * q.centerDistance) / (m * Math.cos(alpha)));
+    const zSumMax = Math.min(
+      Math.floor((2 * q.centerDistance) / (m * Math.cos(alpha))),
+      2 * maxTeeth,
+    );
     for (let zSum = 2 * minTeeth; zSum <= zSumMax; zSum++) {
       const a0 = (m * zSum) / 2;
       const cosAw = (a0 * Math.cos(alpha)) / q.centerDistance;
-      if (!(cosAw > 0 && cosAw <= 1)) continue;
+      // cos αw = 1 vuol dire αw = 0: inv αw = 0, nessun ingranamento.
+      if (!(cosAw > 0 && cosAw < 1)) continue;
       const shiftSum =
         ((involute(Math.acos(cosAw)) - involute(alpha)) * zSum) / (2 * Math.tan(alpha));
       if (Math.abs(shiftSum) > maxShiftSum) continue;
-      const z1 = Math.round((zSum * q.ratio) / (1 + q.ratio));
-      for (const zd of [z1 - 1, z1, z1 + 1]) {
+      // Denti della motrice entro la tolleranza sul rapporto: zd / (zSum − zd) ∈ [rLo, rHi].
+      const rLo = q.ratio * (1 - ratioTolerance);
+      const rHi = q.ratio * (1 + ratioTolerance);
+      const zdMin = Math.ceil((zSum * rLo) / (1 + rLo) - 1e-9);
+      const zdMax = Math.floor((zSum * rHi) / (1 + rHi) + 1e-9);
+      for (let zd = zdMin; zd <= zdMax; zd++) {
         const zn = zSum - zd;
         if (zd < minTeeth || zn < minTeeth || zd > maxTeeth || zn > maxTeeth) continue;
         const ratio = zd / zn;
@@ -252,12 +299,18 @@ export function proposeSpurPairs(q: SpurProposalQuery): SpurProposal[] {
         const xMin2 = minProfileShift(zn, q.pressureAngleDeg);
         const x1 = Math.max(xMin1, Math.min(shiftSum / 2, shiftSum - xMin2));
         const x2 = shiftSum - x1;
-        const geometry = spurPairGeometry({
-          module: m,
-          pressureAngleDeg: q.pressureAngleDeg,
-          teeth: [zd, zn],
-          profileShift: [x1, x2],
-        });
+        let geometry: SpurPairGeometry;
+        try {
+          geometry = spurPairGeometry({
+            module: m,
+            pressureAngleDeg: q.pressureAngleDeg,
+            teeth: [zd, zn],
+            profileShift: [x1, x2],
+          });
+        } catch (e) {
+          if (e instanceof RangeError) continue;
+          throw e;
+        }
         if (geometry.gears.some((g) => g.undercut || g.tipThickness < MIN_TIP_THICKNESS_MODULE * m))
           continue;
         if (geometry.contactRatio < MIN_CONTACT_RATIO) continue;
@@ -275,8 +328,9 @@ export function proposeSpurPairs(q: SpurProposalQuery): SpurProposal[] {
   out.sort(
     (p, s) =>
       p.ratioError - s.ratioError ||
-      Math.abs(p.profileShift[0] + p.profileShift[1]) -
-        Math.abs(s.profileShift[0] + s.profileShift[1]) ||
+      Math.abs(p.profileShift[0]) +
+        Math.abs(p.profileShift[1]) -
+        (Math.abs(s.profileShift[0]) + Math.abs(s.profileShift[1])) ||
       p.teeth[0] + p.teeth[1] - (s.teeth[0] + s.teeth[1]),
   );
   return out.slice(0, limit);

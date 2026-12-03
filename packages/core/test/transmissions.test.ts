@@ -21,6 +21,17 @@ function spurDoc(z1: number, z2: number, x1: number, x2: number, gap = 0) {
   return doc;
 }
 
+/** Come `spurDoc`, ma con gli alberi all'interasse di riferimento (la geometria può non esistere). */
+function spurDoc2(z1: number, z2: number, x1: number, x2: number) {
+  const doc = minimal();
+  doc.shafts.push(shaft("b", { position: [0, (z1 + z2) / 2, 0] }));
+  const t = spur("g", "a", "b", z1, z2);
+  t.profile_shift_driver = x1;
+  t.profile_shift_driven = x2;
+  doc.transmissions.push(t);
+  return doc;
+}
+
 describe("verifiche delle coppie cilindriche (schema_json.md §5.3)", () => {
   it("coppia corretta: nessun problema, anche con spostamenti", () => {
     expect(codes(spurDoc(20, 40, 0, 0))).toEqual([]);
@@ -66,6 +77,9 @@ describe("verifiche delle coppie cilindriche (schema_json.md §5.3)", () => {
     t.profile_shift_driven = -0.5;
     doc.transmissions.push(t);
     expect(codes(doc)).toEqual(["error:gear_profile_shift_invalid"]);
+    // Somma nulla ma spostamenti estremi (raggi negativi), e piede ≤ 0 con testa positiva.
+    expect(codes(spurDoc2(10, 40, -10, 10))).toEqual(["error:gear_profile_shift_invalid"]);
+    expect(codes(spurDoc2(5, 40, -1.5, 1.5))).toEqual(["error:gear_profile_shift_invalid"]);
     expect(() =>
       spurPairGeometry({
         module: 1,
@@ -102,8 +116,9 @@ describe("verifiche della coppia conica", () => {
     expect(codes(bevelDoc(10))).toEqual(["error:bevel_apex_mismatch"]);
   });
 
-  it("fascia troppo larga: avviso", () => {
+  it("fascia troppo larga: avviso; oltre la generatrice: errore", () => {
     expect(codes(bevelDoc(16, 8))).toEqual(["warning:bevel_face_too_wide"]);
+    expect(codes(bevelDoc(16, 20))).toEqual(["error:bevel_face_exceeds_cone"]);
   });
 });
 

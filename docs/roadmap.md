@@ -70,7 +70,7 @@ flowchart LR
 
 ### M5 — Calibrazione, raccordi ed export dalla PWA
 
-* **Deliverable:** generatore di provini (valori in rilievo o tacche) per parametro; mappatura delle scelte sulle tolleranze globali e override; raccordi stampabili; **SVG/DXF 1:1** (ingranaggi con gioco, camme, dime, pannelli); **STL** delle parti estruse via `manifold-3d`; IR di fabbricazione;
+* **Deliverable:** generatore di provini (valori in rilievo o tacche) per parametro; mappatura delle scelte sulle tolleranze globali e override; raccordi stampabili; **SVG/DXF 1:1** (ingranaggi con gioco, camme, dime, pannelli); **STL** delle parti estruse via `manifold-3d`; IR di fabbricazione; verifica che il cerchio di piede delle ruote non intacchi l'albero (raggio di piede > raggio dell'albero + margine);
   * **spike Forma (D014)**: stesso IR (coppia di ingranaggi, camma, provino con testo in rilievo, guscio con `shell`/`bevel`) passato a Forma WASM; confronto con `manifold-3d` su tenuta stagna, scostamento dal profilo, tempi, peso del bundle e 3MF in slicer. Esito → D014 accettata o respinta.
 * **Fatto quando:** un provino stampato porta a una tolleranza scelta nel tool, e una coppia di ingranaggi più la camma, esportate in STL e stampate, girano senza impuntamenti.
 
@@ -85,7 +85,7 @@ flowchart LR
 
 ### M7 — Backend locale e STEP
 
-* **Deliverable:** FastAPI + `build123d`; dall'IR a solidi STEP (ruote con mozzo e foro calibrato, camme, alberi a D, gole, boccole); solidi dei conici; collegamento PWA ↔ backend con indicatore di stato.
+* **Deliverable:** FastAPI + `build123d`; dall'IR a solidi STEP (ruote con mozzo e foro calibrato, camme, alberi a D, gole, boccole); solidi dei conici con gioco circolare (tolleranze effettive, come per le cilindriche); collegamento PWA ↔ backend con indicatore di stato.
 * **Fatto quando:** gli STEP dell'esempio si aprono in un CAD esterno con le quote attese, e i test pytest sui volumi passano.
 
 ### M8 — Bridge Blender (unidirezionale)
