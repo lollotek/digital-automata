@@ -9,8 +9,9 @@
  * Il grafo degli alberi deve essere una foresta (niente cicli) e ogni albero
  * deve appartenere all'albero di trasmissione del drive principale.
  */
-import type { Automa, Transmission } from "@da/schema";
+import { type Automa, DEFAULT_SETTINGS, type Transmission } from "@da/schema";
 import type { Diagnostic } from "./diagnostics";
+import { bevelLayout, spurLayout } from "./gears/layout";
 import {
   abs,
   div,
@@ -23,14 +24,9 @@ import {
   rational,
   toNumber,
 } from "./rational";
-import { closestPoints, cross, dot, norm, unit } from "./vec";
 
-/** Tolleranza sulla distanza tra assi che devono incontrarsi (mm). */
-export const AXIS_INTERSECTION_TOL_MM = 0.01;
-/** Tolleranza su parallelismo e perpendicolarità (seno/coseno dell'angolo). */
-export const AXIS_ANGLE_TOL = 1e-6;
-/** Periodo macchina massimo predefinito, come `simulation.max_machine_period_deg`. */
-export const DEFAULT_MAX_MACHINE_PERIOD_DEG = 3600;
+/** Periodo macchina massimo predefinito: lo stesso delle Impostazioni utente. */
+export const DEFAULT_MAX_MACHINE_PERIOD_DEG = DEFAULT_SETTINGS.simulation.max_machine_period_deg;
 
 export type RotationDirection = "cw" | "ccw";
 
@@ -89,10 +85,7 @@ export function buildKinematicGraph(doc: Automa, options: GraphOptions = {}): Ki
     const driver = shafts.get(t.driver_shaft_id);
     const driven = shafts.get(t.driven_shaft_id);
     if (!driver || !driven || driver === driven) return; // già segnalato da rules.ts
-    const ratio =
-      t.kind === "spur_pair"
-        ? spurRatio(t, driver, driven, `transmissions[${index}]`, error)
-        : bevelRatio(t, driver, driven, `transmissions[${index}]`, error, warning);
+    const ratio = transmissionRatio(t, driver, driven, `transmissions[${index}]`, error, warning);
     if (ratio) edges.push({ index, transmission: t, ratio });
   });
 
@@ -157,7 +150,9 @@ export function buildKinematicGraph(doc: Automa, options: GraphOptions = {}): Ki
       error(
         "shaft_not_driven_by_master",
         `shafts[${i}]`,
-        `"${s.id}" è mosso da un drive diverso da quello dell'albero principale "${masterShaftId}": la timeline ha un solo θ`,
+        drive
+          ? `"${s.id}" è mosso da un drive diverso da quello dell'albero principale "${masterShaftId}": la timeline ha un solo θ`
+          : `"${s.id}" è mosso da un drive, ma l'albero principale "${masterShaftId}" no: collega il drive all'albero principale o cambia timeline.master_shaft_id`,
       );
     } else {
       error("shaft_not_driven", `shafts[${i}]`, `"${s.id}" non è raggiunto da nessun drive`);
@@ -174,6 +169,29 @@ export function buildKinematicGraph(doc: Automa, options: GraphOptions = {}): Ki
   result.driveId = drive.id;
 
   // --- propagazione dei rapporti dal drive ----------------------------------
+  try {
+    propagate(drive, treeEdges, result, maxPeriod, warning);
+  } catch (e) {
+    if (!(e instanceof RangeError)) throw e;
+    result.shafts.clear();
+    result.machinePeriodDeg = null;
+    error(
+      "ratio_overflow",
+      "transmissions",
+      `rapporti troppo complessi per un calcolo esatto (${e.message}): riduci il numero di stadi o usa denti con fattori comuni`,
+    );
+  }
+  return result;
+}
+
+function propagate(
+  drive: Automa["drives"][number],
+  treeEdges: readonly Edge[],
+  result: KinematicGraph,
+  maxPeriod: number,
+  warning: Report,
+): void {
+  const masterShaftId = result.masterShaftId;
   const raw = new Map<string, { ratio: Rational; via: string | null }>();
   raw.set(drive.shaft_id, { ratio: drive.direction === "ccw" ? ONE : neg(ONE), via: null });
   const queue = [drive.shaft_id];
@@ -232,7 +250,6 @@ export function buildKinematicGraph(doc: Automa, options: GraphOptions = {}): Ki
         .join(", ")}`,
     );
   }
-  return result;
 }
 
 /** Rotazione di un albero (gradi, attorno al suo `axis`) all'angolo θ dell'albero principale. */
@@ -249,94 +266,36 @@ export function shaftAngleDeg(graph: KinematicGraph, shaftId: string, thetaDeg: 
 type Report = (code: string, path: string, message: string) => void;
 
 /**
- * Coppia cilindrica esterna: alberi paralleli, versi opposti.
- * Con `axis` concordi `k_condotto = -k_motore · z1/z2`; con `axis` opposti il segno si inverte.
- */
-function spurRatio(
-  t: Extract<Transmission, { kind: "spur_pair" }>,
-  driver: ShaftDoc,
-  driven: ShaftDoc,
-  path: string,
-  error: Report,
-): Rational | null {
-  const a1 = unit(driver.axis);
-  const a2 = unit(driven.axis);
-  if (!a1 || !a2) return null; // asse nullo: già segnalato da rules.ts
-  if (norm(cross(a1, a2)) > AXIS_ANGLE_TOL) {
-    error(
-      "gear_axes_not_parallel",
-      path,
-      `"${t.id}": gli alberi di una spur_pair devono essere paralleli`,
-    );
-    return null;
-  }
-  const sameSense = dot(a1, a2) > 0;
-  const magnitude = rational(t.teeth_driver, t.teeth_driven);
-  return sameSense ? neg(magnitude) : magnitude;
-}
-
-/**
- * Coppia conica a 90°: assi perpendicolari che si incontrano nel vertice comune dei coni.
+ * Rapporto `k_condotto / k_motore` riferito agli `axis` dei due alberi.
  *
- * Detti `e1`, `e2` i versori degli assi orientati dal vertice verso le rispettive
- * ruote, il rotolamento dei coni primitivi impone `ω2·e2 = -(z1/z2)·ω1·e1`.
- * La ruota motrice sta a `axial_position` sul suo albero; quella condotta sul lato
- * del vertice verso cui si estende l'albero condotto (`span`).
+ * - `spur_pair` (esterna): versi opposti rispetto all'asse comune, quindi
+ *   `-z1/z2` con `axis` concordi e `+z1/z2` con `axis` opposti.
+ * - `bevel_pair_90`: detti `e1`, `e2` i versori degli assi orientati dal vertice
+ *   verso le ruote, il rotolamento dei coni primitivi impone `ω2·e2 = -(z1/z2)·ω1·e1`.
  */
-function bevelRatio(
-  t: Extract<Transmission, { kind: "bevel_pair_90" }>,
+function transmissionRatio(
+  t: Extract<Transmission, { driven_shaft_id: string }>,
   driver: ShaftDoc,
   driven: ShaftDoc,
   path: string,
   error: Report,
   warning: Report,
 ): Rational | null {
-  const a1 = unit(driver.axis);
-  const a2 = unit(driven.axis);
-  if (!a1 || !a2) return null;
-  if (Math.abs(dot(a1, a2)) > AXIS_ANGLE_TOL) {
-    error(
-      "bevel_axes_not_perpendicular",
-      path,
-      `"${t.id}": gli assi di una bevel_pair_90 devono formare 90°`,
-    );
+  const layout =
+    t.kind === "spur_pair" ? spurLayout(t, driver, driven) : bevelLayout(t, driver, driven);
+  if (!layout) return null; // asse nullo: già segnalato da rules.ts
+  if (!layout.ok) {
+    error(layout.code, path, layout.message);
     return null;
   }
-  const cp = closestPoints(
-    { point: driver.position, dir: a1 },
-    { point: driven.position, dir: a2 },
-  );
-  if (!cp || cp.distance > AXIS_INTERSECTION_TOL_MM) {
-    error(
-      "bevel_axes_not_intersecting",
-      path,
-      `"${t.id}": gli assi devono incontrarsi (distanza ${cp?.distance.toFixed(3) ?? "∞"} mm)`,
-    );
-    return null;
-  }
-  // Lato della ruota motrice: segno di (centro ruota − vertice) lungo a1.
-  const s1 = Math.sign(t.axial_position - cp.t1);
-  if (s1 === 0) {
-    error(
-      "bevel_gear_at_apex",
-      path,
-      `"${t.id}": la ruota motrice non può stare nel vertice dei coni`,
-    );
-    return null;
-  }
-  // Lato della ruota condotta: dove si estende l'albero condotto rispetto al vertice.
-  const [lo, hi] = driven.span;
-  const below = Math.max(0, cp.t2 - lo);
-  const above = Math.max(0, hi - cp.t2);
-  if (below > 0 && above > 0) {
+  const magnitude = rational(t.teeth_driver, t.teeth_driven);
+  if ("sameSense" in layout) return layout.sameSense ? neg(magnitude) : magnitude;
+  if (layout.drivenSideAmbiguous) {
     warning(
       "bevel_side_ambiguous",
       path,
       `"${t.id}": l'albero condotto attraversa il vertice dei coni; assunta la ruota sul lato più lungo`,
     );
   }
-  const s2 = above >= below ? 1 : -1;
-  // ω2 = -(s1·s2)·(z1/z2)·ω1, con ω misurate attorno agli `axis`.
-  const magnitude = rational(t.teeth_driver, t.teeth_driven);
-  return s1 * s2 > 0 ? neg(magnitude) : magnitude;
+  return layout.driverSide * layout.drivenSide > 0 ? neg(magnitude) : magnitude;
 }

@@ -17,7 +17,7 @@ describe("analyzeProject", () => {
     const doc = example();
     const before = JSON.stringify(doc);
     const report = analyzeProject(doc);
-    expect(report.derived).toEqual({
+    expect(report.derived).toMatchObject({
       master_shaft_id: "shaft_main",
       drive_id: "drive_crank",
       machine_period_deg: 720,
@@ -26,6 +26,18 @@ describe("analyzeProject", () => {
         { id: "shaft_cam", ratio: "1/2", direction: "ccw", rpm: 6, via: "gear_main_to_cam" },
       ],
     });
+    // schema_json.md §4.1: interasse 33,75 mm; raggio di testa condotta 23,75; gioco da override.
+    const [gear] = report.derived?.transmissions ?? [];
+    expect(gear).toMatchObject({
+      id: "gear_main_to_cam",
+      kind: "spur_pair",
+      ratio: "1/2",
+      backlash_circular: 0.18,
+    });
+    if (gear?.kind !== "spur_pair") throw new Error("spur_pair attesa");
+    expect(gear.center_distance).toBeCloseTo(33.75, 12);
+    expect(gear.shaft_distance).toBeCloseTo(33.75, 12);
+    expect(gear.tip_radius[1]).toBeCloseTo(23.75, 12);
     expect(JSON.stringify(doc)).toBe(before);
   });
 
