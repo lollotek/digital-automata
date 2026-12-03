@@ -3,7 +3,7 @@
  * Scorciatoie: Ctrl+O, Ctrl+S, Ctrl+Shift+S, Ctrl+Z, Ctrl+Shift+Z / Ctrl+Y.
  */
 import { FilePlus2, FolderOpen, Redo2, Save, Undo2 } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useStore } from "zustand";
 import { Button } from "@/components/ui/button";
 import exampleText from "../../../../fixtures/pedestal_head_and_leg.automa.json?raw";
@@ -20,7 +20,7 @@ export function ProjectToolbar() {
   const canUndo = useStore(useProject.temporal, (s) => s.pastStates.length > 0);
   const canRedo = useStore(useProject.temporal, (s) => s.futureStates.length > 0);
   const [message, setMessage] = useState<string | null>(null);
-  const dirty = isDirty(doc, savedText);
+  const dirty = useMemo(() => isDirty(doc, savedText), [doc, savedText]);
 
   const confirmDiscard = useCallback(
     () =>

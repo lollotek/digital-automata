@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { storedSettings } from "./helpers";
 
 test.describe("guscio della PWA", () => {
   test("si apre con le aree principali", async ({ page }) => {
@@ -50,6 +51,9 @@ test.describe("Impostazioni", () => {
     await expect(preview).toHaveAttribute("data-hidden-style", "hidden");
     await expect(preview.locator("line[data-hidden]")).toHaveCount(0);
 
+    await expect
+      .poll(async () => (await storedSettings(page))?.viewport.hidden_edges)
+      .toBe("hidden");
     await page.reload();
     await expect(page.getByTestId("edge-preview")).toHaveAttribute("data-hidden-style", "hidden");
   });

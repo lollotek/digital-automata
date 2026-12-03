@@ -97,6 +97,7 @@ export async function saveProjectFile(
   a.href = url;
   a.download = name;
   a.click();
-  URL.revokeObjectURL(url);
+  // Revoca differita: alcuni browser avviano il download dopo il clic.
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
   return { name, handle: null };
 }

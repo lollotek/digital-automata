@@ -1,27 +1,16 @@
 /** Form dell'elemento selezionato nell'albero, con valori calcolati e azioni. */
 import type { ProjectReport } from "@da/core";
-import { Automa } from "@da/schema";
 import { Copy, Trash2 } from "lucide-react";
 import { useMemo } from "react";
 import { Button } from "@/components/ui/button";
 import { issuesByPath } from "../project/analysis";
 import type { ProjectDoc } from "../project/io";
 import { formatPath, getIn, type Path } from "../project/paths";
-import { defaultFor, elementOf, type Schema, shapeOf, unwrap } from "../project/schemaForm";
+import { defaultFor, schemaAt, unwrap } from "../project/schemaForm";
 import { useProject } from "../project/store";
 import { DerivedPanel } from "./DerivedPanel";
 import { itemTitle, SECTIONS } from "./labels";
 import { SchemaField } from "./SchemaField";
-
-const ROOT = Automa as unknown as Schema;
-
-/** Schema dell'elemento selezionato: la sezione, o l'elemento di un elenco. */
-export function schemaAt(path: Path): Schema | null {
-  const section = shapeOf(ROOT)[path[0] as string];
-  if (!section) return null;
-  if (path.length === 1) return section;
-  return elementOf(unwrap(section).schema);
-}
 
 export function ItemEditor({ doc, report }: { doc: ProjectDoc; report: ProjectReport | null }) {
   const { selection, edit, removeItem, duplicateItem } = useProject();

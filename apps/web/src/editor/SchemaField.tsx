@@ -24,10 +24,12 @@ import {
   numberInRange,
   type Schema,
   shapeOf,
+  switchVariant,
   typeOf,
   unionOptions,
   unwrap,
 } from "../project/schemaForm";
+import { idsIn, uniqueId } from "../project/store";
 import { componentLabels, KIND_LABELS, labelFor, referenceOptions } from "./labels";
 
 export interface FieldContext {
@@ -136,18 +138,14 @@ function TextField({
   );
 }
 
-/** Unisce i campi comuni quando si cambia variante (es. tipo di meccanismo). */
-function switchVariant(old: unknown, schema: Schema): unknown {
-  const next = defaultFor(schema);
-  if (!next || typeof next !== "object" || Array.isArray(next)) return next;
-  if (!old || typeof old !== "object" || Array.isArray(old)) return next;
-  const shape = shapeOf(schema);
-  const disc = discriminatorOf(schema);
-  const out = { ...(next as Record<string, unknown>) };
-  for (const [k, v] of Object.entries(old as Record<string, unknown>)) {
-    if (k in shape && k !== disc && !(typeOf(shape[k] as Schema) === "literal")) out[k] = v;
+/** Copia di un elemento di elenco con un `id` non ancora usato nell'elenco (se ne ha uno). */
+function withFreshId(item: unknown, list: readonly unknown[]): unknown {
+  const copy = structuredClone(item);
+  if (copy && typeof copy === "object" && typeof (copy as { id?: unknown }).id === "string") {
+    const c = copy as { id: string };
+    c.id = uniqueId(c.id, idsIn(list));
   }
-  return out;
+  return copy;
 }
 
 export function SchemaField({ ctx, schema: raw, value, path, fieldKey, parent }: FieldProps) {
@@ -358,7 +356,7 @@ export function SchemaField({ ctx, schema: raw, value, path, fieldKey, parent }:
                       title="Duplica"
                       aria-label={`Duplica ${label.toLowerCase()} ${i + 1}`}
                       onClick={() =>
-                        edit([...arr.slice(0, i + 1), structuredClone(item), ...arr.slice(i + 1)])
+                        edit([...arr.slice(0, i + 1), withFreshId(item, arr), ...arr.slice(i + 1)])
                       }
                     >
                       <Copy className="size-3" />
@@ -392,7 +390,7 @@ export function SchemaField({ ctx, schema: raw, value, path, fieldKey, parent }:
             onClick={() =>
               edit([
                 ...arr,
-                arr.length ? structuredClone(arr[arr.length - 1]) : defaultFor(element),
+                arr.length ? withFreshId(arr[arr.length - 1], arr) : defaultFor(element),
               ])
             }
           >

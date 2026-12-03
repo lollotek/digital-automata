@@ -8,11 +8,14 @@ import { parseProjectText, serializeProject, suggestedFileName } from "./io";
 import { formatPath, getIn, insertAfter, parsePath, removeAt, setIn } from "./paths";
 import {
   defaultFor,
+  fits,
   matchUnion,
   numberInfo,
   numberInRange,
   type Schema,
+  sectionItemSchema,
   shapeOf,
+  switchVariant,
   unionOptions,
 } from "./schemaForm";
 import { isDirty, uniqueId, useProject } from "./store";
@@ -114,6 +117,16 @@ describe("form dallo schema", () => {
     expect(numberInRange(angle, 46)).toBe(false);
   });
 
+  it("cambio di variante: tiene solo i campi validi anche nella nuova", () => {
+    const proxy = shapeOf(Part as unknown as Schema).proxy as Schema;
+    const plane = unionOptions(proxy).find((o) => o.label === "plane")?.schema as Schema;
+    const box = { shape: "box", size: [40, 36, 40], anchor: "min_corner", offset: [1, 2, 3] };
+    const next = switchVariant(box, plane) as Record<string, unknown>;
+    expect(next).toMatchObject({ shape: "plane", anchor: "min_corner", offset: [1, 2, 3] });
+    expect((next.size as unknown[]).length).toBe(2);
+    expect(Part.shape.proxy.safeParse(next).success).toBe(true);
+  });
+
   it("riconosce la variante di un valore", () => {
     const mech = Mechanism as unknown as Schema;
     const doc = open();
@@ -173,6 +186,46 @@ describe("store del progetto: modifiche, undo/redo, salvataggio", () => {
     expect(getIn(state().doc, ["mechanisms"])).toHaveLength(3);
     expect(state().selection).toEqual(["mechanisms", 2]);
     expect(uniqueId("a_2", new Set(["a_2", "a_3"]))).toBe("a_4");
+    expect(uniqueId("nuovo", new Set(["altro"]))).toBe("nuovo");
+  });
+
+  it("aggiunge un elemento valido in ogni elenco, anche vuoto, e lo seleziona", () => {
+    for (const section of [
+      "drives",
+      "shafts",
+      "transmissions",
+      "mechanisms",
+      "motions",
+      "parts",
+      "calibration_tests",
+    ]) {
+      const before = (getIn(state().doc, [section]) as unknown[]).length;
+      state().addItem(section);
+      const list = state().doc?.[section] as { id: string }[];
+      expect(list).toHaveLength(before + 1);
+      const item = list[before];
+      expect(
+        sectionItemSchema(section) && fits(sectionItemSchema(section) as Schema, item),
+        section,
+      ).toBe(true);
+      expect(new Set(list.map((x) => x.id)).size, section).toBe(list.length);
+      expect(state().selection).toEqual([section, before]);
+    }
+    const mech = (getIn(state().doc, ["mechanisms"]) as Record<string, unknown>[]).at(-1);
+    expect(mech).toMatchObject({ id: "mechanism", shaft_id: "shaft_main" });
+    const motion = (getIn(state().doc, ["motions"]) as Record<string, unknown>[]).at(-1);
+    expect(motion?.target).toEqual({ mechanism_id: "cam_head", member: "follower" });
+    const ids = analyzeProject(state().doc).issues.filter((i) => i.code === "duplicate_id");
+    expect(ids).toEqual([]);
+  });
+
+  it("eliminando un elemento la selezione resta sullo stesso oggetto", () => {
+    state().select(["mechanisms", 2]);
+    state().removeItem(["mechanisms", 0]);
+    expect(state().selection).toEqual(["mechanisms", 1]);
+    state().select(["shafts", 1]);
+    state().removeItem(["mechanisms", 0]);
+    expect(state().selection).toEqual(["shafts", 1]);
   });
 
   it("dopo il salvataggio il progetto non è più modificato", () => {

@@ -4,6 +4,7 @@
  */
 import type { Diagnostic, ProjectReport } from "@da/core";
 import { cn } from "cn";
+import { Plus } from "lucide-react";
 import type { ProjectDoc } from "../project/io";
 import { isPrefix, type Path, parsePath } from "../project/paths";
 import { useProject } from "../project/store";
@@ -31,7 +32,7 @@ export function selectionFor(path: Path): Path {
 }
 
 export function ProjectTree({ doc, report }: { doc: ProjectDoc; report: ProjectReport | null }) {
-  const { selection, select } = useProject();
+  const { selection, select, addItem } = useProject();
   const parsed = (report?.issues ?? []).map((d) => ({ d, path: parsePath(d.path) }));
   const issuesUnder = (prefix: Path) =>
     parsed.filter((x) => isPrefix(prefix, x.path)).map((x) => x.d);
@@ -46,28 +47,35 @@ export function ProjectTree({ doc, report }: { doc: ProjectDoc; report: ProjectR
             : [];
         return (
           <div key={section.key} className="grid gap-0.5">
-            <button
-              type="button"
-              disabled={section.list}
-              onClick={() => select([section.key])}
-              className={cn(
-                "flex items-center rounded px-2 py-1 text-left",
-                section.list
-                  ? "mt-2 text-xs font-medium uppercase tracking-wide text-ink-soft"
-                  : "hover:bg-muted",
-                active && "bg-muted font-medium",
-              )}
-              data-testid={`tree-${section.key}`}
-            >
-              {section.label}
-              <Badge
-                issues={
-                  section.list
-                    ? issuesUnder([section.key]).filter((d) => d.path === section.key)
-                    : issuesUnder([section.key])
-                }
-              />
-            </button>
+            {section.list ? (
+              <div className="mt-2 flex items-center gap-1 px-2 py-1 text-xs font-medium uppercase tracking-wide text-ink-soft">
+                <span data-testid={`tree-${section.key}`}>{section.label}</span>
+                <Badge issues={issuesUnder([section.key]).filter((d) => d.path === section.key)} />
+                <button
+                  type="button"
+                  onClick={() => addItem(section.key)}
+                  className="ml-auto rounded p-0.5 hover:bg-muted hover:text-ink"
+                  title={`Aggiungi in ${section.label.toLowerCase()}`}
+                  aria-label={`Aggiungi in ${section.label.toLowerCase()}`}
+                  data-testid={`add-${section.key}`}
+                >
+                  <Plus className="size-3.5" />
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => select([section.key])}
+                className={cn(
+                  "flex items-center rounded px-2 py-1 text-left hover:bg-muted",
+                  active && "bg-muted font-medium",
+                )}
+                data-testid={`tree-${section.key}`}
+              >
+                {section.label}
+                <Badge issues={issuesUnder([section.key])} />
+              </button>
+            )}
             {items.map((item, i) => {
               const path: Path = [section.key, i];
               const selected = selection[0] === section.key && selection[1] === i;

@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { expect, type Page, test } from "@playwright/test";
+import { storedSettings } from "./helpers";
 
 const fixturePath = new URL("../../../fixtures/pedestal_head_and_leg.automa.json", import.meta.url);
 const fixture = JSON.parse(readFileSync(fixturePath, "utf8"));
@@ -141,12 +142,41 @@ test.describe("Impostazioni: campi numerici", () => {
     await step.press("Tab");
     await expect(step).toHaveValue(before);
     await expect(page.getByRole("alert")).toHaveCount(0);
+    // Fuori intervallo (> 90°): rifiutato, il campo torna al valore precedente.
+    await step.fill("120");
+    await step.press("Enter");
+    await expect(step).toHaveValue(before);
     await step.fill("1,5");
     await step.press("Enter");
     await expect(step).toHaveValue("1.5");
+    // La scrittura in IndexedDB è asincrona: si ricarica solo quando è avvenuta.
+    await expect.poll(async () => (await storedSettings(page))?.simulation.base_step_deg).toBe(1.5);
     await page.keyboard.press("Escape");
     await page.reload();
     await page.getByTestId("open-settings").click();
     await expect(page.getByTestId("setting-base_step_deg")).toHaveValue("1.5");
   });
+
+  test("Esc su una bozza annulla il campo senza chiudere il dialog", async ({ page }) => {
+    await page.goto("/");
+    await page.getByTestId("open-settings").click();
+    const step = page.getByTestId("setting-base_step_deg");
+    const before = await step.inputValue();
+    await step.fill("7");
+    await step.press("Escape");
+    await expect(step).toHaveValue(before);
+    await expect(page.getByRole("dialog")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+  });
+});
+
+test("aggiunge un elemento da una sezione vuota dell'albero", async ({ page }) => {
+  await openExample(page);
+  await page.getByTestId("add-calibration_tests").click();
+  await expect(page.getByTestId("item-title")).toHaveText("Provini · test");
+  await expect(page.getByTestId("tree-calibration_tests-0")).toBeVisible();
+  await page.getByTestId("add-mechanisms").click();
+  await expect(page.getByTestId("item-title")).toHaveText("Meccanismi · mechanism");
+  await expect(page.getByTestId("issues").locator('[data-code="duplicate_id"]')).toHaveCount(0);
 });

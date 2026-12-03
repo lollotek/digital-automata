@@ -1,4 +1,4 @@
-import type { HiddenEdgeStyle, Settings } from "@da/schema";
+import { type HiddenEdgeStyle, type Settings, Settings as SettingsSchema } from "@da/schema";
 import { Settings2 } from "lucide-react";
 import { type ChangeEvent, useId, useRef } from "react";
 import { NumberField } from "@/components/NumberField";
@@ -22,6 +22,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Slider } from "@/components/ui/slider";
+import { fits, type Schema, shapeOf } from "../project/schemaForm";
 import { exportSettings, useSettings } from "./store";
 
 export const HIDDEN_EDGE_LABELS: Record<HiddenEdgeStyle, string> = {
@@ -40,6 +41,10 @@ const COLOR_LABELS: Record<keyof Settings["viewport"]["colors"], string> = {
 };
 
 type SimulationKey = keyof Settings["simulation"];
+/** Schemi dei campi, per rifiutare subito i valori fuori intervallo (la bozza torna indietro). */
+const SIMULATION_SCHEMAS = shapeOf(
+  shapeOf(SettingsSchema as unknown as Schema).simulation as Schema,
+) as Record<SimulationKey, Schema>;
 const SIMULATION_FIELDS: { key: SimulationKey; label: string }[] = [
   { key: "base_step_deg", label: "Passo di campionamento (°)" },
   { key: "pressure_angle_warn_deg", label: "Angolo di pressione: avviso (°)" },
@@ -103,7 +108,13 @@ export function SettingsDialog() {
           Impostazioni
         </Button>
       </DialogTrigger>
-      <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-xl">
+      <DialogContent
+        className="max-h-[85vh] overflow-y-auto sm:max-w-xl"
+        onEscapeKeyDown={(e) => {
+          // Esc su un campo con una bozza: annulla il campo, non chiude il dialog.
+          if (document.activeElement?.hasAttribute("data-draft-pending")) e.preventDefault();
+        }}
+      >
         <DialogHeader>
           <DialogTitle>Impostazioni</DialogTitle>
           <DialogDescription>
@@ -199,6 +210,7 @@ export function SettingsDialog() {
                 <NumberField
                   id={`${id}-${key}`}
                   value={settings.simulation[key]}
+                  isValid={(n) => fits(SIMULATION_SCHEMAS[key], n)}
                   onCommit={(n) =>
                     update((s) => {
                       s.simulation[key] = n;

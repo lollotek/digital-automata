@@ -63,6 +63,8 @@ export function NumberField({
       spellCheck={false}
       value={draft}
       aria-invalid={invalid || rejected || undefined}
+      // Bozza non confermata: Esc la annulla senza chiudere un eventuale dialog.
+      data-draft-pending={draft !== formatNumber(value) || undefined}
       className={cn("tabular-nums", className)}
       onFocus={(e) => {
         editing.current = true;

@@ -37,7 +37,7 @@ export function suggestedFileName(doc: ProjectDoc): string {
     typeof name === "string"
       ? name
           .normalize("NFD")
-          .replace(/[̀-ͯ]/g, "")
+          .replace(/\p{Diacritic}/gu, "")
           .toLowerCase()
           .replace(/[^a-z0-9]+/g, "_")
           .replace(/^_+|_+$/g, "")

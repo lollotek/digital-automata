@@ -1,3 +1,5 @@
+import { Automa } from "@da/schema";
+
 /**
  * Lettura degli schemi Zod di `@da/schema` per generare i form dell'editor: tipo di
  * ogni campo, intervalli numerici, varianti delle unioni e valori iniziali.
@@ -13,6 +15,10 @@ export interface Schema {
 }
 
 export const defOf = (s: Schema): Def => s._zod.def;
+
+/** Il valore rispetta lo schema? (metodo pubblico di Zod) */
+export const fits = (s: Schema, value: unknown): boolean =>
+  (s as unknown as { safeParse: (v: unknown) => { success: boolean } }).safeParse(value).success;
 export const typeOf = (s: Schema): string => defOf(s).type as string;
 
 /** Toglie `optional` / `nullable` / `default` e dice cosa ha tolto. */
@@ -195,4 +201,34 @@ export function defaultFor(s: Schema, key?: string): unknown {
     default:
       return null;
   }
+}
+
+const ROOT = Automa as unknown as Schema;
+
+/** Schema di una sezione del documento (`["meta"]`) o di un elemento di un elenco (`["shafts", 0]`). */
+export function schemaAt(path: readonly unknown[]): Schema | null {
+  const section = shapeOf(ROOT)[path[0] as string];
+  if (!section) return null;
+  if (path.length === 1) return section;
+  const inner = unwrap(section).schema;
+  return typeOf(inner) === "array" ? elementOf(inner) : null;
+}
+
+/** Schema degli elementi di un elenco del documento, `null` se la sezione non è un elenco. */
+export const sectionItemSchema = (section: string): Schema | null => schemaAt([section, 0]);
+
+/** Unisce i campi comuni quando si cambia variante (es. tipo di meccanismo). */
+export function switchVariant(old: unknown, schema: Schema): unknown {
+  const next = defaultFor(schema);
+  if (!next || typeof next !== "object" || Array.isArray(next)) return next;
+  if (!old || typeof old !== "object" || Array.isArray(old)) return next;
+  const shape = shapeOf(schema);
+  const disc = discriminatorOf(schema);
+  const out = { ...(next as Record<string, unknown>) };
+  for (const [k, v] of Object.entries(old as Record<string, unknown>)) {
+    const field = shape[k];
+    // Solo i campi che valgono anche nella nuova variante (es. `size` 3D ≠ 2D).
+    if (field && k !== disc && typeOf(field) !== "literal" && fits(field, v)) out[k] = v;
+  }
+  return out;
 }
