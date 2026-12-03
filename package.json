@@ -19,7 +19,8 @@
     "wt:rm": "node scripts/worktree.mjs rm",
     "lint": "biome ci .",
     "check:ts": "node scripts/check.mjs ts",
-    "check:py": "node scripts/check.mjs py"
+    "check:py": "node scripts/check.mjs py",
+    "wt:list": "node scripts/worktree.mjs list"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.9",

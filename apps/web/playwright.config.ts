@@ -1,8 +1,18 @@
+import { existsSync, readFileSync } from "node:fs";
 import { defineConfig, devices } from "@playwright/test";
+
+/** WEB_PORT da `.env.local` nella radice del worktree, se presente. */
+function worktreeWebPort(): number | undefined {
+  const file = new URL("../../.env.local", import.meta.url);
+  if (!existsSync(file)) return undefined;
+  const m = /^\s*WEB_PORT\s*=\s*(\d+)/m.exec(readFileSync(file, "utf8"));
+  return m ? Number(m[1]) : undefined;
+}
 
 // Test E2E sulla build di produzione (vite preview), così si verifica anche la PWA.
 // Porta separata da `pnpm dev` per non scontrarsi con il server di sviluppo del worktree.
-const port = Number(process.env.E2E_PORT ?? Number(process.env.WEB_PORT ?? 5173) + 1000);
+const webPort = Number(process.env.WEB_PORT ?? worktreeWebPort() ?? 5173);
+const port = Number(process.env.E2E_PORT ?? webPort + 1000);
 const vite = "node node_modules/vite/bin/vite.js";
 
 export default defineConfig({
