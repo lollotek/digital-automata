@@ -3,7 +3,9 @@
  *
  * I rapporti derivano dai numeri di denti (interi), quindi si possono tenere
  * esatti: il periodo macchina (spec.md §3.1) è `360° × mcm(denominatori)` e un
- * errore di arrotondamento lo renderebbe sbagliato.
+ * errore di arrotondamento lo renderebbe sbagliato. Se un risultato supera
+ * `Number.MAX_SAFE_INTEGER` le funzioni lanciano `RangeError` invece di perdere
+ * precisione: chi le usa (il grafo) lo trasforma in diagnostica.
  */
 
 /** Frazione ridotta ai minimi termini: `den > 0`, il segno sta in `num`. */
@@ -19,9 +21,13 @@ export function gcd(a: number, b: number): number {
   return x;
 }
 
+/** Minimo comune multiplo; `RangeError` se supera `Number.MAX_SAFE_INTEGER`. */
 export function lcm(a: number, b: number): number {
   if (a === 0 || b === 0) return 0;
-  return Math.abs((a / gcd(a, b)) * b);
+  const m = Math.abs((a / gcd(a, b)) * b);
+  if (!Number.isSafeInteger(m))
+    throw new RangeError(`mcm(${a}, ${b}) oltre il limite degli interi`);
+  return m;
 }
 
 export function rational(num: number, den = 1): Rational {

@@ -1,0 +1,237 @@
+/**
+ * Verifiche delle trasmissioni (docs/schema_json.md §5, regola 3) e loro valori derivati.
+ *
+ * Gli errori di disposizione degli assi (paralleli, incidenti, vertice) li segnala
+ * il grafo (`graph.ts`): qui si salta la trasmissione se la disposizione non è valida.
+ */
+import type { Automa, Transmission } from "@da/schema";
+import type { Diagnostic } from "./diagnostics";
+import { type BevelPairGeometry, bevelPairGeometry } from "./gears/bevel";
+import { AXIS_INTERSECTION_TOL_MM, bevelLayout, spurLayout } from "./gears/layout";
+import {
+  MIN_CONTACT_RATIO,
+  MIN_TIP_THICKNESS_MODULE,
+  type SpurGearGeometry,
+  type SpurPairGeometry,
+  spurPairGeometry,
+} from "./gears/spur";
+import { formatRational, rational } from "./rational";
+import { effectiveTolerance } from "./tolerances";
+
+type Spur = Extract<Transmission, { kind: "spur_pair" }>;
+type Bevel = Extract<Transmission, { kind: "bevel_pair_90" }>;
+
+export interface SpurDerived {
+  id: string;
+  kind: "spur_pair";
+  /** `z_motore / z_condotto`, ridotto. */
+  ratio: string;
+  center_distance: number;
+  shaft_distance: number;
+  working_pressure_angle_deg: number;
+  contact_ratio: number;
+  tip_radius: [number, number];
+  root_radius: [number, number];
+  /** Gioco circolare effettivo della coppia (tolleranze, regola 8). */
+  backlash_circular: number;
+}
+
+export interface BevelDerived {
+  id: string;
+  kind: "bevel_pair_90";
+  ratio: string;
+  cone_distance: number;
+  pitch_angle_deg: [number, number];
+  tip_radius: [number, number];
+  contact_ratio: number;
+}
+
+export type TransmissionDerived = SpurDerived | BevelDerived;
+
+export interface TransmissionAnalysis {
+  diagnostics: Diagnostic[];
+  derived: TransmissionDerived[];
+  /** Geometrie calcolate, per profili e viste (indice = id della trasmissione). */
+  spur: Map<string, SpurPairGeometry>;
+  bevel: Map<string, BevelPairGeometry>;
+}
+
+export const TRANSMISSION_RULES = [
+  "spur_pair: interasse calcolato = distanza tra gli alberi (scarto < 0,01 mm)",
+  "ingranaggi: sottotaglio, ricoprimento ≥ 1,2, spessore in testa",
+  "bevel_pair_90: tallone della ruota motrice alla distanza m·z2/2 dal vertice, fascia ≤ R/3",
+] as const;
+
+export function analyzeTransmissions(doc: Automa): TransmissionAnalysis {
+  const out: TransmissionAnalysis = {
+    diagnostics: [],
+    derived: [],
+    spur: new Map(),
+    bevel: new Map(),
+  };
+  const shafts = new Map(doc.shafts.map((s) => [s.id, s]));
+  doc.transmissions.forEach((t, i) => {
+    if (t.kind === "rack_pinion") return; // M2
+    const driver = shafts.get(t.driver_shaft_id);
+    const driven = shafts.get(t.driven_shaft_id);
+    if (!driver || !driven || driver === driven) return;
+    const path = `transmissions[${i}]`;
+    if (t.kind === "spur_pair") checkSpur(doc, t, driver, driven, path, out);
+    else checkBevel(t, driver, driven, path, out);
+  });
+  return out;
+}
+
+type ShaftDoc = Automa["shafts"][number];
+
+function checkSpur(
+  doc: Automa,
+  t: Spur,
+  driver: ShaftDoc,
+  driven: ShaftDoc,
+  path: string,
+  out: TransmissionAnalysis,
+): void {
+  const layout = spurLayout(t, driver, driven);
+  if (!layout?.ok) return;
+  const error = (code: string, message: string) =>
+    out.diagnostics.push({ code, severity: "error", path, message });
+  const warning = (code: string, message: string) =>
+    out.diagnostics.push({ code, severity: "warning", path, message });
+  let g: SpurPairGeometry;
+  try {
+    g = spurPairGeometry({
+      module: t.module,
+      pressureAngleDeg: t.pressure_angle_deg,
+      teeth: [t.teeth_driver, t.teeth_driven],
+      profileShift: [t.profile_shift_driver, t.profile_shift_driven],
+    });
+  } catch (e) {
+    if (!(e instanceof RangeError)) throw e;
+    error("gear_profile_shift_invalid", `"${t.id}": la coppia non può ingranare: ${e.message}`);
+    return;
+  }
+  out.spur.set(t.id, g);
+
+  const gap = layout.shaftDistance - g.centerDistance;
+  if (Math.abs(gap) > AXIS_INTERSECTION_TOL_MM) {
+    const hint =
+      t.design_mode === "from_center_distance"
+        ? "scegli una combinazione proposta (denti e spostamenti) che chiude l'interasse"
+        : "sposta gli alberi o cambia denti, modulo o spostamenti di profilo";
+    error(
+      "gear_center_distance_mismatch",
+      `"${t.id}": interasse ${fmt(g.centerDistance)} mm, ma gli alberi distano ${fmt(layout.shaftDistance)} mm: ${hint}`,
+    );
+  }
+  checkGearTeeth(t.id, ["motrice", "condotta"], g.gears, t.module, warning, error);
+  if (g.contactRatio < MIN_CONTACT_RATIO) {
+    error(
+      "gear_contact_ratio_low",
+      `"${t.id}": ricoprimento ${fmt(g.contactRatio)} < ${MIN_CONTACT_RATIO}`,
+    );
+  }
+  out.derived.push({
+    id: t.id,
+    kind: "spur_pair",
+    ratio: formatRational(rational(t.teeth_driver, t.teeth_driven)),
+    center_distance: g.centerDistance,
+    shaft_distance: layout.shaftDistance,
+    working_pressure_angle_deg: g.workingPressureAngleDeg,
+    contact_ratio: g.contactRatio,
+    tip_radius: [g.gears[0].tipRadius, g.gears[1].tipRadius],
+    root_radius: [g.gears[0].rootRadius, g.gears[1].rootRadius],
+    backlash_circular: effectiveTolerance(doc, t.id, "gear_backlash_circular", "gear_mesh"),
+  });
+}
+
+function checkBevel(
+  t: Bevel,
+  driver: ShaftDoc,
+  driven: ShaftDoc,
+  path: string,
+  out: TransmissionAnalysis,
+): void {
+  const layout = bevelLayout(t, driver, driven);
+  if (!layout?.ok) return;
+  const g = bevelPairGeometry({
+    module: t.module,
+    pressureAngleDeg: t.pressure_angle_deg,
+    faceWidth: t.face_width,
+    teeth: [t.teeth_driver, t.teeth_driven],
+  });
+  out.bevel.set(t.id, g);
+  const error = (code: string, message: string) =>
+    out.diagnostics.push({ code, severity: "error", path, message });
+  const warning = (code: string, message: string) =>
+    out.diagnostics.push({ code, severity: "warning", path, message });
+
+  const heel = g.gears[0].heelDistance;
+  if (Math.abs(layout.driverHeelDistance - heel) > AXIS_INTERSECTION_TOL_MM) {
+    error(
+      "bevel_apex_mismatch",
+      `"${t.id}": il tallone della ruota motrice deve distare ${fmt(heel)} mm (m·z2/2) dal vertice dei coni, non ${fmt(layout.driverHeelDistance)} mm: correggi axial_position`,
+    );
+  }
+  g.gears.forEach((gear, i) => {
+    if (gear.undercut) {
+      warning(
+        "gear_undercut",
+        `"${t.id}": sottotaglio sulla ruota ${i === 0 ? "motrice" : "condotta"} (${gear.teeth} denti, virtuali ${fmt(gear.virtualTeeth)})`,
+      );
+    }
+  });
+  if (g.contactRatio < MIN_CONTACT_RATIO) {
+    error(
+      "gear_contact_ratio_low",
+      `"${t.id}": ricoprimento ${fmt(g.contactRatio)} < ${MIN_CONTACT_RATIO}`,
+    );
+  }
+  if (g.faceTooWide) {
+    warning(
+      "bevel_face_too_wide",
+      `"${t.id}": fascia ${fmt(g.faceWidth)} mm oltre un terzo della generatrice (${fmt(g.coneDistance / 3)} mm)`,
+    );
+  }
+  out.derived.push({
+    id: t.id,
+    kind: "bevel_pair_90",
+    ratio: formatRational(rational(t.teeth_driver, t.teeth_driven)),
+    cone_distance: g.coneDistance,
+    pitch_angle_deg: [g.gears[0].pitchAngleDeg, g.gears[1].pitchAngleDeg],
+    tip_radius: [g.gears[0].tipRadius, g.gears[1].tipRadius],
+    contact_ratio: g.contactRatio,
+  });
+}
+
+function checkGearTeeth(
+  id: string,
+  names: readonly [string, string],
+  gears: readonly [SpurGearGeometry, SpurGearGeometry],
+  m: number,
+  warning: (code: string, message: string) => void,
+  error: (code: string, message: string) => void,
+): void {
+  gears.forEach((gear, i) => {
+    const name = names[i];
+    if (gear.undercut) {
+      warning(
+        "gear_undercut",
+        `"${id}": sottotaglio sulla ruota ${name} (${gear.teeth} denti, spostamento ${fmt(gear.profileShift)} < ${fmt(gear.minProfileShift)})`,
+      );
+    }
+    if (gear.tipThickness <= 0) {
+      error(
+        "gear_tip_pointed",
+        `"${id}": i denti della ruota ${name} si appuntiscono prima della testa`,
+      );
+    } else if (gear.tipThickness < MIN_TIP_THICKNESS_MODULE * m) {
+      warning(
+        "gear_tip_thin",
+        `"${id}": spessore in testa della ruota ${name} ${fmt(gear.tipThickness)} mm (< ${MIN_TIP_THICKNESS_MODULE}·m)`,
+      );
+    }
+  });
+}
+
+const fmt = (x: number): string => (Math.round(x * 1000) / 1000).toString().replace(".", ",");

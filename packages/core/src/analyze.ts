@@ -8,6 +8,12 @@ import { type Automa, CHECKED_RULES as SCHEMA_RULES, validateAutoma } from "@da/
 import { type Diagnostic, hasErrors } from "./diagnostics";
 import { buildKinematicGraph, type GraphOptions, type KinematicGraph } from "./graph";
 import { formatRational } from "./rational";
+import {
+  analyzeTransmissions,
+  TRANSMISSION_RULES,
+  type TransmissionAnalysis,
+  type TransmissionDerived,
+} from "./transmissions";
 
 export const GRAPH_RULES = [
   "grafo: un solo drive per albero, nessun ciclo, ogni albero mosso dal drive principale",
@@ -15,13 +21,13 @@ export const GRAPH_RULES = [
   "rapporti, versi di rotazione e periodo macchina entro il massimo",
 ] as const;
 
-export const CHECKED_RULES = [...SCHEMA_RULES, ...GRAPH_RULES] as const;
+export const CHECKED_RULES = [...SCHEMA_RULES, ...GRAPH_RULES, ...TRANSMISSION_RULES] as const;
 
 /** Regole di schema_json.md §5 non ancora implementate nel core. */
 export const PENDING_RULES = [
-  "interassi degli ingranaggi, sottotaglio, ricoprimento (M1)",
   "chiusura del 4-bar, angolo di trasmissione (M1)",
   "angolo di pressione e raggio di curvatura delle camme (M2)",
+  "pignone-cremagliera (M2)",
   "verifiche di gravità e membri con grado di libertà residuo (M2)",
   "volumi, zone vietate, aperture e collisioni (M4)",
 ] as const;
@@ -31,6 +37,7 @@ export interface DerivedValues {
   drive_id: string | null;
   machine_period_deg: number | null;
   shafts: { id: string; ratio: string; direction: "cw" | "ccw"; rpm: number; via: string | null }[];
+  transmissions: TransmissionDerived[];
 }
 
 export interface ProjectReport {
@@ -45,6 +52,7 @@ export interface ProjectReport {
   derived: DerivedValues | null;
   data: Automa | null;
   graph: KinematicGraph | null;
+  transmissions: TransmissionAnalysis | null;
 }
 
 export type AnalyzeOptions = GraphOptions;
@@ -59,22 +67,32 @@ export function analyzeProject(input: unknown, options: AnalyzeOptions = {}): Pr
     notYetChecked: PENDING_RULES,
   };
   if (!base.data) {
-    return { ...common, valid: false, issues, derived: null, data: null, graph: null };
+    return {
+      ...common,
+      valid: false,
+      issues,
+      derived: null,
+      data: null,
+      graph: null,
+      transmissions: null,
+    };
   }
 
   const graph = buildKinematicGraph(base.data, options);
-  issues.push(...graph.diagnostics);
+  const transmissions = analyzeTransmissions(base.data);
+  issues.push(...graph.diagnostics, ...transmissions.diagnostics);
   return {
     ...common,
     valid: !hasErrors(issues),
     issues,
-    derived: deriveValues(graph),
+    derived: deriveValues(graph, transmissions),
     data: base.data,
     graph,
+    transmissions,
   };
 }
 
-function deriveValues(graph: KinematicGraph): DerivedValues {
+function deriveValues(graph: KinematicGraph, transmissions: TransmissionAnalysis): DerivedValues {
   return {
     master_shaft_id: graph.masterShaftId,
     drive_id: graph.driveId,
@@ -86,5 +104,6 @@ function deriveValues(graph: KinematicGraph): DerivedValues {
       rpm: s.rpm,
       via: s.via,
     })),
+    transmissions: transmissions.derived,
   };
 }

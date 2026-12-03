@@ -234,3 +234,53 @@ describe("proprietà: periodo macchina", () => {
     );
   });
 });
+
+describe("tolleranze sul vertice dei coni (assi obliqui)", () => {
+  const oblique = (axialPosition: number, span: [number, number]) => {
+    const doc = minimal();
+    const a = doc.shafts[0];
+    if (a) a.axis = [1, 1, 0];
+    // Asse condotto per [5, 5, 0], perpendicolare: il vertice è a 5·√2 lungo l'asse motore.
+    doc.shafts.push(shaft("b", { position: [5, 5, 0], axis: [-1, 1, 0], span }));
+    doc.transmissions.push({
+      id: "bev",
+      kind: "bevel_pair_90",
+      driver_shaft_id: "a",
+      driven_shaft_id: "b",
+      axial_position: axialPosition,
+      module: 1,
+      pressure_angle_deg: 20,
+      face_width: 4,
+      teeth_driver: 16,
+      teeth_driven: 32,
+    });
+    return buildKinematicGraph(doc).diagnostics.map((d) => `${d.severity}:${d.code}`);
+  };
+
+  it("ruota motrice nel vertice, a meno dei residui numerici", () => {
+    expect(oblique(5 * Math.SQRT2, [0, 20])).toEqual([
+      "error:bevel_gear_at_apex",
+      "error:shaft_not_driven",
+    ]);
+  });
+
+  it("span che inizia esattamente al vertice: nessun avviso di lato ambiguo", () => {
+    expect(oblique(5 * Math.SQRT2 + 16, [0, 20])).toEqual([]);
+    expect(oblique(5 * Math.SQRT2 + 16, [-20, 0])).toEqual([]);
+  });
+});
+
+describe("overflow dei rapporti", () => {
+  it("catena di stadi coprimi oltre gli interi sicuri: errore, nessuna eccezione", () => {
+    const doc = minimal();
+    const primes = [97, 89, 83, 79, 73, 71, 67, 61, 59, 53];
+    primes.forEach((p, i) => {
+      doc.shafts.push(shaft(`s${i + 1}`, { position: [0, 20 * (i + 1), 0] }));
+      doc.transmissions.push(spur(`g${i}`, i === 0 ? "a" : `s${i}`, `s${i + 1}`, 5, p));
+    });
+    const g = buildKinematicGraph(doc);
+    expect(g.diagnostics.map((d) => d.code)).toEqual(["ratio_overflow"]);
+    expect(g.machinePeriodDeg).toBeNull();
+    expect(g.shafts.size).toBe(0);
+  });
+});

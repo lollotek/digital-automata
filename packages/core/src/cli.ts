@@ -36,7 +36,7 @@ for (const file of files) {
   const report = analyzeProject(input);
   if (!report.valid) failed = true;
   if (asJson) {
-    const { data: _data, graph: _graph, ...rest } = report;
+    const { data: _data, graph: _graph, transmissions: _transmissions, ...rest } = report;
     reports.push({ file, ...rest });
     continue;
   }
@@ -44,7 +44,8 @@ for (const file of files) {
   if (report.migratedFrom) console.log(`  migrato da ${report.migratedFrom}`);
   for (const issue of report.issues) {
     const mark = issue.severity === "error" ? "errore" : "avviso";
-    console.log(`  ${mark} [${issue.code}] ${issue.path || "(radice)"}: ${issue.message}`);
+    const at = issue.theta_deg === undefined ? "" : ` (θ = ${round(issue.theta_deg)}°)`;
+    console.log(`  ${mark} [${issue.code}] ${issue.path || "(radice)"}${at}: ${issue.message}`);
   }
   const d = report.derived;
   if (d) {
@@ -54,6 +55,15 @@ for (const file of files) {
       const via = s.via ? ` via ${s.via}` : " (drive)";
       console.log(`    ${s.id}: rapporto ${s.ratio}, ${s.direction}, ${round(s.rpm)} rpm${via}`);
     }
+    for (const t of d.transmissions) {
+      const detail =
+        t.kind === "spur_pair"
+          ? `interasse ${round(t.center_distance)} mm, αw ${round(t.working_pressure_angle_deg)}°, gioco ${t.backlash_circular} mm`
+          : `generatrice ${round(t.cone_distance)} mm, coni ${t.pitch_angle_deg.map(round).join("°/")}°`;
+      console.log(
+        `    ${t.id}: ${t.kind} ${t.ratio}, ${detail}, ricoprimento ${round(t.contact_ratio)}`,
+      );
+    }
   }
 }
 
@@ -61,7 +71,7 @@ if (asJson) {
   console.log(JSON.stringify(reports, null, 2));
 } else {
   console.log(
-    `\nVerificato: ${CHECKED_RULES.length} gruppi di regole (schema, strutturali, grafo).`,
+    `\nVerificato: ${CHECKED_RULES.length} gruppi di regole (schema, strutturali, grafo, trasmissioni).`,
   );
   console.log("Non ancora verificato:");
   for (const r of PENDING_RULES) console.log(`  - ${r}`);
