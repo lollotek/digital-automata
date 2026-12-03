@@ -1,0 +1,90 @@
+/**
+ * Validazione completa di un progetto (docs/schema_json.md §5): schema e regole
+ * strutturali di `@da/schema`, poi le regole cinematiche del core.
+ *
+ * Il risultato è un report calcolato: non fa parte di `automa.json`.
+ */
+import { type Automa, CHECKED_RULES as SCHEMA_RULES, validateAutoma } from "@da/schema";
+import { type Diagnostic, hasErrors } from "./diagnostics";
+import { buildKinematicGraph, type GraphOptions, type KinematicGraph } from "./graph";
+import { formatRational } from "./rational";
+
+export const GRAPH_RULES = [
+  "grafo: un solo drive per albero, nessun ciclo, ogni albero mosso dal drive principale",
+  "trasmissioni: alberi paralleli (spur_pair), perpendicolari e incidenti (bevel_pair_90)",
+  "rapporti, versi di rotazione e periodo macchina entro il massimo",
+] as const;
+
+export const CHECKED_RULES = [...SCHEMA_RULES, ...GRAPH_RULES] as const;
+
+/** Regole di schema_json.md §5 non ancora implementate nel core. */
+export const PENDING_RULES = [
+  "interassi degli ingranaggi, sottotaglio, ricoprimento (M1)",
+  "chiusura del 4-bar, angolo di trasmissione (M1)",
+  "angolo di pressione e raggio di curvatura delle camme (M2)",
+  "verifiche di gravità e membri con grado di libertà residuo (M2)",
+  "volumi, zone vietate, aperture e collisioni (M4)",
+] as const;
+
+export interface DerivedValues {
+  master_shaft_id: string;
+  drive_id: string | null;
+  machine_period_deg: number | null;
+  shafts: { id: string; ratio: string; direction: "cw" | "ccw"; rpm: number; via: string | null }[];
+}
+
+export interface ProjectReport {
+  valid: boolean;
+  schemaVersion: string | null;
+  migratedFrom: string | null;
+  /** Problemi di schema e strutturali (sempre errori) e diagnostica del core. */
+  issues: Diagnostic[];
+  checked: readonly string[];
+  notYetChecked: readonly string[];
+  /** Valori ricalcolati (mai salvati nel progetto); `null` se lo schema non è valido. */
+  derived: DerivedValues | null;
+  data: Automa | null;
+  graph: KinematicGraph | null;
+}
+
+export type AnalyzeOptions = GraphOptions;
+
+export function analyzeProject(input: unknown, options: AnalyzeOptions = {}): ProjectReport {
+  const base = validateAutoma(input);
+  const issues: Diagnostic[] = base.issues.map((i) => ({ ...i, severity: "error" as const }));
+  const common = {
+    schemaVersion: base.schemaVersion,
+    migratedFrom: base.migratedFrom,
+    checked: CHECKED_RULES,
+    notYetChecked: PENDING_RULES,
+  };
+  if (!base.data) {
+    return { ...common, valid: false, issues, derived: null, data: null, graph: null };
+  }
+
+  const graph = buildKinematicGraph(base.data, options);
+  issues.push(...graph.diagnostics);
+  return {
+    ...common,
+    valid: !hasErrors(issues),
+    issues,
+    derived: deriveValues(graph),
+    data: base.data,
+    graph,
+  };
+}
+
+function deriveValues(graph: KinematicGraph): DerivedValues {
+  return {
+    master_shaft_id: graph.masterShaftId,
+    drive_id: graph.driveId,
+    machine_period_deg: graph.machinePeriodDeg,
+    shafts: [...graph.shafts.values()].map((s) => ({
+      id: s.id,
+      ratio: formatRational(s.ratio),
+      direction: s.direction,
+      rpm: s.rpm,
+      via: s.via,
+    })),
+  };
+}

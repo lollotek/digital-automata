@@ -13,6 +13,9 @@
 * **Lunghezze** in mm; **angoli** in gradi; **tempo** in s; accelerazioni in mm/s².
 * **Sistema di riferimento** destro `(X, Y, Z)`, origine al centro della base del supporto. Piedistallo: `Z` verso l'alto. Parete: `Y` uscente dalla parete, `Z` verso l'alto.
 * **Verso di rotazione e avanzamento di `θ`:** `ccw` = positivo secondo la regola della mano destra attorno al vettore `axis` (cioè antiorario guardando dalla punta del vettore verso l'origine); `cw` = negativo. Sulla timeline, `θ ∈ [0, periodo macchina]` avanza nel verso dichiarato dal drive collegato a `timeline.master_shaft_id`.
+* **Rapporto con segno di un albero:** il core ricava per ogni albero un rapporto esatto `k = p/q` (dai denti) tale che la sua rotazione attorno al proprio `axis` valga `k · θ`; per l'albero principale `k = ±1` (segno = verso del drive). Il periodo macchina è `360° × mcm(q)`. Non si salva: è un valore derivato.
+* **Quote assiali:** `axial_position` (di meccanismi e trasmissioni) e `span` sono misurati lungo l'`axis` dell'albero a partire dalla sua `position`. Per una trasmissione la quota si riferisce all'albero motore.
+* **Versi nelle trasmissioni:** una `spur_pair` (esterna) inverte il verso rispetto all'asse comune: `k₂ = −k₁·z₁/z₂` con `axis` concordi, `+k₁·z₁/z₂` con `axis` opposti. Una `bevel_pair_90` ha il vertice dei coni nel punto in cui gli assi si incontrano; la ruota motrice sta a `axial_position` sul suo albero, la condotta sul lato del vertice verso cui si estende lo `span` dell'albero condotto (se lo `span` attraversa il vertice vale il lato più lungo, con avviso). Con i versori `e₁`, `e₂` orientati dal vertice verso le ruote, `ω₂·e₂ = −(z₁/z₂)·ω₁·e₁`.
 * **Piano di un meccanismo:** perpendicolare all'albero d'ingresso, origine sull'asse dell'albero alla quota `axial_position`; asse locale `u` dichiarato (`u_axis`), `v = axis × u`. Coordinate locali `[u, v]`.
 * **Sistema di riferimento dei `member` collegabili (`parts[].attach`):**
   * `crank`, `rocker`, `lever`: origine sul perno fisso (o asse dell'albero), asse locale `u'` lungo il membro verso l'estremità mobile, asse `w'` parallelo a `axis`;
@@ -357,13 +360,15 @@ Piedistallo con manovella a sinistra. L'albero principale porta un pignone e, al
 ## 5. Regole di validazione
 
 1. **Strutturali (schema):** tipi, enum, campi obbligatori, `id` univoci, riferimenti esistenti, intervalli (`from_deg` < `to_deg`, fasi della camma contigue e a copertura di 0–360°).
-2. **Grafo:** ogni albero è raggiunto da un solo drive (direttamente o tramite trasmissioni); niente cicli; ogni parte è collegata a supporto, albero o membro; nessun membro con grado di libertà residuo.
+2. **Grafo:** ogni albero è raggiunto da un solo drive (direttamente o tramite trasmissioni); niente cicli; ogni parte è collegata a supporto, albero o membro; nessun membro con grado di libertà residuo. Codici del core (`packages/core/src/graph.ts`): `shaft_not_driven`, `shaft_multiple_drives`, `shaft_not_driven_by_master` (la timeline ha un solo θ: tutti gli alberi devono dipendere dal drive dell'albero principale), `transmission_cycle`, `gear_axes_not_parallel`, `bevel_axes_not_perpendicular`, `bevel_axes_not_intersecting` (tolleranza 0,01 mm), `bevel_gear_at_apex`; avvisi `transmission_reversed` (il moto entra dall'albero condotto), `bevel_side_ambiguous`, `machine_period_too_long` (oltre `simulation.max_machine_period_deg` delle Impostazioni).
 3. **Trasmissioni:** la distanza tra gli assi coincide con l'interasse calcolato (scarto < 0,01 mm); sottotaglio segnalato se i denti scendono sotto il limite senza spostamento di profilo; ricoprimento ≥ 1,2. Con `from_center_distance` il sistema propone le combinazioni e salva solo quella scelta.
 4. **Meccanismi:** chiusura del 4-bar su tutto il periodo; angolo di trasmissione; angolo di pressione sulle corse spinte dalla camma; raggio di curvatura ≥ raggio del rullo; `snap` ammesso solo con `return` `gravity` o `spring_external`.
 5. **Gravità:** distacco del cedente, orientamento del ritorno, report dell'rpm massimo.
 6. **Volumi:** parti con `placement: "internal"` dentro `safe_zone`; parti con `placement: "mount"` rappresentano il supporto/guscio stesso (escluse dal controllo `safe_zone`); nessuna intersezione con `forbidden_zones`; parti con `placement: "external"` fuori dal supporto salvo passaggio da un `exit_port`; collisioni tra parti in moto sul periodo macchina.
 7. **Raccordi:** `d_shaft` e `circlip` solo su alberi con `material: "printed"`.
 8. **Tolleranze:** valore effettivo = override per `target_id` (+ `joint_type`) se presente, altrimenti globale.
+
+Le regole 1 e 7 sono in `packages/schema` (`rules.ts`); le altre nel core (`analyzeProject` in `packages/core`), che le aggiunge alle prime. Ogni problema ha una gravità (`error` o `warning`): solo gli errori rendono il progetto non valido. `pnpm validate` usa il core ed elenca le regole non ancora implementate.
 
 Il risultato della validazione (stato, allarmi con angolo `θ` critico) è un **report calcolato**, mostrato nella PWA ed esportabile come `automa.report.json`; non fa parte di `automa.json`.
 

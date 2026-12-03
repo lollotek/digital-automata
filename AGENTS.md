@@ -6,7 +6,7 @@
 
 ## Stato del progetto
 
-Documentazione **v0.5**; **Milestone 0** (fondamenta) implementata: monorepo, schema Zod e validazione, shell PWA con Impostazioni, backend `/api/health`, script worktree, CI. Prossima: **M1** (core cinematico) di `docs/roadmap.md`.
+Documentazione **v0.5**; **Milestone 0** (fondamenta) implementata: monorepo, schema Zod e validazione, shell PWA con Impostazioni, backend `/api/health`, script worktree, CI. **M1** (core cinematico) in corso: `packages/core` con grafo cinematico, rapporti, versi e periodo macchina; `pnpm validate` passa dal core.
 
 ## Documenti da leggere prima di lavorare
 
@@ -51,8 +51,8 @@ digital-automata/
 ├─ docs/                   # documentazione di progetto (v0.5)
 ├─ scripts/                # check.mjs, dev.mjs, worktree.mjs, format-hook.mjs
 ├─ packages/
-│  ├─ schema/              # Zod → generated/*.schema.json, regole, migrazioni, CLI validate, Settings
-│  ├─ core/                # (M1) grafo cinematico, meccanismi, ingranaggi, camme, gravità, collisioni
+│  ├─ schema/              # Zod → generated/*.schema.json, regole strutturali, migrazioni, Settings
+│  ├─ core/                # grafo cinematico e CLI validate (M1); meccanismi, ingranaggi, camme, gravità, collisioni (M1–M4)
 │  └─ fabrication/         # (M5) profili 2D, tolleranze, provini, IR, SVG/DXF/STL
 ├─ apps/
 │  └─ web/                 # PWA React 19 + Vite + Tailwind/shadcn + Zustand (Three.js/R3F da M3); e2e/ Playwright
@@ -68,7 +68,7 @@ digital-automata/
 | `pnpm dev` | PWA (Vite) + backend (uvicorn `--reload`) sulle porte di `.env.local` |
 | `pnpm check` | Biome, typecheck, Vitest, Ruff, pytest (`pnpm check:ts` / `pnpm check:py` per una metà) |
 | `pnpm test:e2e` | Playwright sulla build di produzione (porta `WEB_PORT + 1000`) |
-| `pnpm validate <file…> [--json]` | valida `automa.json` (migrazione + schema + regole strutturali) |
+| `pnpm validate <file…> [--json]` | valida `automa.json` col core (migrazione, schema, regole strutturali e cinematiche, valori derivati) |
 | `pnpm schema:gen` | rigenera `packages/schema/generated/*.schema.json` |
 | `pnpm format` | formatta con Biome |
 | `pnpm wt:new <nome> [--type feat\|fix\|docs\|chore]` | crea worktree + branch, porte dedicate, installa le dipendenze |
