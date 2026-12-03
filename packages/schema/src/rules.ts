@@ -17,6 +17,7 @@ export type IssueCode =
   | "invalid_range"
   | "zero_vector"
   | "u_axis_not_perpendicular"
+  | "rack_direction_not_perpendicular"
   | "cam_phases_not_contiguous"
   | "snap_requires_free_return"
   | "follower_incomplete"
@@ -37,7 +38,8 @@ export const STRUCTURAL_RULES = [
   "riferimenti a alberi, meccanismi, trasmissioni e parti esistenti",
   "membri collegabili validi per il tipo di meccanismo",
   "intervalli min < max (span, safe_zone, zone vietate)",
-  "vettori non nulli e u_axis perpendicolare all'albero",
+  "vettori non nulli (assi, direzioni, normali) e u_axis perpendicolare all'albero",
+  "direzione della cremagliera perpendicolare all'albero del pignone",
   "fasi delle camme contigue su 0–360°",
   "`snap` solo con ritorno gravity o spring_external",
   "cedente completo per il tipo di moto e contatto",
@@ -126,8 +128,21 @@ export function checkRules(doc: Automa): Issue[] {
         add("same_shaft", p, "albero motore e condotto coincidono");
       }
     }
-    if (t.kind === "rack_pinion" && norm(t.rack_direction) < EPS) {
-      add("zero_vector", `${p}.rack_direction`, "direzione della cremagliera nulla");
+    if (t.kind === "rack_pinion") {
+      const shaft = shafts.get(t.driver_shaft_id);
+      if (norm(t.rack_direction) < EPS) {
+        add("zero_vector", `${p}.rack_direction`, "direzione della cremagliera nulla");
+      } else if (shaft && norm(shaft.axis) > EPS) {
+        const cos =
+          Math.abs(dot(t.rack_direction, shaft.axis)) / (norm(t.rack_direction) * norm(shaft.axis));
+        if (cos > 1e-6) {
+          add(
+            "rack_direction_not_perpendicular",
+            `${p}.rack_direction`,
+            "la cremagliera deve scorrere perpendicolare all'albero del pignone",
+          );
+        }
+      }
     }
   });
 
@@ -146,6 +161,13 @@ export function checkRules(doc: Automa): Issue[] {
           "u_axis deve essere perpendicolare all'asse dell'albero",
         );
       }
+    }
+
+    // Direzioni nel piano [u, v] dei meccanismi e degli stadi delle onde.
+    const planar = m.kind === "multi_phase_wave" ? m.stage : m;
+    const planarPath = m.kind === "multi_phase_wave" ? `${p}.stage` : p;
+    if ("direction" in planar && norm(planar.direction) < EPS) {
+      add("zero_vector", `${planarPath}.direction`, "direzione nulla");
     }
 
     if (m.kind === "radial_cam") {
@@ -202,6 +224,13 @@ export function checkRules(doc: Automa): Issue[] {
 
   // --- parti ----------------------------------------------------------------
   doc.parts.forEach((part, i) => {
+    const proxy = part.proxy;
+    if (proxy.shape === "cylinder" && norm(proxy.axis) < EPS) {
+      add("zero_vector", `parts[${i}].proxy.axis`, "asse del proxy nullo");
+    }
+    if (proxy.shape === "plane" && norm(proxy.normal) < EPS) {
+      add("zero_vector", `parts[${i}].proxy.normal`, "normale del proxy nulla");
+    }
     const p = `parts[${i}].attach`;
     const a = part.attach;
     if ("shaft_id" in a) needShaft(a.shaft_id, `${p}.shaft_id`);

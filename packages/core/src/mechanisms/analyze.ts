@@ -1,0 +1,379 @@
+/**
+ * Verifiche dei meccanismi planari (docs/schema_json.md §5, regola 4) e valutazione
+ * del progetto a un angolo θ dell'albero principale.
+ *
+ * L'angolo di manovella di un meccanismo è `φ = k·θ + phase_offset_deg`, con `k` il
+ * rapporto con segno del suo albero (`graph.ts`): l'albero gira di `k·θ` attorno al
+ * proprio `axis`, cioè da `+u` verso `+v` nel piano.
+ */
+import { type Automa, DEFAULT_SETTINGS } from "@da/schema";
+import type { Diagnostic } from "../diagnostics";
+import type { KinematicGraph } from "../graph";
+import { toNumber } from "../rational";
+import { mechanismPlane, type PlaneFrame, type V2 } from "./plane";
+import {
+  PLANAR_KINDS,
+  type PlanarKind,
+  type PlanarMechanism,
+  type PlanarPose,
+  perp2,
+  solvePlanar,
+  unit2,
+} from "./solvers";
+
+type Mechanism = Automa["mechanisms"][number];
+
+export type GrashofClass =
+  | "crank_rocker"
+  | "double_crank"
+  | "double_rocker"
+  | "rocker_crank"
+  | "non_grashof";
+
+export const GRASHOF_LABELS: Record<GrashofClass, string> = {
+  crank_rocker: "manovella-bilanciere",
+  double_crank: "doppia manovella",
+  double_rocker: "doppio bilanciere",
+  rocker_crank: "bilanciere-manovella",
+  non_grashof: "non Grashof",
+};
+
+export interface FourBarDerived {
+  grashof: boolean;
+  /** `s + l = p + q`: il quadrilatero può allinearsi e cambiare ramo. */
+  change_point: boolean;
+  class: GrashofClass;
+  /** Angolo di trasmissione minimo e massimo (gradi), se il meccanismo si chiude. */
+  transmission_angle_deg: [number, number] | null;
+  /** θ in cui si hanno il minimo e il massimo. */
+  transmission_angle_theta_deg: [number, number] | null;
+}
+
+export interface MemberRange {
+  min: number;
+  max: number;
+  unit: "deg" | "mm";
+}
+
+export interface MechanismDerived {
+  id: string;
+  kind: Mechanism["kind"];
+  /** `pending`: tipo risolto in M2 (camme, onde); `disabled`: `enabled: false`. */
+  status: "ok" | "not_closing" | "not_driven" | "disabled" | "pending";
+  /** Escursione dei membri a valore scalare su un giro della manovella. */
+  members: Record<string, MemberRange>;
+  four_bar?: FourBarDerived;
+}
+
+export interface MechanismsAnalysis {
+  diagnostics: Diagnostic[];
+  derived: MechanismDerived[];
+}
+
+export interface MechanismOptions {
+  /** Soglia predefinita dell'angolo di trasmissione (Impostazioni); il progetto prevale. */
+  transmissionAngleMinDeg?: number;
+}
+
+export const MECHANISM_RULES = [
+  "4-bar: chiusura su tutto il giro, angolo di trasmissione, punto di cambio ramo",
+  "biella-manovella e glifo oscillante: chiusura e lunghezza della leva",
+  "eccentrico: collare che contiene l'albero",
+] as const;
+
+/** Passo di campionamento della manovella per le escursioni dei membri (gradi). */
+const RANGE_STEP_DEG = 0.1;
+const EPS = 1e-9;
+
+const isPlanar = (m: Mechanism): m is Extract<Mechanism, { kind: PlanarKind }> =>
+  (PLANAR_KINDS as readonly string[]).includes(m.kind);
+
+const mod = (x: number, T: number): number => ((x % T) + T) % T;
+const angleOf = (p: V2): number => (Math.atan2(p[1], p[0]) * 180) / Math.PI;
+
+/** Angolo di manovella `φ` (gradi) del meccanismo a θ, o `null` se l'albero non è mosso. */
+export function crankAngleDeg(
+  graph: KinematicGraph,
+  m: Mechanism,
+  thetaDeg: number,
+): number | null {
+  const shaft = graph.shafts.get(m.shaft_id);
+  if (!shaft) return null;
+  return toNumber(shaft.ratio) * thetaDeg + (m.phase_offset_deg ?? 0);
+}
+
+/** Primo θ in `[0, 360/|k|)` in cui la manovella si trova all'angolo `phiDeg`. */
+export function thetaForCrankAngle(k: number, phaseDeg: number, phiDeg: number): number {
+  const T = 360 / Math.abs(k);
+  const theta = mod((phiDeg - phaseDeg) / k, T);
+  return Math.abs(theta - T) < 1e-9 ? 0 : theta;
+}
+
+/** Riporta `angle` (gradi) al ramo più vicino a `previous`, per seguire le rotazioni oltre ±180°. */
+export function unwrapDeg(previous: number, angle: number): number {
+  return angle + 360 * Math.round((previous - angle) / 360);
+}
+
+export function grashofClass(crank: number, coupler: number, rocker: number, ground: number) {
+  const links = [crank, coupler, rocker, ground];
+  const sorted = [...links].sort((a, b) => a - b);
+  const [s, p, q, l] = sorted as [number, number, number, number];
+  const slack = p + q - (s + l);
+  const grashof = slack >= -EPS;
+  const changePoint = Math.abs(slack) <= EPS;
+  let cls: GrashofClass = "non_grashof";
+  if (grashof) {
+    if (crank <= s + EPS) cls = "crank_rocker";
+    else if (ground <= s + EPS) cls = "double_crank";
+    else if (coupler <= s + EPS) cls = "double_rocker";
+    else cls = "rocker_crank";
+  }
+  return { grashof, changePoint, class: cls };
+}
+
+export function analyzeMechanisms(
+  doc: Automa,
+  graph: KinematicGraph,
+  options: MechanismOptions = {},
+): MechanismsAnalysis {
+  const out: MechanismsAnalysis = { diagnostics: [], derived: [] };
+  const minMu =
+    doc.simulation_overrides?.transmission_angle_min_deg ??
+    options.transmissionAngleMinDeg ??
+    DEFAULT_SETTINGS.simulation.transmission_angle_min_deg;
+
+  doc.mechanisms.forEach((m, i) => {
+    const path = `mechanisms[${i}]`;
+    const derived: MechanismDerived = { id: m.id, kind: m.kind, status: "ok", members: {} };
+    out.derived.push(derived);
+    if (!m.enabled) {
+      derived.status = "disabled";
+      return;
+    }
+    if (!isPlanar(m)) {
+      derived.status = "pending";
+      return;
+    }
+    const shaft = graph.shafts.get(m.shaft_id);
+    if (!shaft) {
+      derived.status = "not_driven"; // già segnalato dal grafo
+      return;
+    }
+    const k = toNumber(shaft.ratio);
+    const phase = m.phase_offset_deg ?? 0;
+    const at = (phiDeg: number) => thetaForCrankAngle(k, phase, phiDeg);
+    const error = (code: string, message: string, phiDeg: number) =>
+      out.diagnostics.push({ code, severity: "error", path, message, theta_deg: at(phiDeg) });
+    const warning = (code: string, message: string, phiDeg?: number) =>
+      out.diagnostics.push({
+        code,
+        severity: "warning",
+        path,
+        message,
+        ...(phiDeg === undefined ? {} : { theta_deg: at(phiDeg) }),
+      });
+
+    let closes = true;
+    switch (m.kind) {
+      case "four_bar": {
+        const g = Math.hypot(m.ground_pivot[0], m.ground_pivot[1]);
+        const gAngle = angleOf(m.ground_pivot);
+        const info = grashofClass(m.crank, m.coupler, m.rocker, g);
+        // La manovella fa giri completi: la distanza A–G spazia in [|g − a|, g + a]
+        // e deve restare in [|b − c|, b + c].
+        const tooFar = g + m.crank - (m.coupler + m.rocker);
+        const tooNear = Math.abs(m.coupler - m.rocker) - Math.abs(g - m.crank);
+        closes = tooFar <= EPS && tooNear <= EPS;
+        const fb: FourBarDerived = {
+          grashof: info.grashof,
+          change_point: info.changePoint,
+          class: info.class,
+          transmission_angle_deg: null,
+          transmission_angle_theta_deg: null,
+        };
+        derived.four_bar = fb;
+        // Caso limite del punto di cambio: con |G| = manovella e biella = bilanciere
+        // i perni A e G coincidono a φ = angolo di G e la posizione è indeterminata.
+        if (closes && Math.abs(g - m.crank) <= EPS) {
+          closes = false;
+          error(
+            "four_bar_singular",
+            `"${m.id}": perno a terra alla distanza della manovella con biella = bilanciere: i perni coincidono e la posizione è indeterminata`,
+            gAngle,
+          );
+          break;
+        }
+        if (!closes) {
+          error(
+            "four_bar_not_closing",
+            `"${m.id}" (${GRASHOF_LABELS[info.class]}): la manovella non compie il giro completo, il quadrilatero non si chiude`,
+            tooFar > EPS ? gAngle + 180 : gAngle,
+          );
+          break;
+        }
+        // μ = acos((b² + c² − d²) / 2bc) cresce con d = |A − G|: estremi con la
+        // manovella allineata al telaio, verso G (d minima) e opposta (d massima).
+        const mu = (d: number) =>
+          (Math.acos(
+            Math.min(
+              1,
+              Math.max(-1, (m.coupler ** 2 + m.rocker ** 2 - d * d) / (2 * m.coupler * m.rocker)),
+            ),
+          ) *
+            180) /
+          Math.PI;
+        const muMin = mu(Math.abs(g - m.crank));
+        const muMax = mu(g + m.crank);
+        fb.transmission_angle_deg = [muMin, muMax];
+        fb.transmission_angle_theta_deg = [at(gAngle), at(gAngle + 180)];
+        if (muMin < minMu - EPS) {
+          warning(
+            "four_bar_transmission_angle",
+            `"${m.id}": angolo di trasmissione minimo ${fmt(muMin)}° < ${fmt(minMu)}°`,
+            gAngle,
+          );
+        }
+        if (muMax > 180 - minMu + EPS) {
+          warning(
+            "four_bar_transmission_angle",
+            `"${m.id}": angolo di trasmissione massimo ${fmt(muMax)}° > ${fmt(180 - minMu)}°`,
+            gAngle + 180,
+          );
+        }
+        if (info.changePoint) {
+          warning(
+            "four_bar_change_point",
+            `"${m.id}": s + l = p + q, il quadrilatero si allinea e può cambiare ramo`,
+          );
+        }
+        break;
+      }
+      case "slider_crank": {
+        const reach = m.crank + Math.abs(m.guide_offset);
+        if (m.rod < reach - EPS) {
+          closes = false;
+          const n = perp2(unit2(m.direction));
+          const away = m.guide_offset >= 0 ? -1 : 1;
+          error(
+            "slider_crank_not_closing",
+            `"${m.id}": biella ${fmt(m.rod)} mm più corta di manovella + disassamento (${fmt(reach)} mm)`,
+            angleOf([n[0] * away, n[1] * away]),
+          );
+        }
+        break;
+      }
+      case "slotted_lever": {
+        const p = Math.hypot(m.lever_pivot[0], m.lever_pivot[1]);
+        const pAngle = angleOf(m.lever_pivot);
+        if (Math.abs(p - m.crank) < 1e-6) {
+          closes = false;
+          error(
+            "slotted_lever_singular",
+            `"${m.id}": il perno della leva sta sul cerchio della manovella, la leva perde la direzione`,
+            pAngle,
+          );
+        } else if (m.lever_length < p + m.crank - EPS) {
+          closes = false;
+          error(
+            "slotted_lever_too_short",
+            `"${m.id}": leva ${fmt(m.lever_length)} mm, ma il perno di manovella arriva a ${fmt(p + m.crank)} mm dal fulcro`,
+            pAngle + 180,
+          );
+        }
+        break;
+      }
+      case "eccentric": {
+        const shaftDoc = doc.shafts.find((s) => s.id === m.shaft_id);
+        const needed = m.eccentricity + (shaftDoc?.diameter ?? 0) / 2;
+        if (m.collar_radius < needed - EPS) {
+          warning(
+            "eccentric_collar_too_small",
+            `"${m.id}": il disco (raggio ${fmt(m.collar_radius)} mm) non contiene l'albero: serve almeno eccentricità + raggio dell'albero = ${fmt(needed)} mm`,
+          );
+        }
+        break;
+      }
+      default:
+        break;
+    }
+    if (!closes) {
+      derived.status = "not_closing";
+      return;
+    }
+    derived.members = memberRanges(m);
+  });
+  return out;
+}
+
+/** Escursione di ogni membro a valore scalare su un giro di manovella (angoli srotolati). */
+export function memberRanges(m: PlanarMechanism): Record<string, MemberRange> {
+  const ranges: Record<string, MemberRange> = {};
+  const last: Record<string, number> = {};
+  const steps = Math.round(360 / RANGE_STEP_DEG);
+  for (let i = 0; i <= steps; i++) {
+    const phi = i * RANGE_STEP_DEG;
+    const pose = solvePlanar(m, phi);
+    for (const [name, member] of Object.entries(pose.members)) {
+      if (typeof member.value !== "number" || name === "crank") continue;
+      const isAngle = !(name === "slider" || name === "follower");
+      const prev = last[name];
+      const value = isAngle && prev !== undefined ? unwrapDeg(prev, member.value) : member.value;
+      last[name] = value;
+      const r = ranges[name];
+      if (!r) ranges[name] = { min: value, max: value, unit: isAngle ? "deg" : "mm" };
+      else {
+        r.min = Math.min(r.min, value);
+        r.max = Math.max(r.max, value);
+      }
+    }
+  }
+  return ranges;
+}
+
+// ---------------------------------------------------------------------------
+// Valutazione a un angolo θ (per la timeline e le viste)
+// ---------------------------------------------------------------------------
+
+export interface MechanismState {
+  id: string;
+  kind: Mechanism["kind"];
+  frame: PlaneFrame | null;
+  /** Angolo di manovella (gradi), `null` se l'albero non è mosso dal drive principale. */
+  crankAngleDeg: number | null;
+  /** `null` per i meccanismi disattivati, non mossi o risolti in M2. */
+  pose: PlanarPose | null;
+}
+
+export function evaluateMechanisms(
+  doc: Automa,
+  graph: KinematicGraph,
+  thetaDeg: number,
+): MechanismState[] {
+  return doc.mechanisms.map((m) => {
+    const phi = crankAngleDeg(graph, m, thetaDeg);
+    const solvable = m.enabled && isPlanar(m) && phi !== null;
+    return {
+      id: m.id,
+      kind: m.kind,
+      frame: mechanismPlane(doc, m),
+      crankAngleDeg: phi,
+      pose: solvable ? solvePlanar(m, phi) : null,
+    };
+  });
+}
+
+export interface ProjectState {
+  thetaDeg: number;
+  /** Angolo di ogni albero mosso dal drive principale (gradi, attorno al proprio `axis`). */
+  shafts: Map<string, number>;
+  mechanisms: MechanismState[];
+}
+
+/** Stato del progetto all'angolo θ dell'albero principale: alberi e meccanismi planari. */
+export function evaluateAt(doc: Automa, graph: KinematicGraph, thetaDeg: number): ProjectState {
+  const shafts = new Map<string, number>();
+  for (const s of graph.shafts.values()) shafts.set(s.id, toNumber(s.ratio) * thetaDeg);
+  return { thetaDeg, shafts, mechanisms: evaluateMechanisms(doc, graph, thetaDeg) };
+}
+
+const fmt = (x: number): string => (Math.round(x * 100) / 100).toString().replace(".", ",");

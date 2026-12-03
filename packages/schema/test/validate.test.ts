@@ -56,6 +56,65 @@ const mutations: [string, IssueCode, (d: Doc) => void][] = [
   ["safe_zone invertita", "invalid_range", (d) => (d.mount.safe_zone.min[2] = 99)],
   ["asse nullo", "zero_vector", (d) => (d.shafts[1].axis = [0, 0, 0])],
   [
+    "direzione nulla di uno stadio d'onda",
+    "zero_vector",
+    (d) => (d.mechanisms[2].stage.direction = [0, 0]),
+  ],
+  [
+    "direzione nulla di un eccentrico",
+    "zero_vector",
+    (d) => {
+      const { stage, segment_count: _n, phase_step_deg: _s, pitch: _p, ...rest } = d.mechanisms[2];
+      d.mechanisms[2] = { ...rest, ...stage, direction: [0, 0] };
+    },
+  ],
+  [
+    "asse nullo di un proxy cilindrico",
+    "zero_vector",
+    (d) => {
+      d.parts[0].proxy = {
+        shape: "cylinder",
+        radius: 5,
+        height: 10,
+        axis: [0, 0, 0],
+        anchor: "center",
+        offset: [0, 0, 0],
+      };
+    },
+  ],
+  [
+    "normale nulla di un proxy piano",
+    "zero_vector",
+    (d) => {
+      d.parts[0].proxy = {
+        shape: "plane",
+        size: [5, 5],
+        normal: [0, 0, 0],
+        anchor: "center",
+        offset: [0, 0, 0],
+      };
+    },
+  ],
+  [
+    "cremagliera lungo l'albero",
+    "rack_direction_not_perpendicular",
+    (d) => {
+      d.transmissions.push({
+        id: "rack",
+        kind: "rack_pinion",
+        driver_shaft_id: "shaft_main",
+        axial_position: 50,
+        module: 1,
+        pressure_angle_deg: 20,
+        face_width: 4,
+        teeth_pinion: 12,
+        profile_shift_pinion: 0,
+        rack_direction: [1, 0, 0],
+        rack_length: 40,
+      });
+    },
+  ],
+  [
     "u_axis lungo l'albero",
     "u_axis_not_perpendicular",
     (d) => (d.mechanisms[0].u_axis = [1, 0, 0]),

@@ -7,6 +7,14 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { analyzeProject, CHECKED_RULES, PENDING_RULES } from "./analyze";
+import { GRASHOF_LABELS } from "./mechanisms/analyze";
+
+const STATUS = {
+  not_closing: "non si chiude",
+  not_driven: "albero non mosso",
+  disabled: "disattivato",
+  pending: "verifica in M2",
+} as const;
 
 const args = process.argv.slice(2);
 const asJson = args.includes("--json");
@@ -36,7 +44,14 @@ for (const file of files) {
   const report = analyzeProject(input);
   if (!report.valid) failed = true;
   if (asJson) {
-    const { data: _data, graph: _graph, transmissions: _transmissions, ...rest } = report;
+    const {
+      data: _data,
+      graph: _graph,
+      transmissions: _transmissions,
+      mechanisms: _mechanisms,
+      motions: _motions,
+      ...rest
+    } = report;
     reports.push({ file, ...rest });
     continue;
   }
@@ -64,6 +79,35 @@ for (const file of files) {
         `    ${t.id}: ${t.kind} ${t.ratio}, ${detail}, ricoprimento ${round(t.contact_ratio)}`,
       );
     }
+    for (const m of d.mechanisms) {
+      const parts: string[] = [];
+      if (m.four_bar) {
+        parts.push(GRASHOF_LABELS[m.four_bar.class]);
+        const mu = m.four_bar.transmission_angle_deg;
+        if (mu) parts.push(`trasmissione ${round(mu[0])}°–${round(mu[1])}°`);
+      }
+      for (const [name, r] of Object.entries(m.members)) {
+        parts.push(`${name} ${round(r.min)}…${round(r.max)}${r.unit === "deg" ? "°" : " mm"}`);
+      }
+      const status = m.status === "ok" ? "" : ` [${STATUS[m.status]}]`;
+      console.log(`    ${m.id}: ${m.kind}${status}${parts.length ? `, ${parts.join(", ")}` : ""}`);
+    }
+    for (const mo of d.motions) {
+      if (mo.status !== "ok" || mo.max_deviation === null) {
+        console.log(
+          `    moto ${mo.id}: ${mo.status === "pending" ? "verifica in M2" : "non valutabile"}`,
+        );
+        continue;
+      }
+      const unit = mo.unit === "deg" ? "°" : " mm";
+      const amp =
+        mo.amplitude_desired === null
+          ? ""
+          : `, escursione ${round(mo.amplitude_desired)}${unit} → ${round(mo.amplitude_obtained ?? 0)}${unit}`;
+      console.log(
+        `    moto ${mo.id}: scostamento max ${round(mo.max_deviation)}${unit} a θ = ${round(mo.theta_deg ?? 0)}°${amp}`,
+      );
+    }
   }
 }
 
@@ -71,7 +115,7 @@ if (asJson) {
   console.log(JSON.stringify(reports, null, 2));
 } else {
   console.log(
-    `\nVerificato: ${CHECKED_RULES.length} gruppi di regole (schema, strutturali, grafo, trasmissioni).`,
+    `\nVerificato: ${CHECKED_RULES.length} gruppi di regole (schema, strutturali, grafo, trasmissioni, meccanismi, moti).`,
   );
   console.log("Non ancora verificato:");
   for (const r of PENDING_RULES) console.log(`  - ${r}`);

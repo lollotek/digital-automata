@@ -70,7 +70,7 @@ pnpm wt:rm gears-spur --type feat --delete-branch
 | `pnpm format` | formatta con Biome |
 | `pnpm wt:new <nome>` / `pnpm wt:rm <nome>` / `pnpm wt:list` | gestione worktree |
 
-Le regole cinematiche di `schema_json.md` §5 arrivano col core a partire da M1 (prima il grafo: drive, cicli, rapporti, periodo macchina); quelle non ancora implementate (chiusura, interassi, gravità, collisioni…) `pnpm validate` le elenca come "non ancora verificate".
+Le regole cinematiche di `schema_json.md` §5 arrivano col core a partire da M1 (grafo, ingranaggi, meccanismi planari e moti in M1); quelle non ancora implementate (camme, gravità, collisioni…) `pnpm validate` le elenca come "non ancora verificate".
 
 ## 5. Automazione AI
 
