@@ -33,7 +33,7 @@ def allowed_origins(web_port: int) -> list[str]:
 def create_app(web_port: int | None = None) -> FastAPI:
     """Crea l'app; senza `web_port` usa `WEB_PORT` (da `.env.local`, vedi scripts/dev.mjs)."""
     if web_port is None:
-        web_port = int(os.environ.get("WEB_PORT", "5173"))
+        web_port = int(os.environ.get("WEB_PORT") or "5173")
     application = FastAPI(title="Digital Automata backend", version=_app_version())
     application.add_middleware(
         CORSMiddleware,

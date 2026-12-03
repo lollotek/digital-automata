@@ -11,6 +11,7 @@
       "Bash(pnpm dev)",
       "Bash(pnpm install:*)",
       "Bash(pnpm wt:list)",
+      "Bash(pnpm wt:new:*)",
       "Bash(pnpm --filter:*)",
       "Bash(pnpm exec:*)",
       "Bash(corepack pnpm:*)",
@@ -38,6 +39,7 @@
       "Bash(git worktree remove:*)",
       "Bash(node scripts/worktree.mjs rm:*)",
       "Bash(pnpm wt:rm:*)",
+      "Bash(corepack pnpm wt:rm:*)",
       "Bash(git branch -D:*)",
       "Bash(git reset --hard:*)"
     ]

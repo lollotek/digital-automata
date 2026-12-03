@@ -31,6 +31,7 @@ def test_health(client: TestClient) -> None:
         f"http://127.0.0.1:{WEB_PORT}",
         f"http://localhost:{WEB_PORT}",
         f"http://127.0.0.1:{WEB_PORT + 1000}",  # build degli E2E
+        f"http://localhost:{WEB_PORT + 1000}",
     ],
 )
 def test_cors_origini_pwa(client: TestClient, origin: str) -> None:
@@ -51,3 +52,10 @@ def test_web_port_da_ambiente(monkeypatch: pytest.MonkeyPatch) -> None:
     assert _allow_origin(env_client, "http://127.0.0.1:5183") == "http://127.0.0.1:5183"
     assert _allow_origin(env_client, "http://127.0.0.1:6183") == "http://127.0.0.1:6183"
     assert _allow_origin(env_client, f"http://127.0.0.1:{WEB_PORT}") is None
+
+
+def test_web_port_vuoto_usa_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("WEB_PORT", "")
+    env_client = TestClient(create_app())
+    origin = f"http://127.0.0.1:{WEB_PORT}"
+    assert _allow_origin(env_client, origin) == origin
