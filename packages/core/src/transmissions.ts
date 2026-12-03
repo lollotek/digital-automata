@@ -268,7 +268,7 @@ const fmt = (x: number): string => (Math.round(x * 1000) / 1000).toString().repl
  */
 export function proposeBevelAxialPosition(doc: Automa, transmissionId: string): number | null {
   const t = doc.transmissions.find((x) => x.id === transmissionId);
-  if (!t || t.kind !== "bevel_pair_90") return null;
+  if (t?.kind !== "bevel_pair_90") return null;
   const driver = doc.shafts.find((s) => s.id === t.driver_shaft_id);
   const driven = doc.shafts.find((s) => s.id === t.driven_shaft_id);
   if (!driver || !driven) return null;
