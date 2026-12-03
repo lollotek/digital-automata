@@ -192,6 +192,17 @@ export function analyzeMechanisms(
           transmission_angle_theta_deg: null,
         };
         derived.four_bar = fb;
+        // Caso limite del punto di cambio: con |G| = manovella e biella = bilanciere
+        // i perni A e G coincidono a φ = angolo di G e la posizione è indeterminata.
+        if (closes && Math.abs(g - m.crank) <= EPS) {
+          closes = false;
+          error(
+            "four_bar_singular",
+            `"${m.id}": perno a terra alla distanza della manovella con biella = bilanciere: i perni coincidono e la posizione è indeterminata`,
+            gAngle,
+          );
+          break;
+        }
         if (!closes) {
           error(
             "four_bar_not_closing",
@@ -298,7 +309,9 @@ export function analyzeMechanisms(
 export function memberRanges(m: PlanarMechanism): Record<string, MemberRange> {
   const ranges: Record<string, MemberRange> = {};
   const last: Record<string, number> = {};
-  for (let phi = 0; phi <= 360 + EPS; phi += RANGE_STEP_DEG) {
+  const steps = Math.round(360 / RANGE_STEP_DEG);
+  for (let i = 0; i <= steps; i++) {
+    const phi = i * RANGE_STEP_DEG;
     const pose = solvePlanar(m, phi);
     for (const [name, member] of Object.entries(pose.members)) {
       if (typeof member.value !== "number" || name === "crank") continue;

@@ -12,6 +12,7 @@
 import type { Automa } from "@da/schema";
 import type { Diagnostic } from "../diagnostics";
 import type { KinematicGraph } from "../graph";
+import { toNumber } from "../rational";
 import { crankAngleDeg, unwrapDeg } from "./analyze";
 import type { V2 } from "./plane";
 import { PLANAR_KINDS, type PlanarKind, solvePlanar } from "./solvers";
@@ -65,6 +66,12 @@ export const MOTION_RULES = [
 ] as const;
 
 const EPS = 1e-9;
+/**
+ * Avanzamento massimo della manovella tra due campioni (gradi): con alberi veloci o
+ * `base_step_deg` grosso il passo in θ si riduce, così gli angoli si seguono oltre
+ * ±180° senza saltare giri e gli estremi dei membri non si perdono.
+ */
+export const MAX_CRANK_STEP_DEG = 1;
 const mod = (x: number, T: number): number => ((x % T) + T) % T;
 
 /** Avanzamento normalizzato `[0, 1] → [0, 1]` di una legge di raccordo. */
@@ -126,10 +133,7 @@ const angleDiff = (a: number, b: number): number => {
 export function analyzeMotions(doc: Automa, graph: KinematicGraph): MotionsAnalysis {
   const out: MotionsAnalysis = { diagnostics: [], derived: [] };
   const period = graph.machinePeriodDeg ?? 360;
-  const step = doc.timeline.base_step_deg;
-  const thetas: number[] = [];
-  const n = Math.max(1, Math.round(period / step));
-  for (let i = 0; i <= n; i++) thetas.push((period * i) / n);
+  const baseStep = doc.timeline.base_step_deg;
 
   doc.motions.forEach((mo, i) => {
     const path = `motions[${i}]`;
@@ -212,8 +216,12 @@ export function analyzeMotions(doc: Automa, graph: KinematicGraph): MotionsAnaly
       derived.status = "pending";
       return;
     }
-    if (!m.enabled || !graph.shafts.has(m.shaft_id)) return;
+    const shaft = graph.shafts.get(m.shaft_id);
+    if (!m.enabled || !shaft || (!keys && !params)) return; // definizione già segnalata dallo schema
     const planar = m as Extract<typeof m, { kind: PlanarKind }>;
+    const step = Math.min(baseStep, MAX_CRANK_STEP_DEG / Math.abs(toNumber(shaft.ratio)));
+    const n = Math.max(1, Math.ceil(period / step - 1e-9));
+    const thetas = Array.from({ length: n + 1 }, (_, j) => (period * j) / n);
     const obtained: (number | V2)[] = [];
     let prev: number | undefined;
     for (const theta of thetas) {

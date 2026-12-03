@@ -53,7 +53,7 @@ const points = (pose: PlanarPose) =>
 const dist = (a: readonly number[], b: readonly number[]) =>
   Math.hypot((a[0] as number) - (b[0] as number), (a[1] as number) - (b[1] as number));
 
-describe("4-bar dell'esempio (docs/spec.md §4.1)", () => {
+describe("4-bar dell'esempio (docs/schema_json.md §4.1)", () => {
   const report = analyzeProject(example());
   const leg = report.derived?.mechanisms.find((m) => m.id === "leg_4bar");
 
@@ -442,5 +442,128 @@ describe("moti desiderati", () => {
       }),
     ]);
     expect(codes(open)).toEqual(["warning:motion_not_cyclic"]);
+  });
+});
+
+describe("casi limite", () => {
+  it("meccanismi esattamente al limite: la posa si chiude anche con il piano ruotato", () => {
+    for (let deg = 0; deg < 360; deg += 7) {
+      const r = (deg * Math.PI) / 180;
+      const c = Math.cos(r);
+      const s = Math.sin(r);
+      const changePoint = {
+        kind: "four_bar",
+        crank: 10,
+        coupler: 40,
+        rocker: 30,
+        ground_pivot: [20 * c, 20 * s],
+        assembly_branch: "open",
+      } as PlanarMechanism;
+      expect(solvePlanar(changePoint, deg).closed).toBe(true);
+      expect(solvePlanar(changePoint, deg + 180).closed).toBe(true);
+      const slider = {
+        kind: "slider_crank",
+        crank: 10,
+        rod: 15,
+        guide_offset: 5,
+        direction: [c, s],
+      };
+      expect(solvePlanar(slider as PlanarMechanism, deg - 90).closed).toBe(true);
+      const lever = {
+        kind: "slotted_lever",
+        crank: 10,
+        lever_pivot: [25 * c, 25 * s],
+        lever_length: 35,
+      };
+      expect(solvePlanar(lever as PlanarMechanism, deg + 180).closed).toBe(true);
+      // Oltre la tolleranza la posa resta aperta.
+      const short = { ...slider, rod: 14.99 };
+      expect(solvePlanar(short as PlanarMechanism, deg - 90).closed).toBe(false);
+    }
+  });
+
+  it("4-bar al limite: moti valutabili, nessuno 'unavailable'", () => {
+    const doc = withMechanism(
+      {
+        kind: "four_bar",
+        crank: 10,
+        coupler: 40,
+        rocker: 30,
+        ground_pivot: [20 * Math.cos(1), 20 * Math.sin(1)],
+        assembly_branch: "open",
+      },
+      [
+        {
+          id: "mo",
+          target: { mechanism_id: "m", member: "rocker" },
+          kind: "oscillate",
+          params: { amplitude_deg: 40 },
+        },
+      ],
+    );
+    const report = analyzeProject(doc);
+    expect(report.derived?.mechanisms[0]?.status).toBe("ok");
+    expect(report.derived?.motions[0]?.status).toBe("ok");
+  });
+
+  it("4-bar con i perni che coincidono: errore four_bar_singular", () => {
+    const doc = withMechanism({
+      kind: "four_bar",
+      crank: 10,
+      coupler: 30,
+      rocker: 30,
+      ground_pivot: [0, 10],
+      assembly_branch: "open",
+    });
+    expect(issue(doc, "four_bar_singular")).toMatchObject({ severity: "error", theta_deg: 90 });
+    expect(analyzeProject(doc).derived?.mechanisms[0]?.status).toBe("not_closing");
+  });
+
+  it("moto senza keys né params: errore di schema e stato 'unavailable'", () => {
+    const doc = example();
+    delete (doc.motions[1] as { params?: unknown }).params;
+    const report = analyzeProject(doc);
+    expect(report.valid).toBe(false);
+    expect(report.derived?.motions[1]).toMatchObject({
+      status: "unavailable",
+      max_deviation: null,
+    });
+  });
+
+  it("albero veloce e passo grosso: la rotazione si segue senza saltare giri", () => {
+    const doc = minimal();
+    doc.timeline.base_step_deg = 90;
+    doc.shafts.push({
+      ...(doc.shafts[0] as Automa["shafts"][number]),
+      id: "b",
+      position: [0, 0, 20],
+    });
+    doc.transmissions.push({
+      id: "g",
+      kind: "spur_pair",
+      driver_shaft_id: "a",
+      driven_shaft_id: "b",
+      axial_position: 0,
+      design_mode: "from_teeth",
+      module: 1,
+      teeth_driver: 30,
+      teeth_driven: 10,
+      profile_shift_driver: 0,
+      profile_shift_driven: 0,
+      pressure_angle_deg: 20,
+      face_width: 4,
+    });
+    doc.mechanisms = [{ ...common, id: "m", shaft_id: "b", kind: "crank_direct", radius: 5 }];
+    doc.motions = [
+      {
+        id: "r",
+        target: { mechanism_id: "m", member: "crank" },
+        kind: "rotate",
+        params: { ratio: 3 },
+      },
+    ];
+    const motion = analyzeProject(doc).derived?.motions[0];
+    expect(motion?.status).toBe("ok");
+    expect(motion?.max_deviation).toBeLessThan(1e-9);
   });
 });

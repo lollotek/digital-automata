@@ -66,6 +66,19 @@ export const perp2 = (a: V2): V2 => [-a[1], a[0]];
 
 const ORIGIN: V2 = [0, 0];
 
+/**
+ * Tolleranza relativa di chiusura. Un meccanismo esattamente al limite (punto di
+ * cambio ramo, biella o leva a misura esatta) dà per arrotondamento radicandi
+ * negativi dell'ordine di 1e-14: entro `CLOSURE_TOL · L²` (o `· L` per le
+ * lunghezze) si considerano nulli, così la posa resta chiusa dove l'analisi la
+ * dichiara valida (soglia assoluta 1e-9 mm, più stretta).
+ */
+export const CLOSURE_TOL = 1e-8;
+
+/** Radicando quasi nullo riportato a 0; `null` se davvero negativo. */
+const clampRadicand = (value: number, scale: number): number | null =>
+  value >= 0 ? value : value >= -CLOSURE_TOL * scale * scale ? 0 : null;
+
 /** Pose dei membri a un angolo di manovella `phiDeg`. */
 export function solvePlanar(m: PlanarMechanism, phiDeg: number): PlanarPose {
   switch (m.kind) {
@@ -99,8 +112,8 @@ export function solvePlanar(m: PlanarMechanism, phiDeg: number): PlanarPose {
       const n = perp2(d);
       const A = polar(m.crank, phiDeg);
       const across = m.guide_offset - dot2(A, n);
-      const disc = m.rod * m.rod - across * across;
-      if (disc < 0) return { closed: false, members: {}, points: { O: ORIGIN, A } };
+      const disc = clampRadicand(m.rod * m.rod - across * across, m.rod);
+      if (disc === null) return { closed: false, members: {}, points: { O: ORIGIN, A } };
       // Cursore sul lato +d della guida rispetto al perno di manovella.
       const s = dot2(A, d) + Math.sqrt(disc);
       const B = add2(scale2(d, s), scale2(n, m.guide_offset));
@@ -119,7 +132,7 @@ export function solvePlanar(m: PlanarMechanism, phiDeg: number): PlanarPose {
       const P = m.lever_pivot;
       const toPin = sub2(A, P);
       const reach = len2(toPin);
-      if (reach < 1e-9 || reach > m.lever_length) {
+      if (reach < 1e-9 || reach > m.lever_length * (1 + CLOSURE_TOL)) {
         return { closed: false, members: {}, points: { O: ORIGIN, A, P } };
       }
       const psi = angleOf(toPin);
@@ -147,8 +160,8 @@ export function solveFourBar(m: FourBarParams, phiDeg: number): PlanarPose {
   const AG = sub2(G, A);
   const dist = len2(AG);
   const x = (m.coupler * m.coupler - m.rocker * m.rocker + dist * dist) / (2 * dist);
-  const h2 = m.coupler * m.coupler - x * x;
-  if (!(dist > 1e-12) || h2 < 0) {
+  const h2 = clampRadicand(m.coupler * m.coupler - x * x, m.coupler);
+  if (!(dist > 1e-12) || h2 === null) {
     return { closed: false, members: {}, points: { O: ORIGIN, A, G } };
   }
   const e = scale2(AG, 1 / dist);
