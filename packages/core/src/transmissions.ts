@@ -7,7 +7,13 @@
 import type { Automa, Transmission } from "@da/schema";
 import type { Diagnostic } from "./diagnostics";
 import { type BevelPairGeometry, bevelPairGeometry } from "./gears/bevel";
-import { AXIS_INTERSECTION_TOL_MM, bevelLayout, spurLayout } from "./gears/layout";
+import {
+  APEX_TOL_MM,
+  AXIS_ANGLE_TOL,
+  AXIS_INTERSECTION_TOL_MM,
+  bevelLayout,
+  spurLayout,
+} from "./gears/layout";
 import {
   MIN_CONTACT_RATIO,
   MIN_CONTACT_RATIO_ERROR,
@@ -18,6 +24,7 @@ import {
 } from "./gears/spur";
 import { formatRational, rational } from "./rational";
 import { effectiveTolerance } from "./tolerances";
+import { closestPoints, dot, unit } from "./vec";
 
 type Spur = Extract<Transmission, { kind: "spur_pair" }>;
 type Bevel = Extract<Transmission, { kind: "bevel_pair_90" }>;
@@ -251,3 +258,34 @@ function checkContactRatio(
 }
 
 const fmt = (x: number): string => (Math.round(x * 1000) / 1000).toString().replace(".", ",");
+
+/**
+ * Quota `axial_position` corretta della ruota motrice di una `bevel_pair_90`: il
+ * tallone deve distare `m·z₂/2` dal vertice dei coni (schema_json.md §2). Resta sul
+ * lato del vertice in cui si trova ora; se è nel vertice, sceglie il lato in cui
+ * l'albero motore si estende di più. `null` se gli assi non sono validi (non
+ * perpendicolari o non incidenti: lo segnala il grafo).
+ */
+export function proposeBevelAxialPosition(doc: Automa, transmissionId: string): number | null {
+  const t = doc.transmissions.find((x) => x.id === transmissionId);
+  if (!t || t.kind !== "bevel_pair_90") return null;
+  const driver = doc.shafts.find((s) => s.id === t.driver_shaft_id);
+  const driven = doc.shafts.find((s) => s.id === t.driven_shaft_id);
+  if (!driver || !driven) return null;
+  const a1 = unit(driver.axis);
+  const a2 = unit(driven.axis);
+  if (!a1 || !a2 || Math.abs(dot(a1, a2)) > AXIS_ANGLE_TOL) return null;
+  const cp = closestPoints(
+    { point: driver.position, dir: a1 },
+    { point: driven.position, dir: a2 },
+  );
+  if (!cp || cp.distance > AXIS_INTERSECTION_TOL_MM) return null;
+  const heel = (t.module * t.teeth_driven) / 2;
+  const offset = t.axial_position - cp.t1;
+  let side = Math.sign(offset);
+  if (Math.abs(offset) < APEX_TOL_MM) {
+    const [lo, hi] = driver.span;
+    side = hi - cp.t1 >= cp.t1 - lo ? 1 : -1;
+  }
+  return cp.t1 + side * heel;
+}

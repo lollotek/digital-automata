@@ -1,6 +1,7 @@
 import type { HiddenEdgeStyle, Settings } from "@da/schema";
 import { Settings2 } from "lucide-react";
 import { type ChangeEvent, useId, useRef } from "react";
+import { NumberField } from "@/components/NumberField";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -39,13 +40,13 @@ const COLOR_LABELS: Record<keyof Settings["viewport"]["colors"], string> = {
 };
 
 type SimulationKey = keyof Settings["simulation"];
-const SIMULATION_FIELDS: { key: SimulationKey; label: string; step: number }[] = [
-  { key: "base_step_deg", label: "Passo di campionamento (°)", step: 0.5 },
-  { key: "pressure_angle_warn_deg", label: "Angolo di pressione: avviso (°)", step: 1 },
-  { key: "pressure_angle_critical_deg", label: "Angolo di pressione: critico (°)", step: 1 },
-  { key: "transmission_angle_min_deg", label: "Angolo di trasmissione minimo (°)", step: 1 },
-  { key: "gravity_margin", label: "Margine sulla gravità (0–1)", step: 0.05 },
-  { key: "max_machine_period_deg", label: "Periodo macchina massimo (°)", step: 360 },
+const SIMULATION_FIELDS: { key: SimulationKey; label: string }[] = [
+  { key: "base_step_deg", label: "Passo di campionamento (°)" },
+  { key: "pressure_angle_warn_deg", label: "Angolo di pressione: avviso (°)" },
+  { key: "pressure_angle_critical_deg", label: "Angolo di pressione: critico (°)" },
+  { key: "transmission_angle_min_deg", label: "Angolo di trasmissione minimo (°)" },
+  { key: "gravity_margin", label: "Margine sulla gravità (0–1)" },
+  { key: "max_machine_period_deg", label: "Periodo macchina massimo (°)" },
 ];
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
@@ -160,16 +161,13 @@ export function SettingsDialog() {
               />
             </Row>
             <Row label="Spessore linee (px)" htmlFor={`${id}-width`}>
-              <Input
+              <NumberField
                 id={`${id}-width`}
-                type="number"
-                min={0.5}
-                max={8}
-                step={0.5}
                 value={vp.line_width}
-                onChange={(e) =>
+                isValid={(n) => n >= 0.5 && n <= 8}
+                onCommit={(n) =>
                   update((s) => {
-                    s.viewport.line_width = e.target.valueAsNumber;
+                    s.viewport.line_width = n;
                   })
                 }
               />
@@ -196,18 +194,17 @@ export function SettingsDialog() {
           </Section>
 
           <Section title="Simulazione">
-            {SIMULATION_FIELDS.map(({ key, label, step }) => (
+            {SIMULATION_FIELDS.map(({ key, label }) => (
               <Row key={key} label={label} htmlFor={`${id}-${key}`}>
-                <Input
+                <NumberField
                   id={`${id}-${key}`}
-                  type="number"
-                  step={step}
                   value={settings.simulation[key]}
-                  onChange={(e) =>
+                  onCommit={(n) =>
                     update((s) => {
-                      s.simulation[key] = e.target.valueAsNumber;
+                      s.simulation[key] = n;
                     })
                   }
+                  data-testid={`setting-${key}`}
                 />
               </Row>
             ))}

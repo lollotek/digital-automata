@@ -6,7 +6,7 @@
 
 ## Stato del progetto
 
-Documentazione **v0.5**; **Milestone 0** (fondamenta) implementata: monorepo, schema Zod e validazione, shell PWA con Impostazioni, backend `/api/health`, script worktree, CI. **M1** (core cinematico) in corso: `packages/core` con grafo cinematico, rapporti, versi e periodo macchina, ingranaggi `spur_pair` (evolvente, spostamento di profilo, profilo del dente, proposte `from_center_distance`) e `bevel_pair_90`, meccanismi planari (4-bar, biella-manovella, glifi, eccentrico) con verifiche di chiusura e angolo di trasmissione, confronto con i moti desiderati e valutazione a un angolo `θ`; `pnpm validate` passa dal core.
+Documentazione **v0.5**; **Milestone 0** (fondamenta) implementata: monorepo, schema Zod e validazione, shell PWA con Impostazioni, backend `/api/health`, script worktree, CI. **M1** (core cinematico) in corso: `packages/core` con grafo cinematico, rapporti, versi e periodo macchina, ingranaggi `spur_pair` (evolvente, spostamento di profilo, profilo del dente, proposte `from_center_distance`) e `bevel_pair_90`, meccanismi planari (4-bar, biella-manovella, glifi, eccentrico) con verifiche di chiusura e angolo di trasmissione, confronto con i moti desiderati e valutazione a un angolo `θ`; `pnpm validate` passa dal core. PWA: editor dei parametri generato dallo schema (albero del progetto, diagnostica, valori calcolati, proposta della quota delle coniche), apri/salva con File System Access API, undo/redo.
 
 ## Documenti da leggere prima di lavorare
 

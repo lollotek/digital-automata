@@ -20,14 +20,19 @@ const JS_BINS = {
 const node = (name, args) => [process.execPath, [join(root, JS_BINS[name]), ...args]];
 const uv = (args) => ["uv", ["--directory", "backend", "run", ...args]];
 
-/** Pacchetti TS con un tsconfig.json (packages/* e apps/*). */
+/**
+ * Progetti TS: il tsconfig.json di ogni pacchetto (packages/* e apps/*) e, se c'è,
+ * un tsconfig.node.json per le parti che usano Node (CLI, test).
+ */
 function tsProjects() {
   const out = [];
   for (const group of ["packages", "apps"]) {
     const dir = join(root, group);
     if (!existsSync(dir)) continue;
     for (const name of readdirSync(dir)) {
-      if (existsSync(join(dir, name, "tsconfig.json"))) out.push(`${group}/${name}`);
+      for (const config of ["tsconfig.json", "tsconfig.node.json"]) {
+        if (existsSync(join(dir, name, config))) out.push(`${group}/${name}/${config}`);
+      }
     }
   }
   return out;

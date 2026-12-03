@@ -1,0 +1,180 @@
+/**
+ * Comandi del progetto: esempio, apri, salva, salva con nome, annulla, ripeti.
+ * Scorciatoie: Ctrl+O, Ctrl+S, Ctrl+Shift+S, Ctrl+Z, Ctrl+Shift+Z / Ctrl+Y.
+ */
+import { FilePlus2, FolderOpen, Redo2, Save, Undo2 } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { useStore } from "zustand";
+import { Button } from "@/components/ui/button";
+import exampleText from "../../../../fixtures/pedestal_head_and_leg.automa.json?raw";
+import { openProjectFile, saveProjectFile } from "../project/files";
+import { parseProjectText } from "../project/io";
+import { isDirty, useProject } from "../project/store";
+
+const isTextTarget = (t: EventTarget | null) =>
+  t instanceof HTMLElement &&
+  (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable);
+
+export function ProjectToolbar() {
+  const { doc, file, savedText, load, markSaved } = useProject();
+  const canUndo = useStore(useProject.temporal, (s) => s.pastStates.length > 0);
+  const canRedo = useStore(useProject.temporal, (s) => s.futureStates.length > 0);
+  const [message, setMessage] = useState<string | null>(null);
+  const dirty = isDirty(doc, savedText);
+
+  const confirmDiscard = useCallback(
+    () =>
+      !isDirty(useProject.getState().doc, useProject.getState().savedText) ||
+      window.confirm("Le modifiche non salvate andranno perse. Continuare?"),
+    [],
+  );
+
+  const openExample = useCallback(() => {
+    if (!confirmDiscard()) return;
+    const parsed = parseProjectText(exampleText);
+    if (parsed.ok) {
+      load(parsed.doc, null, parsed.migratedFrom);
+      setMessage(null);
+    }
+  }, [confirmDiscard, load]);
+
+  const open = useCallback(async () => {
+    if (!confirmDiscard()) return;
+    try {
+      const result = await openProjectFile();
+      if (!result) return;
+      if (!result.ok) {
+        setMessage(`Impossibile aprire ${result.file.name}: ${result.error}`);
+        return;
+      }
+      load(result.doc, result.file, result.migratedFrom);
+      setMessage(result.migratedFrom ? `Migrato dalla versione ${result.migratedFrom}` : null);
+    } catch (e) {
+      setMessage(`Errore in apertura: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }, [confirmDiscard, load]);
+
+  const save = useCallback(
+    async (saveAs: boolean) => {
+      const state = useProject.getState();
+      if (!state.doc) return;
+      try {
+        const saved = await saveProjectFile(state.doc, state.file, saveAs);
+        if (saved) {
+          markSaved(saved);
+          setMessage(null);
+        }
+      } catch (e) {
+        setMessage(`Errore nel salvataggio: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    },
+    [markSaved],
+  );
+
+  const undo = useCallback(() => useProject.temporal.getState().undo(), []);
+  const redo = useCallback(() => useProject.temporal.getState().redo(), []);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey)) return;
+      const k = e.key.toLowerCase();
+      if (k === "s") {
+        e.preventDefault();
+        void save(e.shiftKey);
+      } else if (k === "o") {
+        e.preventDefault();
+        void open();
+      } else if ((k === "z" || k === "y") && !isTextTarget(e.target)) {
+        e.preventDefault();
+        if (k === "y" || e.shiftKey) redo();
+        else undo();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, save, undo, redo]);
+
+  useEffect(() => {
+    if (!dirty) return;
+    const onUnload = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", onUnload);
+    return () => window.removeEventListener("beforeunload", onUnload);
+  }, [dirty]);
+
+  return (
+    <div className="flex min-w-0 items-center gap-1">
+      <Button variant="ghost" size="sm" onClick={openExample} data-testid="open-example">
+        <FilePlus2 />
+        Esempio
+      </Button>
+      <Button
+        variant="ghost"
+        size="sm"
+        onClick={() => void open()}
+        title="Apri (Ctrl+O)"
+        data-testid="open-project"
+      >
+        <FolderOpen />
+        Apri
+      </Button>
+      <Button
+        variant="ghost"
+        size="sm"
+        disabled={!doc}
+        onClick={() => void save(false)}
+        title="Salva (Ctrl+S)"
+        data-testid="save-project"
+      >
+        <Save />
+        Salva
+      </Button>
+      <Button
+        variant="ghost"
+        size="sm"
+        disabled={!doc}
+        onClick={() => void save(true)}
+        title="Salva con nome (Ctrl+Shift+S)"
+      >
+        Salva con nome
+      </Button>
+      <span className="mx-1 h-5 w-px bg-rule" />
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        disabled={!canUndo}
+        onClick={undo}
+        title="Annulla (Ctrl+Z)"
+        aria-label="Annulla"
+        data-testid="undo"
+      >
+        <Undo2 />
+      </Button>
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        disabled={!canRedo}
+        onClick={redo}
+        title="Ripeti (Ctrl+Shift+Z)"
+        aria-label="Ripeti"
+        data-testid="redo"
+      >
+        <Redo2 />
+      </Button>
+      {doc && (
+        <span
+          className="ml-2 truncate text-xs text-ink-soft"
+          data-testid="file-name"
+          data-dirty={dirty}
+        >
+          {file?.name ?? "senza nome"}
+          {dirty && " • modificato"}
+        </span>
+      )}
+      {message && (
+        <span role="alert" className="ml-2 truncate text-xs text-alarm">
+          {message}
+        </span>
+      )}
+    </div>
+  );
+}
