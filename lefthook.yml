@@ -1,0 +1,18 @@
+# Hook git locali (development.md §2). I comandi passano da node per funzionare
+# anche dove `pnpm` non è nel PATH (shell sandbox, CI).
+pre-commit:
+  parallel: true
+  jobs:
+    - name: biome
+      glob: "*.{js,mjs,cjs,ts,tsx,json,jsonc,css}"
+      run: node node_modules/@biomejs/biome/bin/biome check --write --no-errors-on-unmatched --files-ignore-unknown=true {staged_files}
+      stage_fixed: true
+    - name: ruff
+      glob: "backend/**/*.py"
+      run: uv run --project backend ruff format {staged_files} && uv run --project backend ruff check --fix {staged_files}
+      stage_fixed: true
+
+pre-push:
+  jobs:
+    - name: check
+      run: node scripts/check.mjs
