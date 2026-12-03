@@ -1,0 +1,53 @@
+# futures_ideas.md — Idee Future e Sperimentazioni (v0.5)
+
+## 1. Scopo
+
+Funzionalità **escluse dall'MVP** (`spec.md` / `roadmap.md` v0.5), tracciate per non perderle. Ogni voce indica la decisione da cui deriva l'esclusione (`decisions.md`) e, se nota, la condizione per riprenderla.
+
+---
+
+## 2. Round-trip bidirezionale con Blender (D009)
+
+* Oggetti di controllo in Blender (assi, perni, proxy, aperture) bloccati di default.
+* L'addon confronta lo stato con il manifest e produce `automa.patch.json` (JSON Patch RFC 6902) con le sole modifiche ammesse.
+* La PWA valida la patch (schema, cinematica, collisioni) e mostra un diff da accettare in tutto o in parte.
+* Trasporto prima su file, poi **WebSocket locale** tramite il backend per aggiornamenti in tempo reale di driver e posizioni nella viewport di Blender.
+* **Si riprende quando:** il bridge unidirezionale (M8) è stabile.
+
+## 3. Ingranaggi e trasmissioni esclusi (D004)
+
+* Elicoidali e a spina di pesce.
+* Vite senza fine e ruota elicoidale (rinvii a 90° con forte riduzione, irreversibili).
+* Ingranaggi interni e planetari compatti stampabili.
+* Corona-pignone (*crown/face gear*) come alternativa ai conici.
+* Cinghie, pulegge e catene; pulegge a rapporto variabile.
+* Ruote non circolari (rapporto variabile nel ciclo) e cremagliere curve.
+
+## 4. Meccanismi esclusi (D003)
+
+* **Intermittenti:** croce di Malta (Geneva), cricchetto/arpionismo, ruote a denti parziali.
+* **Leveraggi a 6+ membri:** Jansen, Klann, Watt/Stephenson per camminate più realistiche.
+* **Cinematica spaziale:** giunti sferici e cardanici, bielle inclinate su più assi.
+* **Camme assiali/cilindriche** e camme a canale complesse.
+
+## 5. Dinamica, molle e anteprima fisica (D006)
+
+* **Molle ed elastici:** punti di ancoraggio, stima della forza di richiamo necessaria per evitare il distacco del cedente a un dato rpm, precarico.
+* **Coppia sulla manovella:** stima quasi-statica lungo il ciclo (con masse e gravità) per dimensionare il motore e individuare punti duri.
+* **Anteprima fisica opzionale:** Rapier 2D/3D (WASM) in una vista separata per rimbalzi, cadute libere e oggetti appoggiati, alimentata dal core senza retroazione sul progetto.
+
+## 6. CAD nel browser (D007)
+
+* `build123d` / `OCP.wasm` (Pyodide) o `replicad` / `opencascade.js` per generare STEP senza backend.
+* **Si riprende quando:** i bundle e i tempi di avvio diventano accettabili, misurati con un benchmark su una coppia di ingranaggi e una camma.
+
+## 7. Sintesi avanzata (D002)
+
+* Atlante delle curve di biella e ricerca per somiglianza.
+* Sintesi a più posizioni (Burmester) e ottimizzazione multi-obiettivo (ingombro, angolo di trasmissione, scarto).
+* Sintesi di catene di meccanismi (es. camma che comanda un 4-bar).
+
+## 8. Moti da riferimento esterno
+
+* **Animazione a scheletro in Blender:** estrazione con `bpy` di angoli e coordinate lungo i frame, ciclicizzazione su 0–360°, conversione in `motions`.
+* **Mocap da telefono:** FreeMoCap o addon di pose estimation; isolamento di 1–2 giunti chiave, filtro del rumore, poi stesso flusso verso `motions` e sintesi.

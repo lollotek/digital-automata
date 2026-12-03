@@ -1,0 +1,34 @@
+# Node / frontend
+node_modules/
+dist/
+.vite/
+coverage/
+playwright-report/
+test-results/
+*.tsbuildinfo
+
+# Python / backend
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.ruff_cache/
+
+# Env e segreti
+.env
+.env.*
+!.env.example
+
+# Claude Code (impostazioni locali personali)
+.claude/settings.local.json
+
+# Export generati e cache di validazione
+exports/
+*.automa-cache.json
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json

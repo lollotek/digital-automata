@@ -1,0 +1,100 @@
+# roadmap.md — Piano di Sviluppo a Milestone (v0.5)
+
+> Novità v0.5: Milestone 0 di fondamenta (git, worktree, test, automazione AI); vecchia M1 divisa in tre parti; sintesi semplificata come milestone dedicata; STL anticipato nella PWA; backend locale per STEP; Blender in coda.
+
+## 1. Strategia
+
+* Ogni milestone produce un risultato **utilizzabile e verificabile** da solo, con test automatici e almeno un fixture `automa.json` nuovo.
+* Il **core** (TS puro) precede sempre l'interfaccia: ogni funzione è verificabile da CLI prima di avere una UI.
+* Ogni feature si sviluppa in un **worktree** dedicato e si integra in `main` solo con `pnpm check` verde (`development.md`).
+* La fabbricazione (M5) precede la sintesi (M6): prima si stampa e si verifica fisicamente, poi si automatizza la scelta dei meccanismi.
+
+```mermaid
+flowchart LR
+    M0["M0 Fondamenta"] --> M1["M1 Core cinematico"]
+    M1 --> M2["M2 Camme, onde, gravità"]
+    M2 --> M3["M3 Viewport 3D e Impostazioni"]
+    M3 --> M4["M4 Volumi e collisioni"]
+    M4 --> M5["M5 Calibrazione ed export PWA"]
+    M5 --> M6["M6 Sintesi semplificata"]
+    M5 --> M7["M7 Backend STEP"]
+    M7 --> M8["M8 Bridge Blender"]
+```
+
+---
+
+## 2. Milestone
+
+### M0 — Fondamenta del repository e automazione AI
+
+* **Deliverable:**
+  * monorepo pnpm + `uv`, struttura cartelle di `development.md` §1, TypeScript strict, Biome, Vitest, Playwright, lefthook;
+  * `packages/schema` con lo schema v0.5 in Zod, generazione di `automa.schema.json`, validatore CLI `pnpm validate`, migrazione `0.4 → 0.5`;
+  * `fixtures/` con l'esempio di `schema_json.md` §4 come primo test;
+  * guscio della PWA (Vite + React + `vite-plugin-pwa`) installabile, con pannello Impostazioni vuoto ma persistente;
+  * GitHub Actions su ogni PR (`pnpm check` + E2E), protezione di `main`;
+  * `CLAUDE.md` completo, `.claude/settings.json`, skill di progetto (`new-mechanism`, `validate-automa`, `visual-check`, `feature-worktree`), script `wt:new` / `wt:rm`.
+* **Fatto quando:** un nuovo worktree si crea con un comando, `pnpm check` è verde, il fixture valida e l'AI esegue una feature di prova (es. un campo nuovo nello schema) dal worktree al merge senza intervento.
+
+### M1 — Core cinematico, ingranaggi e timeline
+
+* **Deliverable:**
+  * grafo cinematico: drive → alberi → trasmissioni → meccanismi → parti; rapporti, versi, **periodo macchina**;
+  * solutori: `crank_direct`, `eccentric`, `scotch_yoke`, `slider_crank`, `slotted_lever`, `four_bar` (Grashof, ramo, punto di biella, angolo di trasmissione, chiusura);
+  * ingranaggi `spur_pair` (evolvente, spostamento di profilo, sottotaglio, ricoprimento, modalità `from_teeth` e `from_center_distance`), `bevel_pair_90` (solo cinematica e ingombro);
+  * `motions` in modalità analisi: moto voluto sovrapposto al moto ottenuto, scarto massimo;
+  * UI: editor dei parametri, timeline con scrub e riproduzione, **vista 2D per piano** (SVG) di ogni meccanismo, salva/apri con File System Access API, undo/redo.
+* **Fatto quando:** l'esempio v0.5 (senza camma) si apre, si anima sul periodo di 720°, mostra Grashof e angolo di trasmissione e si salva identico; i test di proprietà sulla chiusura passano.
+
+### M2 — Camme, onde multi-fase, cremagliera e gravità
+
+* **Deliverable:**
+  * `radial_cam` con cedente traslante e oscillante, contatto a coltello, rullo e piatto; leggi `dwell`, `cycloidal`, `harmonic`, `polynomial_345`, `drop`, `snap`; angolo di pressione, raggio di curvatura;
+  * `multi_phase_wave` come composizione di stadi;
+  * `rack_pinion`;
+  * gravità: distacco del cedente con rpm massimo, ritorno impossibile, parti non vincolate.
+* **Fatto quando:** l'esempio v0.5 completo produce i valori della tabella `schema_json.md` §4.1 nei test.
+
+### M3 — Viewport 3D e Impostazioni
+
+* **Deliverable:**
+  * viewport Three.js ortografica, orbita/pan/zoom, **Home** isometrica, line art con spigoli nascosti (`hidden` / `dashed_translucent` / `dashed` / `visible`), esploso a slider, evidenziazione selezione e allarmi, livelli (`layer`) lungo gli alberi;
+  * pannello **Impostazioni** completo (viewport, simulazione, generali), esporta/importa `settings.json`;
+  * calcolo del ciclo in Web Worker.
+* **Fatto quando:** le baseline Playwright dei fixture coincidono per ogni stile di linee nascoste e il ciclo gira fluido (≥ 50 fps) sull'esempio.
+
+### M4 — Volumi, aperture e collisioni
+
+* **Deliverable:** proxy (box, cilindro, piano), mesh di riferimento importata e scalata, `safe_zone`, `forbidden_zones`, `exit_ports` come corridoi, inviluppi semplificati, campionamento adattivo, report con `θ` critico, `automa.report.json`.
+* **Fatto quando:** fixture costruiti apposta per sbagliare (ruota che esce dalla `safe_zone`, leva che urta il guscio, asta fuori dall'apertura) vengono segnalati all'angolo giusto, e l'esempio v0.5 risulta valido.
+
+### M5 — Calibrazione, raccordi ed export dalla PWA
+
+* **Deliverable:** generatore di provini (valori in rilievo o tacche) per parametro; mappatura delle scelte sulle tolleranze globali e override; raccordi stampabili; **SVG/DXF 1:1** (ingranaggi con gioco, camme, dime, pannelli); **STL** delle parti estruse via `manifold-3d`; IR di fabbricazione;
+  * **spike Forma (D014)**: stesso IR (coppia di ingranaggi, camma, provino con testo in rilievo, guscio con `shell`/`bevel`) passato a Forma WASM; confronto con `manifold-3d` su tenuta stagna, scostamento dal profilo, tempi, peso del bundle e 3MF in slicer. Esito → D014 accettata o respinta.
+* **Fatto quando:** un provino stampato porta a una tolleranza scelta nel tool, e una coppia di ingranaggi più la camma, esportate in STL e stampate, girano senza impuntamenti.
+
+### M6 — Sintesi semplificata "motion-first"
+
+* **Deliverable:**
+  * catalogo dei candidati per tipo di moto (`spec.md` §3.2) con dimensionamento in forma chiusa: ingranaggi per un rapporto, eccentrico/glifo/biella-manovella per un'ampiezza, glifo oscillante e 4-bar manovella-bilanciere per ampiezza + rapporto dei tempi;
+  * **camma generata direttamente dalla curva del moto**;
+  * 4-bar per traiettoria: ottimizzazione numerica su una traiettoria disegnata (risultato approssimato, con scarto mostrato);
+  * UI: "descrivi il moto → scegli tra i candidati → il meccanismo entra nel progetto".
+* **Fatto quando:** partendo solo dai `motions` dell'esempio, il sistema propone una camma e un 4-bar equivalenti a quelli dell'esempio (scarto entro soglia).
+
+### M7 — Backend locale e STEP
+
+* **Deliverable:** FastAPI + `build123d`; dall'IR a solidi STEP (ruote con mozzo e foro calibrato, camme, alberi a D, gole, boccole); solidi dei conici; collegamento PWA ↔ backend con indicatore di stato.
+* **Fatto quando:** gli STEP dell'esempio si aprono in un CAD esterno con le quote attese, e i test pytest sui volumi passano.
+
+### M8 — Bridge Blender (unidirezionale)
+
+* **Deliverable:** pacchetto di export con manifest e `params_hash`; addon di import con proprietà `automa_id`; rispetto di `locked_manual_edits`; report d'impatto alla reimportazione; oggetti di controllo predisposti per la fase bidirezionale; Blender MCP per la verifica da parte dell'AI.
+* **Fatto quando:** la testa dell'esempio viene sezionata e scolpita in Blender, il rapporto degli ingranaggi viene cambiato nella PWA, e la reimportazione aggiorna la meccanica, conserva la scultura e segnala l'impatto.
+
+---
+
+## 3. Dopo l'MVP
+
+Vedi `futures_ideas.md`: round-trip bidirezionale, ingranaggi esclusi da D004, meccanismi intermittenti, anteprima fisica, CAD in WASM, streaming verso Blender.

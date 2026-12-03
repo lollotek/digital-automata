@@ -1,0 +1,52 @@
+# decisions.md — Registro delle Decisioni (ADR leggeri)
+
+Ogni decisione ha un numero stabile. Le decisioni si **sostituiscono** (stato `superata da DNNN`), non si cancellano. Gli agenti AI devono consultare questo file prima di proporre cambi architetturali.
+
+| ID | Stato | Data |
+| --- | --- | --- |
+| D001–D013 | accettate | 2026-12-03 |
+| D014 | proposta | 2026-12-03 |
+
+---
+
+### D001 — Strumento personale
+Il sistema è uno strumento **personale** (un solo utente, un solo laboratorio). Niente account, multiutenza, licensing commerciale o installer: UX curata ma senza onboarding.
+
+### D002 — Analisi prima, sintesi semplificata subito dopo
+L'MVP parte dall'**analisi cinematica** (l'utente imposta i parametri, il sistema mostra il moto). Lo schema introduce però fin da subito i **moti desiderati** (`motions`), così l'analisi mostra lo scarto rispetto al moto voluto e la **sintesi semplificata "motion-first"** (l'utente descrive il moto, il sistema propone il meccanismo più semplice) arriva come milestone dedicata (M6) subito dopo la fabbricazione (M5): prima si stampa, poi si automatizza.
+
+### D003 — Non solo 4-bar: catalogo di meccanismi a 1 grado di libertà
+Il quadrilatero non è obbligatorio. Il catalogo MVP comprende, dal più semplice al più complesso: manovella diretta (rotazione), eccentrico, glifo di Scott (*scotch yoke*), biella-manovella, glifo oscillante (manovella + leva asolata), quadrilatero articolato, camma radiale, onda multi-fase (composizione di stadi). Esclusi per ora (→ `futures_ideas.md`): croce di Malta, cricchetto/arpionismo, leveraggi a 6+ membri (Jansen, Klann).
+
+### D004 — Set di ingranaggi MVP
+Inclusi: **cilindrici a denti diritti esterni** (con spostamento di profilo per pochi denti), **pignone-cremagliera**, **conici a denti diritti a 90°**. Esclusi per ora: elicoidali, a spina di pesce, vite senza fine, interni/planetari, corona-pignone (*crown/face gear*), cinghie/pulegge, ruote non circolari (→ `futures_ideas.md`).
+
+### D005 — Camme: tutti i cedenti classici
+Cedente **traslante** o **oscillante (a leva)**, contatto **a coltello**, **a rullo** o **piatto**. Ritorno del cedente: `gravity`, `spring_external` (elastico/molla montati dall'utente, non simulati) o `positive` (camma a canale / desmodromica).
+
+### D006 — Gravità sì, motore fisico no (per ora)
+La gravità è un dato del progetto (`world.gravity`, dipende da piedistallo o parete). Il core resta **cinematico e deterministico**: posizione = funzione dell'angolo dell'albero, quindi scrub avanti/indietro esatto e test riproducibili. La gravità entra con **verifiche quasi-statiche analitiche**: distacco del cedente (accelerazione richiesta in discesa > g), ritorno impossibile per orientamento, parti libere senza vincolo. Un motore fisico (Box2D, Rapier 2D/3D) **non** guida la simulazione: rende instabili giunti e contatti di camme/ingranaggi, non permette lo scrub all'indietro e introduce deriva numerica. Resta un'idea futura come *anteprima fisica* separata e opzionale (→ `futures_ideas.md`).
+
+### D007 — Stack: PWA TypeScript + Three.js, backend Python locale
+Frontend PWA in TypeScript con Three.js; backend locale Python per i solidi B-Rep (STEP) e il bridge Blender. `build123d`/`OCP.wasm` nel browser esce dall'MVP (→ `futures_ideas.md`). Dettaglio in `architecture.md` §2.
+
+### D008 — Il core TypeScript è l'unica fonte della geometria 2D
+Profili di ingranaggi, camme e link sono calcolati **solo** nel core TS. Il backend riceve una rappresentazione intermedia di fabbricazione (profili + operazioni: estrusione, fori, piatti a D, gole) e costruisce i solidi. Evita due implementazioni divergenti della stessa matematica.
+
+### D009 — Blender: unidirezionale nell'MVP, bidirezionale tramite proposte di modifica
+MVP: `automa.json` → Blender, con report d'impatto. Futuro: Blender produce un file di **proposta** (`automa.patch.json`, JSON Patch RFC 6902) che la web app importa, valida e mostra come diff da accettare. Blender non scrive mai direttamente `automa.json`. Analisi in `architecture.md` §6.
+
+### D010 — Linee nascoste: semitrasparenti tratteggiate di default, configurabili
+Default: spigoli nascosti tratteggiati e semitrasparenti. Alternative in **Impostazioni**: nascoste, tratteggiate opache, visibili piene. Le Impostazioni raccolgono anche colori, spessori, preferenze varie.
+
+### D011 — Git con feature in worktree
+Repository git, `main` sempre verde, ogni feature in un **git worktree** dedicato. Flusso in `development.md`.
+
+### D012 — Automazione AI come requisito
+Il repository fornisce all'AI istruzioni, comandi, permessi, skill di progetto, test e strumenti di verifica visiva per lavorare in autonomia il più possibile. Dettaglio in `development.md` §5.
+
+### D013 — Remote GitHub e CI
+Remote `origin`: `git@github.com:lollotek/digital-automata.git`. Le feature arrivano su `main` tramite PR dal branch del worktree; GitHub Actions ripete `pnpm check` e i test E2E su ogni PR. Nessun merge con CI rossa.
+
+### D014 — Forma come adapter di fabbricazione opzionale (proposta, da confermare con uno spike in M5)
+[Forma](https://github.com/wrong-nebula/forma) (kernel mesh in Rust, WASM ~0,8 MB, GPL-3.0) **non** sostituisce `manifold-3d` né il backend `build123d`: produce solo mesh poliedriche e STEP sfaccettati, e il progetto è molto giovane. Si valuta come **adapter opzionale** dietro l'IR di fabbricazione (parti decorative, gusci, testo in rilievo dei provini, export 3MF, anteprime PNG/SVG per le verifiche dell'AI) e come server MCP per lo sviluppo. La geometria dei componenti meccanici resta nel core TS (D008). Licenza: compatibile con l'uso personale (D001); se un giorno il tool venisse distribuito includendo Forma, andrebbe distribuito sotto GPL-3.0.

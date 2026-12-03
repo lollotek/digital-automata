@@ -1,0 +1,357 @@
+# schema_json.md — Schema Dati e Formato di Progetto (v0.5)
+
+> Novità v0.5: grafo esplicito (drive → alberi → trasmissioni → meccanismi → parti), moti desiderati, piani e livelli dei meccanismi, gravità, timeline con periodo macchina, enum veri, valori derivati non salvati, calibrazione per parametro, esempio **valido e verificato**.
+
+## 1. Obiettivo
+
+`automa.json` è la **fonte di verità** del progetto: leggibile, versionabile con git, validata da `automa.schema.json` (generato da Zod in `packages/schema`). Contiene **solo dati di progetto**: tutto ciò che si può ricalcolare (rapporti, interassi, periodo macchina, stato di collisione, allarmi) non si salva.
+
+---
+
+## 2. Convenzioni
+
+* **Lunghezze** in mm; **angoli** in gradi; **tempo** in s; accelerazioni in mm/s².
+* **Sistema di riferimento** destro `(X, Y, Z)`, origine al centro della base del supporto. Piedistallo: `Z` verso l'alto. Parete: `Y` uscente dalla parete, `Z` verso l'alto.
+* **Verso di rotazione:** `ccw` = positivo secondo la regola della mano destra attorno al vettore `axis` (cioè antiorario guardando dalla punta del vettore verso l'origine); `cw` = negativo.
+* **Piano di un meccanismo:** perpendicolare all'albero d'ingresso, origine sull'asse dell'albero alla quota `axial_position`; asse locale `u` dichiarato (`u_axis`), `v = axis × u`. Coordinate locali `[u, v]`.
+* **Fasi:** gli angoli delle camme sono riferiti al **loro** albero; le chiavi dei moti sono riferite a `θ` dell'albero principale, su `[0, periodo macchina)`.
+* **Corse delle camme:** `to_lift` è la posizione **assoluta** del cedente a fine fase (0 = cerchio base).
+* **Identificatori:** stringhe `snake_case` uniche e stabili; i riferimenti usano sempre gli `id`.
+* **Enum:** solo valori singoli (niente `X_or_Y`).
+
+---
+
+## 3. Sezioni
+
+| Sezione | Contenuto |
+| --- | --- |
+| `schema_version`, `meta` | versione semver dello schema, nome, date, note |
+| `world` | gravità (direzione + modulo) |
+| `mount` | tipo (`pedestal` / `wall`), dimensioni, `safe_zone`, `forbidden_zones`, `exit_ports` |
+| `timeline` | albero principale, passo base di campionamento |
+| `tolerances`, `fasteners`, `calibration_tests` | giochi globali e override, raccordi stampabili, provini |
+| `drives` | sorgente di moto collegata a un albero |
+| `shafts` | posizione, asse, estensione, diametro, materiale, collocazione |
+| `transmissions` | collegamenti albero → albero (ingranaggi) |
+| `mechanisms` | trasformazioni albero → uscita (manovelle, eccentrici, 4-bar, camme, onde…) |
+| `motions` | moti desiderati, collegati alle uscite dei meccanismi |
+| `parts` | volumi proxy collegati a supporto, alberi o membri dei meccanismi; fabbricazione e flag Blender |
+| `simulation_overrides` | soglie specifiche del progetto (prevalgono sulle impostazioni utente) |
+
+### 3.1 Tipi di meccanismo e loro uscite
+
+| `kind` | Parametri principali | Uscite collegabili (`member`) |
+| --- | --- | --- |
+| `crank_direct` | raggio | `crank` |
+| `eccentric` | eccentricità, raggio collare, direzione guida | `follower` |
+| `scotch_yoke` | raggio manovella, direzione guida | `slider` |
+| `slider_crank` | manovella, biella, offset guida, direzione guida | `slider`, `rod` |
+| `slotted_lever` | manovella, posizione perno leva, lunghezza leva | `lever` |
+| `four_bar` | `crank`, `coupler`, `rocker`, `ground_pivot`, `assembly_branch`, `coupler_point` | `crank`, `coupler`, `rocker` |
+| `radial_cam` | raggio base, cedente, fasi | `follower` |
+| `multi_phase_wave` | stadio (uno dei tipi sopra), `segment_count`, `phase_step_deg`, passo | `segment_<n>` |
+
+### 3.2 Tipi di trasmissione
+
+| `kind` | Note |
+| --- | --- |
+| `spur_pair` | `design_mode`: `from_teeth` o `from_center_distance`; spostamenti di profilo `profile_shift_*` |
+| `rack_pinion` | uscita lineare: la cremagliera è collegabile come uscita (`member: "rack"`) |
+| `bevel_pair_90` | alberi a 90° con assi che si intersecano; denti diritti |
+
+---
+
+## 4. Esempio completo (v0.5.0)
+
+Piedistallo con manovella a sinistra. L'albero principale porta un pignone e, all'esterno del lato destro, un 4-bar che fa oscillare una gamba. Il pignone muove a rapporto 1/2 l'albero della camma, che alza la testa e la lascia ricadere per gravità attraverso un'apertura nel coperchio.
+
+```json
+{
+  "schema_version": "0.5.0",
+  "meta": {
+    "name": "pedestal_head_and_leg",
+    "created_at": "2026-12-03",
+    "notes": "Camma con caduta a gravità su albero a 1/2, 4-bar esterno per la gamba"
+  },
+  "world": {
+    "gravity": { "direction": [0.0, 0.0, -1.0], "magnitude_mm_s2": 9810.0 }
+  },
+  "mount": {
+    "kind": "pedestal",
+    "size": [180.0, 110.0, 70.0],
+    "safe_zone": { "min": [-80.0, -48.0, 5.0], "max": [80.0, 48.0, 65.0] },
+    "forbidden_zones": [
+      { "id": "battery_bay", "box": { "min": [40.0, -48.0, 5.0], "max": [80.0, -30.0, 25.0] } }
+    ],
+    "exit_ports": [
+      {
+        "id": "port_follower_rod",
+        "mode": "boolean_subtract",
+        "shape": "cylinder",
+        "radius": 4.0,
+        "length": 12.0,
+        "position": [0.0, 14.0, 70.0],
+        "axis": [0.0, 0.0, 1.0]
+      },
+      {
+        "id": "port_shaft_right",
+        "mode": "boolean_subtract",
+        "shape": "cylinder",
+        "radius": 5.0,
+        "length": 12.0,
+        "position": [90.0, -15.0, 20.0],
+        "axis": [1.0, 0.0, 0.0]
+      },
+      {
+        "id": "port_shaft_left",
+        "mode": "boolean_subtract",
+        "shape": "cylinder",
+        "radius": 5.0,
+        "length": 12.0,
+        "position": [-90.0, -15.0, 20.0],
+        "axis": [1.0, 0.0, 0.0]
+      }
+    ]
+  },
+  "timeline": {
+    "master_shaft_id": "shaft_main",
+    "base_step_deg": 2.0
+  },
+  "tolerances": {
+    "global": {
+      "running_clearance_radial": 0.20,
+      "running_clearance_axial": 0.30,
+      "sliding_clearance_radial": 0.15,
+      "press_fit_radial": -0.10,
+      "panel_slot_clearance": 0.12,
+      "gear_backlash_circular": 0.15
+    },
+    "overrides": [
+      { "target_id": "gear_main_to_cam", "joint_type": "gear_mesh", "gear_backlash_circular": 0.18 },
+      { "target_id": "cam_head", "joint_type": "press_fit", "press_fit_radial": -0.05 }
+    ]
+  },
+  "fasteners": {
+    "printable_retainers": [
+      { "id": "dflat_main", "target_shaft_id": "shaft_main", "kind": "d_shaft", "flat_depth": 0.8, "span": [-40.0, 100.0] },
+      { "id": "circlip_main_right", "target_shaft_id": "shaft_main", "kind": "circlip", "axial_position": 84.0, "groove_width": 1.4, "groove_depth": 0.6 }
+    ]
+  },
+  "calibration_tests": [
+    {
+      "id": "test_sheet_01",
+      "process": "fdm",
+      "marker_style": "embossed",
+      "parameters": [
+        { "name": "running_clearance_radial", "series": [0.10, 0.15, 0.20, 0.25, 0.30], "selected": 0.20 },
+        { "name": "panel_slot_clearance", "series": [0.08, 0.10, 0.12, 0.14], "selected": 0.12 }
+      ],
+      "applied_to_global": true
+    }
+  ],
+  "drives": [
+    { "id": "drive_crank", "kind": "crank", "shaft_id": "shaft_main", "shaft_end": "min", "rpm": 12.0, "direction": "cw" }
+  ],
+  "shafts": [
+    {
+      "id": "shaft_main",
+      "position": [0.0, -15.0, 20.0],
+      "axis": [1.0, 0.0, 0.0],
+      "span": [-100.0, 100.0],
+      "diameter": 8.0,
+      "material": "printed",
+      "placement": "internal"
+    },
+    {
+      "id": "shaft_cam",
+      "position": [0.0, 12.0, 40.25],
+      "axis": [1.0, 0.0, 0.0],
+      "span": [-40.0, 20.0],
+      "diameter": 4.0,
+      "material": "steel_rod",
+      "placement": "internal"
+    }
+  ],
+  "transmissions": [
+    {
+      "id": "gear_main_to_cam",
+      "kind": "spur_pair",
+      "driver_shaft_id": "shaft_main",
+      "driven_shaft_id": "shaft_cam",
+      "axial_position": -30.0,
+      "design_mode": "from_teeth",
+      "module": 1.25,
+      "teeth_driver": 18,
+      "teeth_driven": 36,
+      "profile_shift_driver": 0.0,
+      "profile_shift_driven": 0.0,
+      "pressure_angle_deg": 20.0,
+      "face_width": 6.0
+    }
+  ],
+  "mechanisms": [
+    {
+      "id": "cam_head",
+      "kind": "radial_cam",
+      "enabled": true,
+      "placement": "internal",
+      "shaft_id": "shaft_cam",
+      "axial_position": 0.0,
+      "u_axis": [0.0, 1.0, 0.0],
+      "layer": 0,
+      "base_radius": 12.0,
+      "follower": {
+        "motion": "translating",
+        "contact": "roller",
+        "roller_radius": 3.0,
+        "offset": 2.0,
+        "direction": [0.0, 1.0],
+        "return": "gravity"
+      },
+      "phases": [
+        { "from_deg": 0, "to_deg": 90, "law": "dwell", "to_lift": 0.0 },
+        { "from_deg": 90, "to_deg": 180, "law": "cycloidal", "to_lift": 6.0 },
+        { "from_deg": 180, "to_deg": 210, "law": "drop", "to_lift": 0.0 },
+        { "from_deg": 210, "to_deg": 360, "law": "dwell", "to_lift": 0.0 }
+      ]
+    },
+    {
+      "id": "leg_4bar",
+      "kind": "four_bar",
+      "enabled": true,
+      "placement": "external",
+      "shaft_id": "shaft_main",
+      "axial_position": 96.0,
+      "u_axis": [0.0, 1.0, 0.0],
+      "layer": 0,
+      "crank": 10.0,
+      "coupler": 40.0,
+      "rocker": 30.0,
+      "ground_pivot": [38.0, 0.0],
+      "assembly_branch": "open",
+      "coupler_point": { "along": 20.0, "normal": -12.0 },
+      "phase_offset_deg": 0.0
+    },
+    {
+      "id": "tail_wave",
+      "kind": "multi_phase_wave",
+      "enabled": false,
+      "placement": "external",
+      "shaft_id": "shaft_main",
+      "axial_position": -60.0,
+      "u_axis": [0.0, 1.0, 0.0],
+      "stage": { "kind": "eccentric", "eccentricity": 4.0, "collar_radius": 9.0, "direction": [0.0, 1.0] },
+      "segment_count": 4,
+      "phase_step_deg": 45.0,
+      "pitch": 8.0
+    }
+  ],
+  "motions": [
+    {
+      "id": "head_lift",
+      "target": { "mechanism_id": "cam_head", "member": "follower" },
+      "kind": "translate",
+      "keys": [
+        { "theta_deg": 0, "value": 0.0 },
+        { "theta_deg": 180, "value": 0.0, "law": "hold" },
+        { "theta_deg": 360, "value": 6.0, "law": "smooth" },
+        { "theta_deg": 420, "value": 0.0, "law": "fast" },
+        { "theta_deg": 720, "value": 0.0, "law": "hold" }
+      ]
+    },
+    {
+      "id": "leg_swing",
+      "target": { "mechanism_id": "leg_4bar", "member": "rocker" },
+      "kind": "oscillate",
+      "params": { "amplitude_deg": 43.0, "period_deg": 360.0 }
+    }
+  ],
+  "parts": [
+    {
+      "id": "part_head",
+      "placement": "external",
+      "attach": { "mechanism_id": "cam_head", "member": "follower" },
+      "joint_type": "fixed",
+      "proxy": { "shape": "box", "size": [40.0, 36.0, 40.0], "anchor": "center", "offset": [0.0, 0.0, 45.0] },
+      "imported_mesh": null,
+      "fabrication": { "process": "fdm", "exports": ["stl", "blender"] },
+      "blender": { "split": true, "locked_manual_edits": false }
+    },
+    {
+      "id": "part_leg",
+      "placement": "external",
+      "attach": { "mechanism_id": "leg_4bar", "member": "coupler" },
+      "joint_type": "fixed",
+      "proxy": { "shape": "box", "size": [8.0, 12.0, 50.0], "anchor": "center", "offset": [0.0, 0.0, -20.0] },
+      "imported_mesh": null,
+      "fabrication": { "process": "fdm", "exports": ["stl", "step"] },
+      "blender": { "split": false, "locked_manual_edits": false }
+    },
+    {
+      "id": "part_pedestal_shell",
+      "placement": "internal",
+      "attach": { "mount": true },
+      "joint_type": "fixed",
+      "proxy": { "shape": "box", "size": [180.0, 110.0, 70.0], "anchor": "min_corner", "offset": [-90.0, -55.0, 0.0] },
+      "imported_mesh": { "source_path": "", "scale_to_proxy": true },
+      "fabrication": { "process": "laser_panels", "exports": ["dxf", "svg"] },
+      "blender": { "split": false, "locked_manual_edits": false }
+    }
+  ],
+  "simulation_overrides": {
+    "pressure_angle_warn_deg": 30.0,
+    "pressure_angle_critical_deg": 45.0,
+    "transmission_angle_min_deg": 40.0,
+    "gravity_margin": 0.5
+  }
+}
+```
+
+### 4.1 Valori derivati attesi (diventano test di regressione)
+
+| Grandezza | Valore atteso | Verifica |
+| --- | --- | --- |
+| Interasse `gear_main_to_cam` | 1,25 × (18 + 36) / 2 = **33,75 mm** | distanza tra gli alberi: √(27² + 20,25²) = 33,75 ✓ |
+| Rapporto e verso | **1/2**, verso invertito: `shaft_cam` gira `ccw` | — |
+| Periodo macchina | **720°** di `θ` | la camma completa un giro ogni due giri della manovella |
+| Ingombro ruota condotta (raggio di testa 23,75) | Y −11,75…35,75; Z 16,5…64,0 | dentro `safe_zone` ✓ |
+| 4-bar: Grashof | 10 + 40 = 50 ≤ 30 + 38 = 68, membro più corto = manovella | **manovella-bilanciere** ✓ |
+| 4-bar: escursione bilanciere | da ≈ 86,1° a ≈ 129,3° (≈ 43°) | coerente con `leg_swing` |
+| 4-bar: angolo di trasmissione | min ≈ **44,4°**, max ≈ 85,3° | ≥ 40° ✓ |
+| Camma: angolo di pressione in salita | max ≈ **17,5°** (offset nel verso favorevole) | < 30° ✓ |
+| Camma: rullo nel punto più alto | Z ≈ 40,25 + 14,87 + 6 + 3 = 64,1 | dentro `safe_zone` ✓, l'asta prosegue in `port_follower_rod` |
+| Gravità sulla caduta (6 mm in 30°) | accelerazione richiesta ≈ 54 mm/s² a 12 rpm | ≪ 0,5 g ✓; limite di distacco ≈ 160 rpm di manovella senza margine, ≈ 114 rpm con margine 0,5 |
+
+---
+
+## 5. Regole di validazione
+
+1. **Strutturali (schema):** tipi, enum, campi obbligatori, `id` univoci, riferimenti esistenti, intervalli (`from_deg` < `to_deg`, fasi della camma contigue e a copertura di 0–360°).
+2. **Grafo:** ogni albero è raggiunto da un solo drive (direttamente o tramite trasmissioni); niente cicli; ogni parte è collegata a supporto, albero o membro; nessun membro con grado di libertà residuo.
+3. **Trasmissioni:** la distanza tra gli assi coincide con l'interasse calcolato (scarto < 0,01 mm); sottotaglio segnalato se i denti scendono sotto il limite senza spostamento di profilo; ricoprimento ≥ 1,2. Con `from_center_distance` il sistema propone le combinazioni e salva solo quella scelta.
+4. **Meccanismi:** chiusura del 4-bar su tutto il periodo; angolo di trasmissione; angolo di pressione sulle corse spinte dalla camma; raggio di curvatura ≥ raggio del rullo; `snap` ammesso solo con `return` `gravity` o `spring_external`.
+5. **Gravità:** distacco del cedente, orientamento del ritorno, report dell'rpm massimo.
+6. **Volumi:** parti interne dentro `safe_zone`; nessuna intersezione con `forbidden_zones`; parti esterne fuori dal supporto salvo passaggio da un `exit_port`; collisioni tra parti in moto sul periodo macchina.
+7. **Raccordi:** `d_shaft` e `circlip` solo su alberi con `material: "printed"`.
+8. **Tolleranze:** valore effettivo = override per `target_id` (+ `joint_type`) se presente, altrimenti globale.
+
+Il risultato della validazione (stato, allarmi con angolo `θ` critico) è un **report calcolato**, mostrato nella PWA ed esportabile come `automa.report.json`; non fa parte di `automa.json`.
+
+---
+
+## 6. Versioni e migrazioni
+
+* `schema_version` segue semver: cambi incompatibili → nuova minor finché si è in `0.x`.
+* Ogni cambio di versione ha una migrazione `vN → vN+1` in `packages/schema/migrations`, con test che migrano i fixture della versione precedente.
+* Migrazione `0.4.0 → 0.5.0`: `drives[].position` rimosso (il drive è sull'albero); `ratio` e `center_distance_mm` rimossi (derivati); `collision.status` rimosso; `gear_backlash_radial` → `gear_backlash_circular`; `overrides` da mappa a lista; enum `*_or_*` sostituiti; `calibration_tests` per parametro; ingranaggi spostati da `mechanisms` a `transmissions`.
+
+---
+
+## 7. File collegati
+
+| File | Contenuto | In git |
+| --- | --- | --- |
+| `automa.json` | progetto | sì |
+| `automa.patch.json` | proposta di modifica da Blender (futuro, D009) | temporaneo |
+| `automa.report.json` | report di validazione | no |
+| `settings.json` | impostazioni utente esportate (stile viewport, colori, soglie predefinite) | facoltativo |
