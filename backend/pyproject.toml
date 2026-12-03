@@ -5,13 +5,13 @@ description = "Backend locale di Digital Automata: solidi B-Rep/STEP e bridge Bl
 requires-python = ">=3.12"
 dependencies = [
     "fastapi>=0.165.1",
+    "jsonschema>=4.26.0",
     "uvicorn[standard]>=0.55.0",
 ]
 
 [dependency-groups]
 dev = [
     "httpx2>=2.17.1",
-    "jsonschema>=4.26.0",
     "pytest>=9.2.0",
     "ruff>=0.17.6",
 ]
