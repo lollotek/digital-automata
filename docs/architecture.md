@@ -26,7 +26,7 @@
 | Geometria 3D / booleane / STL | `manifold-3d` (WASM) | estrusioni e booleane robuste per STL e anteprima dei fori |
 | Collisioni 3D | `three-mesh-bvh` + inviluppi analitici | veloce sugli inviluppi semplificati |
 | Export 2D | SVG nativo, DXF con libreria TS (`@tarikjabiri/dxf`) | offline |
-| Persistenza | File System Access API (apri/salva cartella progetto) + IndexedDB (impostazioni, recenti, autosalvataggio) | file reali versionabili con git |
+| Persistenza | File System Access API (apri/salva cartella progetto) + IndexedDB (impostazioni, recenti, autosalvataggio) | file reali versionabili con git; il salvataggio riscrive `automa.json` con rientro di 2 spazi (identità semantica, non testuale); senza la API si ripiega su input file e download |
 | Qualità | Biome (format + lint), Vitest, fast-check, Playwright, lefthook | vedi `development.md` |
 | Adapter opzionale (in valutazione) | Forma WASM (D014) | gusci, parti decorative, testo in rilievo, 3MF, anteprime per l'AI; dietro la stessa interfaccia dell'IR |
 

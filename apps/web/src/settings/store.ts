@@ -83,5 +83,5 @@ export function exportSettings(settings: Settings): void {
   a.href = url;
   a.download = "settings.json";
   a.click();
-  URL.revokeObjectURL(url);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }

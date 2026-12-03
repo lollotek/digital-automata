@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { analyzeProject, effectiveTolerance, spurPairGeometry } from "../src";
+import {
+  analyzeProject,
+  effectiveTolerance,
+  proposeBevelAxialPosition,
+  spurPairGeometry,
+} from "../src";
 import { example, minimal, shaft, spur } from "./helpers";
 
 const codes = (doc: unknown) => analyzeProject(doc).issues.map((i) => `${i.severity}:${i.code}`);
@@ -114,6 +119,22 @@ describe("verifiche della coppia conica", () => {
     expect(codes(bevelDoc(16))).toEqual([]);
     expect(codes(bevelDoc(-16))).toEqual([]);
     expect(codes(bevelDoc(10))).toEqual(["error:bevel_apex_mismatch"]);
+  });
+
+  it("proposta di axial_position: stesso lato del vertice, tallone a m·z2/2", () => {
+    expect(proposeBevelAxialPosition(bevelDoc(10), "bev")).toBe(16);
+    expect(proposeBevelAxialPosition(bevelDoc(-3), "bev")).toBe(-16);
+    // Nel vertice: lato in cui l'albero motore (span −20…20) si estende di più → +.
+    expect(proposeBevelAxialPosition(bevelDoc(0), "bev")).toBe(16);
+    const proposed = bevelDoc(10);
+    const t = proposed.transmissions[0] as { axial_position: number };
+    t.axial_position = proposeBevelAxialPosition(proposed, "bev") as number;
+    expect(codes(proposed)).toEqual([]);
+    // Assi non incidenti o trasmissione non conica: nessuna proposta.
+    const skew = bevelDoc(10);
+    (skew.shafts[1] as { position: number[] }).position = [0, 5, 0];
+    expect(proposeBevelAxialPosition(skew, "bev")).toBeNull();
+    expect(proposeBevelAxialPosition(example(), "gear_main_to_cam")).toBeNull();
   });
 
   it("fascia troppo larga: avviso; oltre la generatrice: errore", () => {

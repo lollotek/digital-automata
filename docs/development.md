@@ -48,10 +48,12 @@ pnpm wt:rm gears-spur --type feat --delete-branch
 | --- | --- | --- |
 | Unitari core | Vitest | formule (Grashof, angolo di trasmissione, interasse, evolvente, leggi di moto) su casi noti |
 | Proprietà | Vitest + fast-check | invarianti: chiusura dei vincoli (errore < 1e-9 mm), continuità del moto, periodicità sul periodo macchina, simmetrie |
-| Schema | Vitest + pytest | ogni file in `fixtures/` valida contro `automa.schema.json`; round-trip carica→salva identico; migrazioni da versioni precedenti |
+| Schema | Vitest + pytest | ogni file in `fixtures/` valida contro `automa.schema.json`; round-trip carica→salva identico (identità **semantica**: il file riletto dà lo stesso documento, senza conservare spaziature né ordine delle chiavi); migrazioni da versioni precedenti |
 | Golden | Vitest | profili generati (ingranaggi, camme) confrontati con snapshot numerici; export SVG/DXF confrontati testualmente |
 | Backend | pytest | IR di fabbricazione → solido valido (volume > 0, chiuso, dimensioni attese), export STEP rileggibile |
 | E2E e visivi | Playwright | flussi chiave della PWA (girano sulla build di produzione); screenshot della viewport confrontati con baseline (stili linee nascoste, esploso, evidenziazione) **da M3**, quando esiste la viewport 3D |
+
+**Typecheck:** `pnpm check` controlla il `tsconfig.json` di ogni pacchetto e, se c'è, il suo `tsconfig.node.json`. In `packages/core` i moduli di libreria non vedono i tipi di Node (girano anche nella PWA); CLI e test stanno nel `tsconfig.node.json`.
 
 **Definition of Done** di una feature: test del livello pertinente scritti, `pnpm check` verde (format, lint, typecheck, test), fixture aggiornate se lo schema cambia, documenti in `docs/` aggiornati se cambia un comportamento o una decisione.
 
