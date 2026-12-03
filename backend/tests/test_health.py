@@ -1,11 +1,23 @@
+import pytest
 from fastapi.testclient import TestClient
 
-from app.main import app
+from app.main import create_app
 
-client = TestClient(app)
+# Porta esplicita: i test non dipendono da un `WEB_PORT` esportato nella shell.
+WEB_PORT = 5173
 
 
-def test_health() -> None:
+@pytest.fixture
+def client() -> TestClient:
+    return TestClient(create_app(web_port=WEB_PORT))
+
+
+def _allow_origin(client: TestClient, origin: str) -> str | None:
+    res = client.get("/api/health", headers={"Origin": origin})
+    return res.headers.get("access-control-allow-origin")
+
+
+def test_health(client: TestClient) -> None:
     res = client.get("/api/health")
     assert res.status_code == 200
     body = res.json()
@@ -13,8 +25,29 @@ def test_health() -> None:
     assert body["schema_version"] == "0.5.0"
 
 
-def test_cors_solo_origine_pwa() -> None:
-    ok = client.get("/api/health", headers={"Origin": "http://127.0.0.1:5173"})
-    assert ok.headers.get("access-control-allow-origin") == "http://127.0.0.1:5173"
-    other = client.get("/api/health", headers={"Origin": "https://example.com"})
-    assert "access-control-allow-origin" not in other.headers
+@pytest.mark.parametrize(
+    "origin",
+    [
+        f"http://127.0.0.1:{WEB_PORT}",
+        f"http://localhost:{WEB_PORT}",
+        f"http://127.0.0.1:{WEB_PORT + 1000}",  # build degli E2E
+    ],
+)
+def test_cors_origini_pwa(client: TestClient, origin: str) -> None:
+    assert _allow_origin(client, origin) == origin
+
+
+@pytest.mark.parametrize(
+    "origin",
+    ["https://example.com", f"http://127.0.0.1:{WEB_PORT + 1}", "http://127.0.0.1:8765"],
+)
+def test_cors_altre_origini_rifiutate(client: TestClient, origin: str) -> None:
+    assert _allow_origin(client, origin) is None
+
+
+def test_web_port_da_ambiente(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("WEB_PORT", "5183")
+    env_client = TestClient(create_app())
+    assert _allow_origin(env_client, "http://127.0.0.1:5183") == "http://127.0.0.1:5183"
+    assert _allow_origin(env_client, "http://127.0.0.1:6183") == "http://127.0.0.1:6183"
+    assert _allow_origin(env_client, f"http://127.0.0.1:{WEB_PORT}") is None

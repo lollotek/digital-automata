@@ -115,7 +115,8 @@ export const Tolerances = z.strictObject({
     z.strictObject({
       target_id: Id,
       joint_type: JointType,
-      ...Object.fromEntries(Object.entries(toleranceValues).map(([k, v]) => [k, v.optional()])),
+      // Chiavi esplicite (tutte facoltative): TypeScript inferisce le 6 proprietà esatte.
+      ...z.strictObject(toleranceValues).partial().shape,
     }),
   ),
 });

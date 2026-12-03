@@ -20,21 +20,33 @@ def _app_version() -> str:
         return "0.5.0"
 
 
-def _allowed_origins() -> list[str]:
-    """Solo l'origine della PWA locale (porta da `.env.local`, vedi scripts/dev.mjs)."""
-    web_port = os.environ.get("WEB_PORT", "5173")
-    return [f"http://127.0.0.1:{web_port}", f"http://localhost:{web_port}"]
+E2E_PORT_OFFSET = 1000
+"""I test E2E servono la build di produzione su `WEB_PORT + 1000` (development.md §2)."""
 
 
-app = FastAPI(title="Digital Automata backend", version=_app_version())
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=_allowed_origins(),
-    allow_methods=["GET", "POST"],
-    allow_headers=["*"],
-)
+def allowed_origins(web_port: int) -> list[str]:
+    """Solo le origini della PWA locale: dev (`WEB_PORT`) e build degli E2E (`WEB_PORT + 1000`)."""
+    ports = (web_port, web_port + E2E_PORT_OFFSET)
+    return [f"http://{host}:{port}" for port in ports for host in ("127.0.0.1", "localhost")]
 
 
-@app.get("/api/health")
-def health() -> dict[str, str]:
-    return {"status": "ok", "version": _app_version(), "schema_version": SCHEMA_VERSION}
+def create_app(web_port: int | None = None) -> FastAPI:
+    """Crea l'app; senza `web_port` usa `WEB_PORT` (da `.env.local`, vedi scripts/dev.mjs)."""
+    if web_port is None:
+        web_port = int(os.environ.get("WEB_PORT", "5173"))
+    application = FastAPI(title="Digital Automata backend", version=_app_version())
+    application.add_middleware(
+        CORSMiddleware,
+        allow_origins=allowed_origins(web_port),
+        allow_methods=["GET", "POST"],
+        allow_headers=["*"],
+    )
+
+    @application.get("/api/health")
+    def health() -> dict[str, str]:
+        return {"status": "ok", "version": _app_version(), "schema_version": SCHEMA_VERSION}
+
+    return application
+
+
+app = create_app()
