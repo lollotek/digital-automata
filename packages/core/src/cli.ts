@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 /**
- * `pnpm validate <file...> [--json]`: valida uno o più `automa.json`.
- * Exit code 0 se tutti validi, 1 se almeno uno ha problemi, 2 per errori d'uso.
+ * `pnpm validate <file...> [--json]`: valida uno o più `automa.json`
+ * (schema, regole strutturali, regole cinematiche del core) e mostra i valori derivati.
+ * Exit code 0 se tutti validi (gli avvisi non contano), 1 se almeno uno ha errori, 2 per errori d'uso.
  */
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { CHECKED_RULES, PENDING_RULES, validateAutoma } from "./validate";
+import { analyzeProject, CHECKED_RULES, PENDING_RULES } from "./analyze";
 
 const args = process.argv.slice(2);
 const asJson = args.includes("--json");
@@ -32,25 +33,41 @@ for (const file of files) {
     else console.error(`✖ ${file}\n  impossibile leggere il JSON: ${message}`);
     continue;
   }
-  const report = validateAutoma(input);
+  const report = analyzeProject(input);
   if (!report.valid) failed = true;
   if (asJson) {
-    const { data: _data, ...rest } = report;
+    const { data: _data, graph: _graph, ...rest } = report;
     reports.push({ file, ...rest });
     continue;
   }
   console.log(`${report.valid ? "✔" : "✖"} ${file} (schema ${report.schemaVersion ?? "?"})`);
   if (report.migratedFrom) console.log(`  migrato da ${report.migratedFrom}`);
   for (const issue of report.issues) {
-    console.log(`  [${issue.code}] ${issue.path || "(radice)"}: ${issue.message}`);
+    const mark = issue.severity === "error" ? "errore" : "avviso";
+    console.log(`  ${mark} [${issue.code}] ${issue.path || "(radice)"}: ${issue.message}`);
+  }
+  const d = report.derived;
+  if (d) {
+    const period = d.machine_period_deg === null ? "non calcolabile" : `${d.machine_period_deg}°`;
+    console.log(`  periodo macchina: ${period} (albero principale ${d.master_shaft_id})`);
+    for (const s of d.shafts) {
+      const via = s.via ? ` via ${s.via}` : " (drive)";
+      console.log(`    ${s.id}: rapporto ${s.ratio}, ${s.direction}, ${round(s.rpm)} rpm${via}`);
+    }
   }
 }
 
 if (asJson) {
   console.log(JSON.stringify(reports, null, 2));
 } else {
-  console.log(`\nVerificato: ${CHECKED_RULES.length} gruppi di regole (schema + strutturali).`);
-  console.log("Non ancora verificato (arriva con packages/core):");
+  console.log(
+    `\nVerificato: ${CHECKED_RULES.length} gruppi di regole (schema, strutturali, grafo).`,
+  );
+  console.log("Non ancora verificato:");
   for (const r of PENDING_RULES) console.log(`  - ${r}`);
 }
 process.exit(failed ? 1 : 0);
+
+function round(x: number): number {
+  return Math.round(x * 1000) / 1000;
+}

@@ -65,12 +65,12 @@ pnpm wt:rm gears-spur --type feat --delete-branch
 | `pnpm check` | Biome (format + lint), typecheck dei pacchetti, Vitest, Ruff, pytest |
 | `pnpm check:ts` / `pnpm check:py` | solo la parte TypeScript / Python |
 | `pnpm test:e2e` | Playwright sulla build di produzione |
-| `pnpm validate <file…> [--json]` | valida un `automa.json`: migrazione, schema, regole strutturali; exit 0 / 1 / 2 |
+| `pnpm validate <file…> [--json]` | valida un `automa.json` con il core: migrazione, schema, regole strutturali e cinematiche, valori derivati (rapporti, periodo macchina); exit 0 / 1 / 2 (gli avvisi non cambiano l'exit code) |
 | `pnpm schema:gen` | rigenera i JSON Schema in `packages/schema/generated/` (un test segnala se non sono aggiornati) |
 | `pnpm format` | formatta con Biome |
 | `pnpm wt:new <nome>` / `pnpm wt:rm <nome>` / `pnpm wt:list` | gestione worktree |
 
-Le regole cinematiche di `schema_json.md` §5 che richiedono il core (chiusura, interassi, collisioni…) arrivano da M1; `pnpm validate` le elenca come "non ancora verificate".
+Le regole cinematiche di `schema_json.md` §5 arrivano col core a partire da M1 (prima il grafo: drive, cicli, rapporti, periodo macchina); quelle non ancora implementate (chiusura, interassi, gravità, collisioni…) `pnpm validate` le elenca come "non ancora verificate".
 
 ## 5. Automazione AI
 

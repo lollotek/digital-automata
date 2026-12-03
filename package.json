@@ -14,7 +14,7 @@
     "test": "vitest run",
     "test:e2e": "pnpm --filter @da/web test:e2e",
     "schema:gen": "tsx packages/schema/src/generate.ts",
-    "validate": "tsx packages/schema/src/cli.ts",
+    "validate": "tsx packages/core/src/cli.ts",
     "wt:new": "node scripts/worktree.mjs new",
     "wt:rm": "node scripts/worktree.mjs rm",
     "lint": "biome ci .",

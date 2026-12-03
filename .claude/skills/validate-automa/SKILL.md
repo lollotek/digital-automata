@@ -13,9 +13,9 @@ description: Valida un file automa.json di Digital Automata e spiega i problemi 
 
    Exit code: 0 valido, 1 problemi, 2 errore d'uso.
 
-2. Leggi il report: `issues[]` con `code`, `path` (es. `mechanisms[0].phases[2]`) e `message`. `checked` elenca le regole verificate, `notYetChecked` quelle che arrivano con il core (M1–M4): dillo esplicitamente all'utente, non dichiarare "valido" ciò che non è stato controllato.
+2. Leggi il report: `issues[]` con `code`, `severity` (`error` / `warning`: solo gli errori rendono il progetto non valido), `path` (es. `mechanisms[0].phases[2]`), `message` ed eventuale `theta_deg`; `derived` con i valori ricalcolati (rapporti con segno, versi, rpm, periodo macchina). `checked` elenca le regole verificate, `notYetChecked` quelle che arrivano con il core (M1–M4): dillo esplicitamente all'utente, non dichiarare "valido" ciò che non è stato controllato.
 
-3. Spiega ogni problema in italiano, indicando il campo e la correzione proposta. I codici sono definiti in `packages/schema/src/rules.ts`; le regole in `docs/schema_json.md` §5.
+3. Spiega ogni problema in italiano, indicando il campo e la correzione proposta. I codici strutturali sono in `packages/schema/src/rules.ts`, quelli cinematici in `packages/core/src/` (es. `graph.ts`); le regole in `docs/schema_json.md` §5.
 
 4. Se l'utente vuole correggere il file, modifica solo i campi coinvolti e rilancia la validazione.
 
