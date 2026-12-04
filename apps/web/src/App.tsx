@@ -6,7 +6,9 @@ import { useAnalysis } from "./project/analysis";
 import { useProject } from "./project/store";
 import { HIDDEN_EDGE_LABELS, SettingsDialog } from "./settings/SettingsDialog";
 import { useSettings } from "./settings/store";
+import { Timeline } from "./timeline/Timeline";
 import { EdgeStylePreview } from "./viewport/EdgeStylePreview";
+import { PlaneViews } from "./views/PlaneViews";
 
 /** Guscio dell'applicazione: editor del progetto, viewport e timeline, Impostazioni. */
 export function App() {
@@ -61,23 +63,29 @@ export function App() {
         )}
 
         <main
-          className="flex min-h-0 flex-col items-center justify-center gap-3 p-6"
+          className={
+            doc && report
+              ? "flex min-h-0 min-w-0 flex-col"
+              : "flex min-h-0 flex-col items-center justify-center gap-3 p-6"
+          }
           style={{ background: viewport.colors.background }}
           aria-label="Viewport"
         >
-          <EdgeStylePreview viewport={viewport} />
-          <p className="text-xs text-ink-soft" data-testid="hidden-style-label">
-            Spigoli nascosti: {HIDDEN_EDGE_LABELS[viewport.hidden_edges].toLowerCase()}
-          </p>
+          {doc && report ? (
+            <PlaneViews report={report} />
+          ) : (
+            <>
+              <EdgeStylePreview viewport={viewport} />
+              <p className="text-xs text-ink-soft" data-testid="hidden-style-label">
+                Spigoli nascosti: {HIDDEN_EDGE_LABELS[viewport.hidden_edges].toLowerCase()}
+              </p>
+            </>
+          )}
         </main>
       </div>
 
-      <section className="border-t border-rule px-4 py-3" aria-label="Timeline">
-        <div className="flex items-center gap-3 text-xs text-ink-soft">
-          <span className="font-medium text-ink">Timeline</span>
-          <div className="h-1 flex-1 rounded-full bg-rule" />
-          <span>0° — periodo macchina (M1)</span>
-        </div>
+      <section className="border-t border-rule px-4 py-2" aria-label="Timeline">
+        <Timeline report={doc ? report : null} />
       </section>
     </div>
   );

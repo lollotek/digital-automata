@@ -133,7 +133,6 @@ const angleDiff = (a: number, b: number): number => {
 export function analyzeMotions(doc: Automa, graph: KinematicGraph): MotionsAnalysis {
   const out: MotionsAnalysis = { diagnostics: [], derived: [] };
   const period = graph.machinePeriodDeg ?? 360;
-  const baseStep = doc.timeline.base_step_deg;
 
   doc.motions.forEach((mo, i) => {
     const path = `motions[${i}]`;
@@ -216,77 +215,35 @@ export function analyzeMotions(doc: Automa, graph: KinematicGraph): MotionsAnaly
       derived.status = "pending";
       return;
     }
-    const shaft = graph.shafts.get(m.shaft_id);
-    if (!m.enabled || !shaft || (!keys && !params)) return; // definizione già segnalata dallo schema
-    const planar = m as Extract<typeof m, { kind: PlanarKind }>;
-    const step = Math.min(baseStep, MAX_CRANK_STEP_DEG / Math.abs(toNumber(shaft.ratio)));
-    const n = Math.max(1, Math.ceil(period / step - 1e-9));
-    const thetas = Array.from({ length: n + 1 }, (_, j) => (period * j) / n);
-    const obtained: (number | V2)[] = [];
-    let prev: number | undefined;
-    for (const theta of thetas) {
-      const phi = crankAngleDeg(graph, m, theta) as number;
-      const member = solvePlanar(planar, phi).members[mo.target.member];
-      if (!member) return; // il meccanismo non si chiude: già segnalato
-      let value = member.value;
-      if (typeof value === "number" && expected === "angle") {
-        value = prev === undefined ? value : unwrapDeg(prev, value);
-        prev = value;
-      }
-      obtained.push(value);
-    }
+    const series = motionSeries(doc, graph, mo);
+    if (!series) return; // meccanismo disattivato, non mosso o che non si chiude: già segnalato
 
     let worst = -1;
     let worstAt = 0;
-    const track = (dev: number, theta: number) => {
+    series.thetas.forEach((theta, j) => {
+      const got = series.obtained[j] as number | V2;
+      const want = series.desired[j] as number | V2;
+      const dev =
+        typeof got === "number" && typeof want === "number"
+          ? Math.abs(got - want)
+          : typeof got !== "number" && typeof want !== "number"
+            ? Math.hypot(got[0] - want[0], got[1] - want[1])
+            : 0;
       if (dev > worst + 1e-12) {
         worst = dev;
         worstAt = theta;
       }
-    };
-    const scalars = obtained.filter((v): v is number => typeof v === "number");
+    });
+    const scalars = series.obtained.filter((v): v is number => typeof v === "number");
     const range = scalars.length ? Math.max(...scalars) - Math.min(...scalars) : null;
-
     if (keys) {
-      thetas.forEach((theta, j) => {
-        const want = keyValue(keys, theta);
-        const got = obtained[j] as number | V2;
-        if (typeof want === "number" && typeof got === "number") {
-          track(Math.abs(expected === "angle" ? angleDiff(got, want) : got - want), theta);
-        } else if (typeof want !== "number" && typeof got !== "number") {
-          track(Math.hypot(got[0] - want[0], got[1] - want[1]), theta);
-        }
-      });
       const values = keys.map((k) => k.value).filter((v): v is number => typeof v === "number");
       if (values.length) {
         derived.amplitude_desired = Math.max(...values) - Math.min(...values);
         derived.amplitude_obtained = range;
       }
-    } else if (params && mo.kind === "rotate") {
-      const first = scalars[0] ?? 0;
-      const lastValue = scalars[scalars.length - 1] ?? 0;
-      const sign = lastValue < first ? -1 : 1;
-      thetas.forEach((theta, j) => {
-        track(
-          Math.abs((obtained[j] as number) - first - sign * (params.ratio as number) * theta),
-          theta,
-        );
-      });
-    } else if (params) {
-      const amplitude = (
-        mo.kind === "oscillate" ? params.amplitude_deg : params.amplitude_mm
-      ) as number;
-      const mid = range === null ? 0 : (Math.max(...scalars) + Math.min(...scalars)) / 2;
-      thetas.forEach((theta, j) => {
-        const want = waveform(
-          amplitude,
-          params.period_deg ?? 360,
-          params.phase_deg ?? 0,
-          params.return_ratio ?? 1,
-          theta,
-        );
-        track(Math.abs((obtained[j] as number) - mid - want), theta);
-      });
+    } else if (params && mo.kind !== "rotate") {
+      const amplitude = (mo.kind === "oscillate" ? params.amplitude_deg : params.amplitude_mm) ?? 0;
       derived.amplitude_desired = Math.abs(amplitude);
       derived.amplitude_obtained = range;
     }
@@ -295,6 +252,101 @@ export function analyzeMotions(doc: Automa, graph: KinematicGraph): MotionsAnaly
     derived.theta_deg = worstAt;
   });
   return out;
+}
+
+export interface MotionSeries {
+  unit: "deg" | "mm";
+  /** Campioni di θ su `[0, periodo macchina]`, estremi compresi. */
+  thetas: number[];
+  /** Valore ottenuto del membro (angoli srotolati, senza salti di 360°). */
+  obtained: (number | V2)[];
+  /**
+   * Valore desiderato nello stesso riferimento dell'ottenuto, così le due curve si
+   * sovrappongono e `|ottenuto − desiderato|` è lo scostamento:
+   * - chiavi angolari: riportate al giro dell'ottenuto (differenza in (−180°, 180°]);
+   * - `params` di `oscillate` / `translate`: forma d'onda attorno al valore medio ottenuto;
+   * - `rotate`: `ratio·θ` a partire dal valore ottenuto a θ = 0.
+   */
+  desired: (number | V2)[];
+}
+
+/**
+ * Moto desiderato e ottenuto campionati sul periodo macchina (passo `base_step_deg`,
+ * ridotto perché la manovella avanzi al più di `MAX_CRANK_STEP_DEG`). `null` se il
+ * moto non è valutabile: membro di tipo diverso, definizione incompleta, meccanismo
+ * mancante, risolto in M2, disattivato, non mosso o che non si chiude.
+ */
+export function motionSeries(doc: Automa, graph: KinematicGraph, mo: Motion): MotionSeries | null {
+  const expected = MOTION_MEMBER_KIND[mo.kind];
+  const memberKind = MEMBER_KINDS[mo.target.member];
+  if (memberKind && memberKind !== expected) return null;
+  const { keys, params } = mo;
+  if (!keys && !params) return null;
+  if (!keys && params) {
+    const complete =
+      mo.kind === "oscillate"
+        ? params.amplitude_deg !== undefined
+        : mo.kind === "translate"
+          ? params.amplitude_mm !== undefined
+          : mo.kind === "rotate"
+            ? params.ratio !== undefined
+            : false;
+    if (!complete) return null;
+  }
+  const m = doc.mechanisms.find((x) => x.id === mo.target.mechanism_id);
+  if (!m || !(PLANAR_KINDS as readonly string[]).includes(m.kind)) return null;
+  const shaft = graph.shafts.get(m.shaft_id);
+  if (!m.enabled || !shaft) return null;
+  const planar = m as Extract<typeof m, { kind: PlanarKind }>;
+
+  const period = graph.machinePeriodDeg ?? 360;
+  const step = Math.min(
+    doc.timeline.base_step_deg,
+    MAX_CRANK_STEP_DEG / Math.abs(toNumber(shaft.ratio)),
+  );
+  const n = Math.max(1, Math.ceil(period / step - 1e-9));
+  const thetas = Array.from({ length: n + 1 }, (_, j) => (period * j) / n);
+  const obtained: (number | V2)[] = [];
+  let prev: number | undefined;
+  for (const theta of thetas) {
+    const phi = crankAngleDeg(graph, m, theta) as number;
+    const member = solvePlanar(planar, phi).members[mo.target.member];
+    if (!member) return null; // il meccanismo non si chiude a questo angolo
+    let value = member.value;
+    if (typeof value === "number" && expected === "angle") {
+      value = prev === undefined ? value : unwrapDeg(prev, value);
+      prev = value;
+    }
+    obtained.push(value);
+  }
+  const scalars = obtained.filter((v): v is number => typeof v === "number");
+
+  let desired: (number | V2)[];
+  if (keys) {
+    desired = thetas.map((theta, j) => {
+      const want = keyValue(keys, theta);
+      const got = obtained[j] as number | V2;
+      if (typeof want === "number" && typeof got === "number" && expected === "angle") {
+        return got - angleDiff(got, want);
+      }
+      return want;
+    });
+  } else if (mo.kind === "rotate") {
+    const ratio = params?.ratio as number;
+    const first = scalars[0] ?? 0;
+    const sign = (scalars[scalars.length - 1] ?? 0) < first ? -1 : 1;
+    desired = thetas.map((theta) => first + sign * ratio * theta);
+  } else {
+    const p = params as NonNullable<Motion["params"]>;
+    const amplitude = (mo.kind === "oscillate" ? p.amplitude_deg : p.amplitude_mm) as number;
+    const mid = scalars.length ? (Math.max(...scalars) + Math.min(...scalars)) / 2 : 0;
+    desired = thetas.map(
+      (theta) =>
+        mid +
+        waveform(amplitude, p.period_deg ?? 360, p.phase_deg ?? 0, p.return_ratio ?? 1, theta),
+    );
+  }
+  return { unit: expected === "angle" ? "deg" : "mm", thetas, obtained, desired };
 }
 
 function sameValue(a: number | V2, b: number | V2, kind: MemberKind): boolean {

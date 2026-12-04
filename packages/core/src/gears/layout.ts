@@ -7,7 +7,7 @@
  * all'albero motore.
  */
 import type { Automa, Transmission } from "@da/schema";
-import { closestPoints, cross, dot, norm, scale, sub, unit } from "../vec";
+import { add, closestPoints, cross, dot, norm, scale, sub, unit, type V3 } from "../vec";
 
 /** Tolleranza sulle distanze tra assi e sulle quote che devono coincidere (mm). */
 export const AXIS_INTERSECTION_TOL_MM = 0.01;
@@ -114,5 +114,38 @@ export function bevelLayout(
     drivenSide: above >= below ? 1 : -1,
     drivenSideAmbiguous: below > APEX_TOL_MM && above > APEX_TOL_MM,
     driverHeelDistance: Math.abs(offset),
+  };
+}
+
+/**
+ * Piano di una `spur_pair` per le viste 2D: perpendicolare agli alberi alla quota
+ * `axial_position` dell'albero motore, origine sull'asse motore, `u` verso l'asse
+ * condotto, `v = axis × u`. Il centro della ruota condotta è `[shaftDistance, 0]`.
+ * Un angolo positivo nel piano è `ccw` attorno all'`axis` del motore: per l'albero
+ * condotto la rotazione attorno al proprio `axis` va moltiplicata per `drivenSense`.
+ */
+export interface SpurPlane {
+  origin: V3;
+  u: V3;
+  v: V3;
+  axis: V3;
+  shaftDistance: number;
+  drivenSense: 1 | -1;
+}
+
+export function spurPairPlane(t: Spur, driver: ShaftDoc, driven: ShaftDoc): SpurPlane | null {
+  const layout = spurLayout(t, driver, driven);
+  const axis = unit(driver.axis);
+  if (!layout?.ok || !axis) return null;
+  const d = sub(driven.position, driver.position);
+  const u = unit(sub(d, scale(axis, dot(d, axis))));
+  if (!u) return null; // alberi coassiali: già segnalato dall'interasse
+  return {
+    origin: add(driver.position, scale(axis, t.axial_position)),
+    u,
+    v: cross(axis, u),
+    axis,
+    shaftDistance: layout.shaftDistance,
+    drivenSense: layout.sameSense ? 1 : -1,
   };
 }
