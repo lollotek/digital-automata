@@ -28,7 +28,7 @@ def test_fixture_valido(path: Path) -> None:
 
 
 def test_versione_schema() -> None:
-    assert SCHEMA_VERSION == "0.5.0"
+    assert SCHEMA_VERSION == "0.6.0"
 
 
 def test_campo_sconosciuto_rifiutato() -> None:

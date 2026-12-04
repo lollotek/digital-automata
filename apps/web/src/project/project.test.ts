@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { analyzeProject } from "@da/core";
-import { Automa, Mechanism, Motion, Part, Transmission } from "@da/schema";
+import { Automa, CamFollower, Mechanism, Motion, Part, Transmission } from "@da/schema";
 import { beforeEach, describe, expect, it } from "vitest";
 import { formatNumber, parseNumberText } from "../lib/number";
 import { parseProjectText, serializeProject, suggestedFileName } from "./io";
@@ -54,8 +54,10 @@ describe("apri e salva (identità semantica)", () => {
   });
 
   it("un documento non valido si apre lo stesso, per correggerlo", () => {
-    const r = parseProjectText('{"schema_version":"0.5.0","meta":{}}');
+    const r = parseProjectText('{"schema_version":"0.6.0","meta":{}}');
     expect(r.ok).toBe(true);
+    const old = parseProjectText('{"schema_version":"0.5.0","meta":{}}');
+    expect(old.ok && old.migratedFrom).toBe("0.5.0");
   });
 
   it("nome di file proposto da meta.name", () => {
@@ -88,8 +90,8 @@ describe("percorsi", () => {
 });
 
 describe("form dallo schema", () => {
-  it("valori iniziali validi per ogni variante di meccanismo, trasmissione, moto e parte", () => {
-    for (const S of [Mechanism, Transmission] as const) {
+  it("valori iniziali validi per ogni variante di meccanismo, trasmissione, cedente, moto e parte", () => {
+    for (const S of [Mechanism, Transmission, CamFollower] as const) {
       for (const o of unionOptions(S as unknown as Schema)) {
         expect(S.safeParse(defaultFor(o.schema)).success, o.label).toBe(true);
       }

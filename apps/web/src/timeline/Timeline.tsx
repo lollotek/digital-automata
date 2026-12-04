@@ -255,7 +255,7 @@ function MotionLabel({ track }: { track: MotionTrack }) {
     d?.status === "ok" && d.max_deviation !== null
       ? `scarto max ${fmt(d.max_deviation, 2)}${unit} a θ ${fmt(d.theta_deg ?? 0)}°`
       : d?.status === "pending"
-        ? "membro di una camma o di un'onda: M2"
+        ? "camma, onda o cremagliera: M2"
         : "non valutabile";
   return (
     <div className="min-w-0 leading-tight" data-testid={`motion-label-${track.id}`}>

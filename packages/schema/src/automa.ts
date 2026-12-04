@@ -1,13 +1,13 @@
 /**
- * Schema di `automa.json` v0.5.0 (docs/schema_json.md).
+ * Schema di `automa.json` v0.6.0 (docs/schema_json.md).
  *
  * Contiene solo la forma dei dati: tipi, enum, campi obbligatori, intervalli.
  * Le regole che collegano più parti del documento (riferimenti, fasi contigue, ecc.)
- * sono in `rules.ts`; quelle cinematiche arrivano con `packages/core` (M1–M2).
+ * sono in `rules.ts`; quelle cinematiche stanno in `packages/core`.
  */
 import { z } from "zod";
 
-export const SCHEMA_VERSION = "0.5.0";
+export const SCHEMA_VERSION = "0.6.0";
 
 // ---------------------------------------------------------------------------
 // Tipi di base
@@ -106,7 +106,7 @@ const toleranceValues = {
   sliding_clearance_radial: finite,
   press_fit_radial: finite,
   panel_slot_clearance: finite,
-  gear_backlash_circular: finite,
+  gear_backlash_circular: nonNegative,
 };
 
 export const Tolerances = z.strictObject({
@@ -258,26 +258,38 @@ const FourBarParams = {
 
 export const CamLaw = z.enum(["dwell", "cycloidal", "harmonic", "polynomial_345", "drop", "snap"]);
 
-export const CamFollower = z.strictObject({
-  motion: z.enum(["translating", "oscillating"]),
+const CamFollowerCommon = {
   contact: z.enum(["knife", "roller", "flat"]),
   roller_radius: positive.optional(),
-  /** Disassamento del cedente traslante rispetto al centro della camma. */
-  offset: finite.optional(),
-  /** Direzione di traslazione nel piano [u, v] (cedente traslante). */
-  direction: Vec2.optional(),
-  /** Perno e lunghezza del braccio (cedente oscillante), nel piano [u, v]. */
-  pivot: Vec2.optional(),
-  arm_length: positive.optional(),
   return: z.enum(["gravity", "spring_external", "positive"]),
-});
+};
+
+export const CamFollower = z.discriminatedUnion("motion", [
+  z.strictObject({
+    ...CamFollowerCommon,
+    motion: z.literal("translating"),
+    /** Disassamento del cedente traslante nel piano [u, v] (positivo a −90° da `direction`). */
+    offset: finite.optional(),
+    /** Direzione di traslazione nel piano [u, v]. */
+    direction: Vec2,
+  }),
+  z.strictObject({
+    ...CamFollowerCommon,
+    motion: z.literal("oscillating"),
+    /** Perno e lunghezza del braccio nel piano [u, v]. */
+    pivot: Vec2,
+    arm_length: positive,
+    /** Ramo di montaggio del braccio rispetto al vettore origine → perno (`open` a sinistra, `crossed` a destra). */
+    assembly_branch: z.enum(["open", "crossed"]),
+  }),
+]);
 
 export const CamPhase = z.strictObject({
   from_deg: finite.min(0).max(360),
   to_deg: finite.min(0).max(360),
   law: CamLaw,
-  /** Posizione assoluta del cedente a fine fase (0 = cerchio base). */
-  to_lift: finite,
+  /** Posizione assoluta del cedente a fine fase (0 = cerchio base; mm per traslante, gradi per oscillante). */
+  to_lift: nonNegative,
 });
 
 export const WaveStage = z.discriminatedUnion("kind", [
@@ -354,9 +366,14 @@ export const MotionKey = z.strictObject({
   law: z.enum(["linear", "hold", "smooth", "fast"]).optional(),
 });
 
+export const MotionTarget = z.union([
+  z.strictObject({ mechanism_id: Id, member: z.string().min(1) }),
+  z.strictObject({ transmission_id: Id, member: z.string().min(1) }),
+]);
+
 export const Motion = z.strictObject({
   id: Id,
-  target: z.strictObject({ mechanism_id: Id, member: z.string().min(1) }),
+  target: MotionTarget,
   kind: z.enum(["rotate", "oscillate", "translate", "path"]),
   keys: z.array(MotionKey).min(2).optional(),
   params: z
@@ -459,4 +476,6 @@ export type Automa = z.infer<typeof Automa>;
 export type Mechanism = z.infer<typeof Mechanism>;
 export type Transmission = z.infer<typeof Transmission>;
 export type Part = z.infer<typeof Part>;
+export type CamFollower = z.infer<typeof CamFollower>;
 export type CamPhase = z.infer<typeof CamPhase>;
+export type MotionTarget = z.infer<typeof MotionTarget>;

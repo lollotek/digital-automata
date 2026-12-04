@@ -19,8 +19,10 @@ export type IssueCode =
   | "u_axis_not_perpendicular"
   | "rack_direction_not_perpendicular"
   | "cam_phases_not_contiguous"
+  | "cam_phase_lift"
   | "snap_requires_free_return"
   | "follower_incomplete"
+  | "follower_unexpected_field"
   | "motion_definition"
   | "calibration_selected_not_in_series"
   | "retainer_on_non_printed_shaft";
@@ -36,13 +38,13 @@ export interface Issue {
 export const STRUCTURAL_RULES = [
   "id univoci in tutto il documento",
   "riferimenti a alberi, meccanismi, trasmissioni e parti esistenti",
-  "membri collegabili validi per il tipo di meccanismo",
-  "intervalli min < max (span, safe_zone, zone vietate)",
-  "vettori non nulli (assi, direzioni, normali) e u_axis perpendicolare all'albero",
+  "membri collegabili validi per il tipo di meccanismo o trasmissione",
+  "intervalli min < max (span, safe_zone, zone vietate, soglie angolo di pressione)",
+  "vettori non nulli (assi, direzioni, normali, fulcri) e u_axis perpendicolare all'albero",
   "direzione della cremagliera perpendicolare all'albero del pignone",
-  "fasi delle camme contigue su 0–360°",
+  "fasi delle camme contigue su 0–360° e coerenti con le leggi (dwell, drop, snap)",
   "`snap` solo con ritorno gravity o spring_external",
-  "cedente completo per il tipo di moto e contatto",
+  "cedente coerente con tipo di moto e contatto",
   "moti: keys oppure params, chiavi in ordine",
   "provini: valore scelto presente nella serie",
   "raccordi d_shaft/circlip solo su alberi stampati",
@@ -177,14 +179,22 @@ export function checkRules(doc: Automa): Issue[] {
       if (f.contact === "roller" && f.roller_radius === undefined) {
         add("follower_incomplete", fp, "cedente a rullo senza roller_radius");
       }
-      if (f.motion === "translating" && f.direction === undefined) {
-        add("follower_incomplete", fp, "cedente traslante senza direction");
+      if (f.contact !== "roller" && f.roller_radius !== undefined) {
+        add(
+          "follower_unexpected_field",
+          `${fp}.roller_radius`,
+          "roller_radius è ammesso solo con contatto roller",
+        );
       }
-      if (f.motion === "oscillating" && (f.pivot === undefined || f.arm_length === undefined)) {
-        add("follower_incomplete", fp, "cedente oscillante senza pivot o arm_length");
-      }
-      if (f.direction && norm(f.direction) < EPS) {
+      if (f.motion === "translating" && norm(f.direction) < EPS) {
         add("zero_vector", `${fp}.direction`, "direzione del cedente nulla");
+      }
+      if (f.motion === "oscillating" && norm(f.pivot) < EPS) {
+        add(
+          "zero_vector",
+          `${fp}.pivot`,
+          "il fulcro del cedente non può coincidere con l'asse della camma",
+        );
       }
       const hasSnap = m.phases.some((ph) => ph.law === "snap");
       if (hasSnap && f.return === "positive") {
@@ -200,7 +210,17 @@ export function checkRules(doc: Automa): Issue[] {
   // --- moti -----------------------------------------------------------------
   doc.motions.forEach((mo, i) => {
     const p = `motions[${i}]`;
-    checkMember(mo.target.mechanism_id, mo.target.member, `${p}.target`, mechanisms, add);
+    if ("mechanism_id" in mo.target) {
+      checkMember(mo.target.mechanism_id, mo.target.member, `${p}.target`, mechanisms, add);
+    } else {
+      checkTransmissionMember(
+        mo.target.transmission_id,
+        mo.target.member,
+        `${p}.target`,
+        transmissions,
+        add,
+      );
+    }
     const hasKeys = mo.keys !== undefined;
     const hasParams = mo.params !== undefined;
     if (hasKeys === hasParams) {
@@ -236,11 +256,7 @@ export function checkRules(doc: Automa): Issue[] {
     if ("shaft_id" in a) needShaft(a.shaft_id, `${p}.shaft_id`);
     if ("mechanism_id" in a) checkMember(a.mechanism_id, a.member, p, mechanisms, add);
     if ("transmission_id" in a) {
-      const t = transmissions.get(a.transmission_id);
-      if (!t) add("unknown_reference", p, `trasmissione "${a.transmission_id}" inesistente`);
-      else if (!TRANSMISSION_MEMBERS[t.kind]?.includes(a.member)) {
-        add("invalid_member", p, `membro "${a.member}" non collegabile a ${t.kind}`);
-      }
+      checkTransmissionMember(a.transmission_id, a.member, p, transmissions, add);
     }
   });
 
@@ -283,6 +299,19 @@ export function checkRules(doc: Automa): Issue[] {
     });
   });
 
+  const ov = doc.simulation_overrides;
+  if (
+    ov?.pressure_angle_warn_deg !== undefined &&
+    ov?.pressure_angle_critical_deg !== undefined &&
+    ov.pressure_angle_warn_deg > ov.pressure_angle_critical_deg
+  ) {
+    add(
+      "invalid_range",
+      "simulation_overrides",
+      "pressure_angle_warn_deg deve essere minore o uguale a pressure_angle_critical_deg",
+    );
+  }
+
   return issues;
 }
 
@@ -311,7 +340,39 @@ function checkCamPhases(
     if (prev && prev.to_deg !== ph.from_deg) {
       add("cam_phases_not_contiguous", `${path}[${j}]`, `buco o sovrapposizione a ${prev.to_deg}°`);
     }
+    // Alzata iniziale della fase: quella della fase precedente (con ritorno da 360° a 0°).
+    const prevWrap = phases[j === 0 ? phases.length - 1 : j - 1];
+    if (prevWrap) {
+      if (ph.law === "dwell" && Math.abs(ph.to_lift - prevWrap.to_lift) > EPS) {
+        add(
+          "cam_phase_lift",
+          `${path}[${j}].to_lift`,
+          `una fase dwell deve mantenere l'alzata della fase precedente (${prevWrap.to_lift})`,
+        );
+      }
+      if ((ph.law === "drop" || ph.law === "snap") && !(ph.to_lift < prevWrap.to_lift - EPS)) {
+        add(
+          "cam_phase_lift",
+          `${path}[${j}].to_lift`,
+          `la legge ${ph.law} deve scendere sotto l'alzata precedente (${prevWrap.to_lift})`,
+        );
+      }
+    }
   });
+}
+
+function checkTransmissionMember(
+  transmissionId: string,
+  member: string,
+  path: string,
+  transmissions: Map<string, Automa["transmissions"][number]>,
+  add: (code: IssueCode, path: string, message: string) => void,
+) {
+  const t = transmissions.get(transmissionId);
+  if (!t) add("unknown_reference", path, `trasmissione "${transmissionId}" inesistente`);
+  else if (!TRANSMISSION_MEMBERS[t.kind]?.includes(member)) {
+    add("invalid_member", path, `membro "${member}" non collegabile a ${t.kind}`);
+  }
 }
 
 function checkMember(
@@ -327,7 +388,7 @@ function checkMember(
     return;
   }
   if (m.kind === "multi_phase_wave") {
-    const match = /^segment_(\d+)$/.exec(member);
+    const match = /^segment_(0|[1-9]\d*)$/.exec(member);
     if (!match || Number(match[1]) >= m.segment_count) {
       add(
         "invalid_member",

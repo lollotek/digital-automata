@@ -1,5 +1,14 @@
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { type Migration, migrate, SCHEMA_VERSION } from "../src";
+import { type Migration, migrate, SCHEMA_VERSION, validateAutoma } from "../src";
+
+const fixture060 = JSON.parse(
+  readFileSync(
+    fileURLToPath(new URL("../../../fixtures/pedestal_head_and_leg.automa.json", import.meta.url)),
+    "utf8",
+  ),
+);
 
 const chain: Migration[] = [
   { from: "0.1.0", to: "0.2.0", up: (d) => ({ ...d, renamed: d.old_name, old_name: undefined }) },
@@ -47,5 +56,53 @@ describe("migrate", () => {
 
   it.each([null, [], "x", 3, {}])("rifiuta input non validi: %j", (input) => {
     expect(migrate(input).ok).toBe(false);
+  });
+});
+
+describe("migrazione 0.5.0 → 0.6.0", () => {
+  it("migra un progetto v0.5.0 (fixture di riferimento) e lo valida", () => {
+    const v05 = structuredClone(fixture060);
+    v05.schema_version = "0.5.0";
+    // Campi estranei tollerati in v0.5.0 su cedente traslante: la migrazione li rimuove.
+    v05.mechanisms[0].follower.pivot = [10, 0];
+    v05.mechanisms[0].follower.arm_length = 25;
+
+    const report = validateAutoma(v05);
+    expect(report.valid).toBe(true);
+    expect(report.issues).toEqual([]);
+    expect(report.migratedFrom).toBe("0.5.0");
+    expect(report.schemaVersion).toBe("0.6.0");
+    expect(v05.schema_version).toBe("0.5.0"); // input originale intatto
+  });
+
+  it("imposta assembly_branch su cedenti oscillanti v0.5.0 e pulisce campi estranei", () => {
+    const v05 = structuredClone(fixture060);
+    v05.schema_version = "0.5.0";
+    v05.mechanisms[0].follower = {
+      motion: "oscillating",
+      contact: "knife",
+      roller_radius: 3.0,
+      direction: [0, 1],
+      offset: 1.5,
+      pivot: [25, 0],
+      arm_length: 28,
+      return: "gravity",
+    };
+
+    const report = validateAutoma(v05);
+    expect(report.valid).toBe(true);
+    expect(report.issues).toEqual([]);
+    const cam = report.data?.mechanisms[0];
+    expect(cam?.kind).toBe("radial_cam");
+    if (cam?.kind === "radial_cam") {
+      expect(cam.follower).toEqual({
+        motion: "oscillating",
+        contact: "knife",
+        pivot: [25, 0],
+        arm_length: 28,
+        assembly_branch: "open",
+        return: "gravity",
+      });
+    }
   });
 });

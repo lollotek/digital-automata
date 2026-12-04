@@ -5,7 +5,7 @@
  *
  * - `keys`: valori **assoluti** del membro; la `law` della chiave `j` raccorda il
  *   tratto `j−1 → j`; fuori dall'intervallo delle chiavi vale la chiave più vicina.
- * - `params`: forma d'onda a media nulla confrontata con `ottenuto − valore medio`
+ * - `params`: forma d'onda a media nulla confrontata con `ottenuto − punto medio`
  *   (`oscillate`, `translate`) o rotazione `ratio·θ` confrontata con
  *   `ottenuto − ottenuto(0)` (`rotate`).
  */
@@ -23,7 +23,7 @@ type Law = NonNullable<MotionKey["law"]>;
 
 export type MemberKind = "angle" | "length" | "point";
 
-/** Grandezza del valore scalare di ogni membro collegabile. */
+/** Grandezza predefinita del valore scalare di ogni membro collegabile. */
 export const MEMBER_KINDS: Record<string, MemberKind> = {
   crank: "angle",
   coupler: "angle",
@@ -32,8 +32,33 @@ export const MEMBER_KINDS: Record<string, MemberKind> = {
   rod: "angle",
   slider: "length",
   follower: "length",
+  rack: "length",
   coupler_point: "point",
 };
+
+/**
+ * Grandezza del membro a cui punta un moto, tenendo conto del meccanismo o della
+ * trasmissione: il cedente di una camma oscillante è un angolo; in `multi_phase_wave`
+ * uno stadio 4-bar espone `coupler_point` (se definito) altrimenti `rocker`.
+ */
+export function targetMemberKind(doc: Automa, target: Motion["target"]): MemberKind | null {
+  if ("transmission_id" in target) {
+    const t = doc.transmissions.find((x) => x.id === target.transmission_id);
+    if (t?.kind === "rack_pinion" && target.member === "rack") return "length";
+    return MEMBER_KINDS[target.member] ?? null;
+  }
+  const m = doc.mechanisms.find((x) => x.id === target.mechanism_id);
+  if (m?.kind === "radial_cam" && target.member === "follower") {
+    return m.follower.motion === "oscillating" ? "angle" : "length";
+  }
+  if (m?.kind === "multi_phase_wave" && /^segment_(0|[1-9]\d*)$/.test(target.member)) {
+    if (m.stage.kind === "four_bar") {
+      return m.stage.coupler_point ? "point" : "angle";
+    }
+    return "length";
+  }
+  return MEMBER_KINDS[target.member] ?? null;
+}
 
 const MOTION_MEMBER_KIND: Record<Motion["kind"], MemberKind> = {
   rotate: "angle",
@@ -149,7 +174,7 @@ export function analyzeMotions(doc: Automa, graph: KinematicGraph): MotionsAnaly
     const diag = (severity: Diagnostic["severity"], code: string, message: string, at = "") =>
       out.diagnostics.push({ code, severity, path: `${path}${at}`, message });
 
-    const memberKind = MEMBER_KINDS[mo.target.member];
+    const memberKind = targetMemberKind(doc, mo.target);
     const expected = MOTION_MEMBER_KIND[mo.kind];
     if (memberKind && memberKind !== expected) {
       diag(
@@ -209,7 +234,15 @@ export function analyzeMotions(doc: Automa, graph: KinematicGraph): MotionsAnaly
     }
 
     // Valutazione del membro.
-    const m = doc.mechanisms.find((x) => x.id === mo.target.mechanism_id);
+    const target = mo.target;
+    if ("transmission_id" in target) {
+      const tid = target.transmission_id;
+      const t = doc.transmissions.find((x) => x.id === tid);
+      if (t?.kind === "rack_pinion") derived.status = "pending";
+      return;
+    }
+    const mid = target.mechanism_id;
+    const m = doc.mechanisms.find((x) => x.id === mid);
     if (!m) return; // riferimento già segnalato dallo schema
     if (!(PLANAR_KINDS as readonly string[]).includes(m.kind)) {
       derived.status = "pending";
@@ -264,7 +297,7 @@ export interface MotionSeries {
    * Valore desiderato nello stesso riferimento dell'ottenuto, così le due curve si
    * sovrappongono e `|ottenuto − desiderato|` è lo scostamento:
    * - chiavi angolari: riportate al giro dell'ottenuto (differenza in (−180°, 180°]);
-   * - `params` di `oscillate` / `translate`: forma d'onda attorno al valore medio ottenuto;
+   * - `params` di `oscillate` / `translate`: forma d'onda attorno al punto medio `(max + min) / 2` dell'ottenuto;
    * - `rotate`: `ratio·θ` a partire dal valore ottenuto a θ = 0.
    */
   desired: (number | V2)[];
@@ -278,7 +311,7 @@ export interface MotionSeries {
  */
 export function motionSeries(doc: Automa, graph: KinematicGraph, mo: Motion): MotionSeries | null {
   const expected = MOTION_MEMBER_KIND[mo.kind];
-  const memberKind = MEMBER_KINDS[mo.target.member];
+  const memberKind = targetMemberKind(doc, mo.target);
   if (memberKind && memberKind !== expected) return null;
   const { keys, params } = mo;
   if (!keys && !params) return null;
@@ -293,7 +326,10 @@ export function motionSeries(doc: Automa, graph: KinematicGraph, mo: Motion): Mo
             : false;
     if (!complete) return null;
   }
-  const m = doc.mechanisms.find((x) => x.id === mo.target.mechanism_id);
+  const target = mo.target;
+  if (!("mechanism_id" in target)) return null;
+  const mid = target.mechanism_id;
+  const m = doc.mechanisms.find((x) => x.id === mid);
   if (!m || !(PLANAR_KINDS as readonly string[]).includes(m.kind)) return null;
   const shaft = graph.shafts.get(m.shaft_id);
   if (!m.enabled || !shaft) return null;

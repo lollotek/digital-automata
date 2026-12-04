@@ -4,7 +4,7 @@
   "properties": {
     "schema_version": {
       "type": "string",
-      "const": "0.5.0"
+      "const": "0.6.0"
     },
     "meta": {
       "type": "object",
@@ -434,7 +434,8 @@
               "type": "number"
             },
             "gear_backlash_circular": {
-              "type": "number"
+              "type": "number",
+              "minimum": 0
             }
           },
           "required": [
@@ -482,7 +483,8 @@
                 "type": "number"
               },
               "gear_backlash_circular": {
-                "type": "number"
+                "type": "number",
+                "minimum": 0
               }
             },
             "required": [
@@ -1652,77 +1654,124 @@
                 "exclusiveMinimum": 0
               },
               "follower": {
-                "type": "object",
-                "properties": {
-                  "motion": {
-                    "type": "string",
-                    "enum": [
-                      "translating",
-                      "oscillating"
-                    ]
-                  },
-                  "contact": {
-                    "type": "string",
-                    "enum": [
-                      "knife",
-                      "roller",
-                      "flat"
-                    ]
-                  },
-                  "roller_radius": {
-                    "type": "number",
-                    "exclusiveMinimum": 0
-                  },
-                  "offset": {
-                    "type": "number"
-                  },
-                  "direction": {
-                    "type": "array",
-                    "prefixItems": [
-                      {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "contact": {
+                        "type": "string",
+                        "enum": [
+                          "knife",
+                          "roller",
+                          "flat"
+                        ]
+                      },
+                      "roller_radius": {
+                        "type": "number",
+                        "exclusiveMinimum": 0
+                      },
+                      "return": {
+                        "type": "string",
+                        "enum": [
+                          "gravity",
+                          "spring_external",
+                          "positive"
+                        ]
+                      },
+                      "motion": {
+                        "type": "string",
+                        "const": "translating"
+                      },
+                      "offset": {
                         "type": "number"
                       },
-                      {
-                        "type": "number"
+                      "direction": {
+                        "type": "array",
+                        "prefixItems": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "number"
+                          }
+                        ],
+                        "items": false,
+                        "minItems": 2,
+                        "maxItems": 2
                       }
+                    },
+                    "required": [
+                      "contact",
+                      "return",
+                      "motion",
+                      "direction"
                     ],
-                    "items": false,
-                    "minItems": 2,
-                    "maxItems": 2
+                    "additionalProperties": false
                   },
-                  "pivot": {
-                    "type": "array",
-                    "prefixItems": [
-                      {
-                        "type": "number"
+                  {
+                    "type": "object",
+                    "properties": {
+                      "contact": {
+                        "type": "string",
+                        "enum": [
+                          "knife",
+                          "roller",
+                          "flat"
+                        ]
                       },
-                      {
-                        "type": "number"
+                      "roller_radius": {
+                        "type": "number",
+                        "exclusiveMinimum": 0
+                      },
+                      "return": {
+                        "type": "string",
+                        "enum": [
+                          "gravity",
+                          "spring_external",
+                          "positive"
+                        ]
+                      },
+                      "motion": {
+                        "type": "string",
+                        "const": "oscillating"
+                      },
+                      "pivot": {
+                        "type": "array",
+                        "prefixItems": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "number"
+                          }
+                        ],
+                        "items": false,
+                        "minItems": 2,
+                        "maxItems": 2
+                      },
+                      "arm_length": {
+                        "type": "number",
+                        "exclusiveMinimum": 0
+                      },
+                      "assembly_branch": {
+                        "type": "string",
+                        "enum": [
+                          "open",
+                          "crossed"
+                        ]
                       }
+                    },
+                    "required": [
+                      "contact",
+                      "return",
+                      "motion",
+                      "pivot",
+                      "arm_length",
+                      "assembly_branch"
                     ],
-                    "items": false,
-                    "minItems": 2,
-                    "maxItems": 2
-                  },
-                  "arm_length": {
-                    "type": "number",
-                    "exclusiveMinimum": 0
-                  },
-                  "return": {
-                    "type": "string",
-                    "enum": [
-                      "gravity",
-                      "spring_external",
-                      "positive"
-                    ]
+                    "additionalProperties": false
                   }
-                },
-                "required": [
-                  "motion",
-                  "contact",
-                  "return"
-                ],
-                "additionalProperties": false
+                ]
               },
               "phases": {
                 "minItems": 1,
@@ -1752,7 +1801,8 @@
                       ]
                     },
                     "to_lift": {
-                      "type": "number"
+                      "type": "number",
+                      "minimum": 0
                     }
                   },
                   "required": [
@@ -2016,22 +2066,44 @@
             "pattern": "^[a-z][a-z0-9_]*$"
           },
           "target": {
-            "type": "object",
-            "properties": {
-              "mechanism_id": {
-                "type": "string",
-                "pattern": "^[a-z][a-z0-9_]*$"
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "mechanism_id": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9_]*$"
+                  },
+                  "member": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "mechanism_id",
+                  "member"
+                ],
+                "additionalProperties": false
               },
-              "member": {
-                "type": "string",
-                "minLength": 1
+              {
+                "type": "object",
+                "properties": {
+                  "transmission_id": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9_]*$"
+                  },
+                  "member": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "transmission_id",
+                  "member"
+                ],
+                "additionalProperties": false
               }
-            },
-            "required": [
-              "mechanism_id",
-              "member"
-            ],
-            "additionalProperties": false
+            ]
           },
           "kind": {
             "type": "string",
@@ -2555,6 +2627,6 @@
     "parts"
   ],
   "additionalProperties": false,
-  "$id": "https://github.com/lollotek/digital-automata/schema/automa-0.5.0.json",
+  "$id": "https://github.com/lollotek/digital-automata/schema/automa-0.6.0.json",
   "title": "automa.json"
 }
