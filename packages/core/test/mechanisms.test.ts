@@ -643,7 +643,7 @@ describe("casi limite", () => {
     const doc = minimal();
     doc.shafts.push(
       { ...(doc.shafts[0] as Automa["shafts"][number]), id: "b", position: [0, 0, 35] },
-      { ...(doc.shafts[0] as Automa["shafts"][number]), id: "c", position: [0, 35, 35] },
+      { ...(doc.shafts[0] as Automa["shafts"][number]), id: "c", position: [0, 39, 35] },
     );
     doc.transmissions.push(
       {
@@ -670,7 +670,7 @@ describe("casi limite", () => {
         design_mode: "from_teeth",
         module: 1,
         teeth_driver: 19,
-        teeth_driven: 51,
+        teeth_driven: 59,
         profile_shift_driver: 0,
         profile_shift_driven: 0,
         pressure_angle_deg: 20,
@@ -697,6 +697,7 @@ describe("casi limite", () => {
     ];
     const report = analyzeProject(doc);
     expect(report.issues.map((i) => i.code)).toContain("machine_period_too_long");
+    expect(report.issues.map((i) => i.code)).toContain("motion_sampling_capped");
     expect(report.derived?.motions[0]?.status).toBe("ok");
   });
 

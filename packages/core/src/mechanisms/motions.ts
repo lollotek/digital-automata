@@ -9,7 +9,7 @@
  *   (`oscillate`, `translate`) o rotazione `ratio·θ` confrontata con
  *   `ottenuto − ottenuto(0)` (`rotate`).
  */
-import type { Automa } from "@da/schema";
+import { type Automa, WAVE_SEGMENT_RE } from "@da/schema";
 import type { Diagnostic } from "../diagnostics";
 import type { KinematicGraph } from "../graph";
 import { toNumber } from "../rational";
@@ -51,7 +51,7 @@ export function targetMemberKind(doc: Automa, target: Motion["target"]): MemberK
   if (m?.kind === "radial_cam" && target.member === "follower") {
     return m.follower.motion === "oscillating" ? "angle" : "length";
   }
-  if (m?.kind === "multi_phase_wave" && /^segment_(0|[1-9]\d*)$/.test(target.member)) {
+  if (m?.kind === "multi_phase_wave" && WAVE_SEGMENT_RE.test(target.member)) {
     if (m.stage.kind === "four_bar") {
       return m.stage.coupler_point ? "point" : "angle";
     }
@@ -266,6 +266,13 @@ export function analyzeMotions(doc: Automa, graph: KinematicGraph): MotionsAnaly
     }
     const series = motionSeries(doc, graph, mo);
     if (!series) return; // meccanismo disattivato, non mosso o che non si chiude: già segnalato
+    if (series.capped) {
+      diag(
+        "warning",
+        "motion_sampling_capped",
+        `"${mo.id}": campionamento limitato a ${MAX_MOTION_SAMPLES} punti su ${period}°: precisione ridotta`,
+      );
+    }
 
     let worst = -1;
     let worstAt = 0;
@@ -319,6 +326,8 @@ export interface MotionSeries {
    * - `rotate`: `ratio·θ` a partire dal valore ottenuto a θ = 0.
    */
   desired: (number | V2)[];
+  /** `true` se il campionamento ha raggiunto il tetto `MAX_MOTION_SAMPLES` riducendo la risoluzione. */
+  capped: boolean;
 }
 
 /**
@@ -362,7 +371,9 @@ export function motionSeries(doc: Automa, graph: KinematicGraph, mo: Motion): Mo
     doc.timeline.base_step_deg,
     MAX_CRANK_STEP_DEG / Math.abs(toNumber(shaft.ratio)),
   );
-  const n = Math.min(Math.max(1, Math.ceil(period / step - 1e-9)), MAX_MOTION_SAMPLES);
+  const rawSamples = Math.max(1, Math.ceil(period / step - 1e-9));
+  const capped = rawSamples > MAX_MOTION_SAMPLES;
+  const n = capped ? MAX_MOTION_SAMPLES : rawSamples;
   const thetas = Array.from({ length: n + 1 }, (_, j) => (period * j) / n);
   const obtained: (number | V2)[] = [];
   let prev: number | undefined;
@@ -405,7 +416,7 @@ export function motionSeries(doc: Automa, graph: KinematicGraph, mo: Motion): Mo
         waveform(amplitude, p.period_deg ?? 360, p.phase_deg ?? 0, p.return_ratio ?? 1, theta),
     );
   }
-  return { unit: expected === "angle" ? "deg" : "mm", thetas, obtained, desired };
+  return { unit: expected === "angle" ? "deg" : "mm", thetas, obtained, desired, capped };
 }
 
 function sameValue(a: number | V2, b: number | V2, kind: MemberKind): boolean {

@@ -118,7 +118,7 @@ function remove() {
     worktrees().find((w) => norm(w.path) === norm(byDir.dir)) ??
     worktrees().find((w) => w.branch === name || w.branch === byDir.branch);
   if (!match) fail(`nessun worktree per "${name}"`);
-  if (match.path === worktrees()[0].path) fail("non rimuovo il checkout principale");
+  if (norm(match.path) === norm(worktrees()[0].path)) fail("non rimuovo il checkout principale");
 
   git(["worktree", "remove", match.path], process.cwd());
   console.log(`✔ Rimosso ${match.path}`);

@@ -6,7 +6,13 @@
  * Le regole cinematiche (grafo, interassi, Grashof, gravità, collisioni)
  * arrivano con `packages/core` nelle milestone M1–M4.
  */
-import { type Automa, type CamPhase, MECHANISM_MEMBERS, TRANSMISSION_MEMBERS } from "./automa";
+import {
+  type Automa,
+  type CamPhase,
+  MECHANISM_MEMBERS,
+  TRANSMISSION_MEMBERS,
+  WAVE_SEGMENT_RE,
+} from "./automa";
 
 export type IssueCode =
   | "schema"
@@ -388,7 +394,7 @@ function checkMember(
     return;
   }
   if (m.kind === "multi_phase_wave") {
-    const match = /^segment_(0|[1-9]\d*)$/.exec(member);
+    const match = WAVE_SEGMENT_RE.exec(member);
     if (!match || Number(match[1]) >= m.segment_count) {
       add(
         "invalid_member",

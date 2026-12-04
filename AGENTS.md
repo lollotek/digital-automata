@@ -87,6 +87,6 @@ Una feature è completa solo quando:
 ## Ambiente locale (Linux / Windows)
 
 - Sviluppo cross-platform su Linux e Windows (CI su `ubuntu-latest`). Gli script in `scripts/` gestiscono entrambi i sistemi operativi.
-- Toolchain: Node.js 24+ (`.nvmrc`) + `pnpm` (versione fissata in `package.json` → `packageManager`), Python 3.12 + `uv` (gestione `backend/`), `gh` (GitHub CLI per PR e CI).
+- Toolchain: Node.js 24+ (`.nvmrc`) + `pnpm` (versione fissata in `package.json` → `packageManager`; se `pnpm` non è nel PATH usa `corepack pnpm …` su Node 24 o direttamente `node scripts/check.mjs`), Python 3.12 + `uv` (gestione `backend/`), `gh` (GitHub CLI per PR e CI).
 - Hook git (lefthook, installati da `pnpm install`): pre-commit formatta i file in stage, pre-push esegue `pnpm check`.
 - Per verifiche visive della PWA usare Playwright o browser subagent; dalla M8 usare **Blender MCP** per ispezionare la scena Blender.
