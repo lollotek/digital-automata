@@ -21,4 +21,18 @@ describe("impostazioni", () => {
     custom.viewport.hidden_edges = "hidden";
     expect(parseSettings(custom)).toEqual({ settings: custom, error: null });
   });
+
+  it("rifiuta pressure_angle_warn_deg > pressure_angle_critical_deg", () => {
+    const bad = structuredClone(DEFAULT_SETTINGS);
+    bad.simulation.pressure_angle_warn_deg = 50;
+    bad.simulation.pressure_angle_critical_deg = 40;
+    const res = parseSettings(bad);
+    expect(res.settings).toEqual(DEFAULT_SETTINGS);
+    expect(res.error).toMatch(/pressure_angle_warn_deg/);
+
+    const equal = structuredClone(DEFAULT_SETTINGS);
+    equal.simulation.pressure_angle_warn_deg = 40;
+    equal.simulation.pressure_angle_critical_deg = 40;
+    expect(parseSettings(equal)).toEqual({ settings: equal, error: null });
+  });
 });

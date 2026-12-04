@@ -1,0 +1,300 @@
+{
+  "schema_version": "0.6.0",
+  "meta": {
+    "name": "wall_bevel_and_linkages",
+    "created_at": "2026-12-04",
+    "notes": "Automa da parete: coniche a 90°, cilindriche con spostamento di profilo (from_center_distance), tutti i meccanismi planari M1 e moti rotate/translate/path"
+  },
+  "world": {
+    "gravity": {
+      "direction": [0.0, 0.0, -1.0],
+      "magnitude_mm_s2": 9810.0
+    }
+  },
+  "mount": {
+    "kind": "wall",
+    "size": [200.0, 80.0, 160.0],
+    "safe_zone": {
+      "min": [-90.0, 5.0, -70.0],
+      "max": [90.0, 75.0, 70.0]
+    },
+    "forbidden_zones": [],
+    "exit_ports": [
+      {
+        "id": "port_front_wing",
+        "mode": "translucent",
+        "shape": "box",
+        "size": [60.0, 12.0, 60.0],
+        "position": [55.0, 80.0, 0.0],
+        "axis": [0.0, 1.0, 0.0]
+      }
+    ]
+  },
+  "timeline": {
+    "master_shaft_id": "shaft_input",
+    "base_step_deg": 2.0
+  },
+  "tolerances": {
+    "global": {
+      "running_clearance_radial": 0.2,
+      "running_clearance_axial": 0.3,
+      "sliding_clearance_radial": 0.15,
+      "press_fit_radial": -0.1,
+      "panel_slot_clearance": 0.12,
+      "gear_backlash_circular": 0.15
+    },
+    "overrides": []
+  },
+  "fasteners": {
+    "printable_retainers": [
+      {
+        "id": "dflat_input",
+        "target_shaft_id": "shaft_input",
+        "kind": "d_shaft",
+        "flat_depth": 0.6,
+        "span": [-70.0, 50.0]
+      }
+    ]
+  },
+  "calibration_tests": [],
+  "drives": [
+    {
+      "id": "drive_motor",
+      "kind": "motor",
+      "shaft_id": "shaft_input",
+      "shaft_end": "min",
+      "rpm": 20.0,
+      "direction": "ccw"
+    }
+  ],
+  "shafts": [
+    {
+      "id": "shaft_input",
+      "position": [0.0, 35.0, 0.0],
+      "axis": [1.0, 0.0, 0.0],
+      "span": [-80.0, 60.0],
+      "diameter": 6.0,
+      "material": "printed",
+      "placement": "internal"
+    },
+    {
+      "id": "shaft_vertical",
+      "position": [0.0, 35.0, 0.0],
+      "axis": [0.0, 0.0, 1.0],
+      "span": [0.0, 65.0],
+      "diameter": 6.0,
+      "material": "steel_rod",
+      "placement": "internal"
+    },
+    {
+      "id": "shaft_shifted",
+      "position": [0.0, 35.0, -34.5],
+      "axis": [1.0, 0.0, 0.0],
+      "span": [-40.0, 40.0],
+      "diameter": 6.0,
+      "material": "steel_rod",
+      "placement": "internal"
+    }
+  ],
+  "transmissions": [
+    {
+      "id": "bevel_in_to_vert",
+      "kind": "bevel_pair_90",
+      "driver_shaft_id": "shaft_input",
+      "driven_shaft_id": "shaft_vertical",
+      "axial_position": -18.0,
+      "module": 1.5,
+      "teeth_driver": 16,
+      "teeth_driven": 24,
+      "pressure_angle_deg": 20.0,
+      "face_width": 5.0
+    },
+    {
+      "id": "spur_shifted_pair",
+      "kind": "spur_pair",
+      "driver_shaft_id": "shaft_input",
+      "driven_shaft_id": "shaft_shifted",
+      "axial_position": 10.0,
+      "design_mode": "from_center_distance",
+      "module": 1.5,
+      "teeth_driver": 15,
+      "teeth_driven": 30,
+      "profile_shift_driver": 0.2695,
+      "profile_shift_driven": 0.2695,
+      "pressure_angle_deg": 20.0,
+      "face_width": 6.0
+    }
+  ],
+  "mechanisms": [
+    {
+      "id": "crank_wheel",
+      "kind": "crank_direct",
+      "enabled": true,
+      "placement": "external",
+      "shaft_id": "shaft_input",
+      "axial_position": -60.0,
+      "u_axis": [0.0, 1.0, 0.0],
+      "layer": 0,
+      "radius": 12.0
+    },
+    {
+      "id": "ecc_piston",
+      "kind": "eccentric",
+      "enabled": true,
+      "placement": "internal",
+      "shaft_id": "shaft_shifted",
+      "axial_position": 30.0,
+      "u_axis": [0.0, 1.0, 0.0],
+      "layer": 0,
+      "eccentricity": 5.0,
+      "collar_radius": 12.0,
+      "direction": [0.0, 1.0]
+    },
+    {
+      "id": "yoke_slide",
+      "kind": "scotch_yoke",
+      "enabled": true,
+      "placement": "internal",
+      "shaft_id": "shaft_input",
+      "axial_position": -40.0,
+      "u_axis": [0.0, 1.0, 0.0],
+      "layer": 0,
+      "crank_radius": 10.0,
+      "direction": [1.0, 0.0]
+    },
+    {
+      "id": "slider_arm",
+      "kind": "slider_crank",
+      "enabled": true,
+      "placement": "internal",
+      "shaft_id": "shaft_input",
+      "axial_position": 30.0,
+      "u_axis": [0.0, 1.0, 0.0],
+      "layer": 0,
+      "crank": 10.0,
+      "rod": 35.0,
+      "guide_offset": 5.0,
+      "direction": [1.0, 0.0]
+    },
+    {
+      "id": "quick_return",
+      "kind": "slotted_lever",
+      "enabled": true,
+      "placement": "internal",
+      "shaft_id": "shaft_vertical",
+      "axial_position": 45.0,
+      "u_axis": [1.0, 0.0, 0.0],
+      "layer": 0,
+      "crank": 10.0,
+      "lever_pivot": [25.0, 0.0],
+      "lever_length": 45.0
+    },
+    {
+      "id": "wing_4bar",
+      "kind": "four_bar",
+      "enabled": true,
+      "placement": "external",
+      "shaft_id": "shaft_input",
+      "axial_position": 55.0,
+      "u_axis": [0.0, 1.0, 0.0],
+      "layer": 0,
+      "crank": 10.0,
+      "coupler": 42.0,
+      "rocker": 32.0,
+      "ground_pivot": [40.0, 0.0],
+      "assembly_branch": "crossed",
+      "coupler_point": {
+        "along": 22.0,
+        "normal": 8.0
+      }
+    }
+  ],
+  "motions": [
+    {
+      "id": "wheel_spin",
+      "target": {
+        "mechanism_id": "crank_wheel",
+        "member": "crank"
+      },
+      "kind": "rotate",
+      "params": {
+        "ratio": 1.0
+      }
+    },
+    {
+      "id": "ecc_stroke",
+      "target": {
+        "mechanism_id": "ecc_piston",
+        "member": "follower"
+      },
+      "kind": "translate",
+      "params": {
+        "amplitude_mm": 10.0,
+        "period_deg": 720.0
+      }
+    },
+    {
+      "id": "wing_trace",
+      "target": {
+        "mechanism_id": "wing_4bar",
+        "member": "coupler_point"
+      },
+      "kind": "path",
+      "keys": [
+        { "theta_deg": 0, "value": [24.0, -25.0] },
+        { "theta_deg": 180, "value": [12.0, -30.0], "law": "smooth" },
+        { "theta_deg": 1080, "value": [12.0, -30.0], "law": "smooth" },
+        { "theta_deg": 2160, "value": [24.0, -25.0], "law": "smooth" }
+      ]
+    }
+  ],
+  "parts": [
+    {
+      "id": "part_wing",
+      "placement": "external",
+      "attach": {
+        "mechanism_id": "wing_4bar",
+        "member": "coupler_point"
+      },
+      "joint_type": "fixed",
+      "proxy": {
+        "shape": "box",
+        "size": [12.0, 30.0, 12.0],
+        "anchor": "center",
+        "offset": [0.0, 0.0, 0.0]
+      },
+      "imported_mesh": null,
+      "fabrication": {
+        "process": "fdm",
+        "exports": ["stl"]
+      },
+      "blender": {
+        "split": false,
+        "locked_manual_edits": false
+      }
+    },
+    {
+      "id": "part_wall_frame",
+      "placement": "mount",
+      "attach": {
+        "mount": true
+      },
+      "joint_type": "fixed",
+      "proxy": {
+        "shape": "box",
+        "size": [200.0, 80.0, 160.0],
+        "anchor": "min_corner",
+        "offset": [-100.0, 0.0, -80.0]
+      },
+      "imported_mesh": null,
+      "fabrication": {
+        "process": "laser_panels",
+        "exports": ["svg", "dxf"]
+      },
+      "blender": {
+        "split": false,
+        "locked_manual_edits": false
+      }
+    }
+  ]
+}

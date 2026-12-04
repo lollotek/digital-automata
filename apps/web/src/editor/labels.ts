@@ -85,7 +85,7 @@ export const FIELD_LABELS: Record<string, string> = {
   ratio: "Rapporto",
   from_deg: "Da (°)",
   to_deg: "A (°)",
-  to_lift: "Alzata finale (mm)",
+  to_lift: "Alzata finale (mm o °)",
   motion: "Moto",
   contact: "Contatto",
   roller_radius: "Raggio rullo (mm)",
@@ -214,6 +214,8 @@ export const KIND_LABELS: Record<string, string> = {
   four_bar: "quadrilatero",
   radial_cam: "camma radiale",
   multi_phase_wave: "onda multi-fase",
+  translating: "traslante",
+  oscillating: "oscillante",
   rotate: "rotazione",
   oscillate: "oscillazione",
   translate: "traslazione",
@@ -229,6 +231,7 @@ export const MEMBER_LABELS: Record<string, string> = {
   rod: "biella",
   slider: "corsoio",
   follower: "cedente",
+  rack: "cremagliera",
   coupler_point: "punto di biella",
 };
 

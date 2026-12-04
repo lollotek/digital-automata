@@ -2,8 +2,7 @@
  * Migrazioni di `automa.json` tra versioni dello schema (docs/schema_json.md §6).
  *
  * Ogni migrazione trasforma un documento da `from` a `to`; `migrate` le applica
- * in catena fino alla versione corrente. Non esistono file v0.4 reali, quindi
- * il registro parte vuoto: la prima migrazione vera sarà 0.5 → 0.6.
+ * in catena fino alla versione corrente. Nessuna migrazione 0.4 → 0.5 (D016).
  */
 import { SCHEMA_VERSION } from "../automa";
 
@@ -13,7 +12,36 @@ export interface Migration {
   up: (doc: Record<string, unknown>) => Record<string, unknown>;
 }
 
-export const MIGRATIONS: readonly Migration[] = [];
+/**
+ * 0.5.0 → 0.6.0:
+ * - `CamFollower` diventa unione discriminata su `motion`: toglie i campi estranei
+ *   alla variante e imposta `assembly_branch: "open"` sui cedenti oscillanti;
+ * - toglie `roller_radius` se il contatto non è `roller`.
+ */
+function migrate050To060(doc: Record<string, unknown>): Record<string, unknown> {
+  if (!Array.isArray(doc.mechanisms)) return doc;
+  for (const mech of doc.mechanisms) {
+    if (!mech || typeof mech !== "object") continue;
+    const m = mech as Record<string, unknown>;
+    if (m.kind !== "radial_cam" || !m.follower || typeof m.follower !== "object") continue;
+    const f = m.follower as Record<string, unknown>;
+    if (f.contact !== "roller") delete f.roller_radius;
+    if (f.motion === "translating") {
+      delete f.pivot;
+      delete f.arm_length;
+      delete f.assembly_branch;
+    } else if (f.motion === "oscillating") {
+      delete f.direction;
+      delete f.offset;
+      if (f.assembly_branch === undefined) f.assembly_branch = "open";
+    }
+  }
+  return doc;
+}
+
+export const MIGRATIONS: readonly Migration[] = [
+  { from: "0.5.0", to: "0.6.0", up: migrate050To060 },
+];
 
 export type MigrateResult =
   | { ok: true; doc: unknown; version: string; from: string | null }

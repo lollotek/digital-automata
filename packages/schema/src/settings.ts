@@ -27,14 +27,19 @@ export const Settings = z.strictObject({
       alarm: color,
     }),
   }),
-  simulation: z.strictObject({
-    base_step_deg: z.number().positive().max(90),
-    pressure_angle_warn_deg: z.number().positive().max(90),
-    pressure_angle_critical_deg: z.number().positive().max(90),
-    transmission_angle_min_deg: z.number().positive().max(90),
-    gravity_margin: z.number().min(0).max(1),
-    max_machine_period_deg: z.number().min(360),
-  }),
+  simulation: z
+    .strictObject({
+      base_step_deg: z.number().positive().max(90),
+      pressure_angle_warn_deg: z.number().positive().max(90),
+      pressure_angle_critical_deg: z.number().positive().max(90),
+      transmission_angle_min_deg: z.number().positive().max(90),
+      gravity_margin: z.number().min(0).max(1),
+      max_machine_period_deg: z.number().min(360),
+    })
+    .refine((s) => s.pressure_angle_warn_deg <= s.pressure_angle_critical_deg, {
+      path: ["pressure_angle_warn_deg"],
+      message: "pressure_angle_warn_deg deve essere minore o uguale a pressure_angle_critical_deg",
+    }),
   general: z.strictObject({
     language: z.enum(["it", "en"]),
     backend_url: z.url(),

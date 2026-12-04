@@ -139,9 +139,72 @@ const mutations: [string, IssueCode, (d: Doc) => void][] = [
     (d) => delete d.mechanisms[0].follower.roller_radius,
   ],
   [
-    "cedente oscillante senza perno",
-    "follower_incomplete",
+    "roller_radius su contatto non roller",
+    "follower_unexpected_field",
+    (d) => (d.mechanisms[0].follower.contact = "knife"),
+  ],
+  [
+    "cedente oscillante incompleto",
+    "schema",
     (d) => (d.mechanisms[0].follower.motion = "oscillating"),
+  ],
+  [
+    "fulcro cedente oscillante sull'asse",
+    "zero_vector",
+    (d) => {
+      d.mechanisms[0].follower = {
+        motion: "oscillating",
+        contact: "roller",
+        roller_radius: 3,
+        pivot: [0, 0],
+        arm_length: 25,
+        assembly_branch: "open",
+        return: "gravity",
+      };
+    },
+  ],
+  ["to_lift negativo", "schema", (d) => (d.mechanisms[0].phases[1].to_lift = -1)],
+  ["dwell che cambia alzata", "cam_phase_lift", (d) => (d.mechanisms[0].phases[3].to_lift = 1.0)],
+  [
+    "dwell iniziale incoerente col ritorno a 360°",
+    "cam_phase_lift",
+    (d) => (d.mechanisms[0].phases[0].to_lift = 1.0),
+  ],
+  ["drop che non scende", "cam_phase_lift", (d) => (d.mechanisms[0].phases[2].to_lift = 6.0)],
+  [
+    "snap che non scende",
+    "cam_phase_lift",
+    (d) => {
+      d.mechanisms[0].phases[2].law = "snap";
+      d.mechanisms[0].phases[2].to_lift = 8.0;
+    },
+  ],
+  [
+    "soglia angolo di pressione warn > critical",
+    "invalid_range",
+    (d) => {
+      d.simulation_overrides.pressure_angle_warn_deg = 50;
+      d.simulation_overrides.pressure_angle_critical_deg = 40;
+    },
+  ],
+  [
+    "gioco circolare negativo",
+    "schema",
+    (d) => (d.tolerances.global.gear_backlash_circular = -0.05),
+  ],
+  [
+    "segment con zero iniziale non ammesso",
+    "invalid_member",
+    (d) => {
+      d.motions[1].target = { mechanism_id: "tail_wave", member: "segment_01" };
+    },
+  ],
+  [
+    "moto su trasmissione senza membri",
+    "invalid_member",
+    (d) => {
+      d.motions[0].target = { transmission_id: "gear_main_to_cam", member: "rack" };
+    },
   ],
   [
     "moto con keys e params",
@@ -175,6 +238,32 @@ describe("regole: ogni mutazione viene rilevata", () => {
     doc.mechanisms[0].phases[1].from_deg = 100;
     const issue = validateAutoma(doc).issues.find((i) => i.code === "cam_phases_not_contiguous");
     expect(issue?.path).toBe("mechanisms[0].phases[1]");
+  });
+
+  it("accetta un moto collegato a una cremagliera (transmission_id)", () => {
+    const doc = example();
+    doc.transmissions.push({
+      id: "rack_out",
+      kind: "rack_pinion",
+      driver_shaft_id: "shaft_main",
+      axial_position: 40,
+      module: 1,
+      pressure_angle_deg: 20,
+      face_width: 4,
+      teeth_pinion: 14,
+      profile_shift_pinion: 0,
+      rack_direction: [0, 1, 0],
+      rack_length: 60,
+    });
+    doc.motions.push({
+      id: "rack_slide",
+      target: { transmission_id: "rack_out", member: "rack" },
+      kind: "translate",
+      params: { amplitude_mm: 20 },
+    });
+    const report = validateAutoma(doc);
+    expect(report.issues).toEqual([]);
+    expect(report.valid).toBe(true);
   });
 });
 

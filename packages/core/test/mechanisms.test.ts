@@ -566,4 +566,76 @@ describe("casi limite", () => {
     expect(motion?.status).toBe("ok");
     expect(motion?.max_deviation).toBeLessThan(1e-9);
   });
+
+  it("targetMemberKind: camma oscillante, onda 4-bar e cremagliera", () => {
+    const doc = example();
+    // 1. Camma oscillante → accetta oscillate (pending in M1), rifiuta translate.
+    if (doc.mechanisms[0]?.kind === "radial_cam") {
+      doc.mechanisms[0].follower = {
+        motion: "oscillating",
+        contact: "roller",
+        roller_radius: 3,
+        pivot: [25, 0],
+        arm_length: 28,
+        assembly_branch: "open",
+        return: "gravity",
+      };
+    }
+    doc.motions[0] = {
+      id: "head_osc",
+      target: { mechanism_id: "cam_head", member: "follower" },
+      kind: "oscillate",
+      params: { amplitude_deg: 20, period_deg: 720 },
+    };
+    // 2. Cremagliera → accetta translate (pending in M1).
+    doc.transmissions.push({
+      id: "rack_1",
+      kind: "rack_pinion",
+      driver_shaft_id: "shaft_main",
+      axial_position: 30,
+      module: 1,
+      pressure_angle_deg: 20,
+      face_width: 4,
+      teeth_pinion: 14,
+      profile_shift_pinion: 0,
+      rack_direction: [0, 1, 0],
+      rack_length: 60,
+    });
+    doc.motions.push({
+      id: "rack_move",
+      target: { transmission_id: "rack_1", member: "rack" },
+      kind: "translate",
+      params: { amplitude_mm: 20 },
+    });
+    const r = analyzeProject(doc);
+    expect(r.valid).toBe(true);
+    expect(r.derived?.motions[0]).toMatchObject({ id: "head_osc", status: "pending", unit: "deg" });
+    expect(r.derived?.motions[2]).toMatchObject({ id: "rack_move", status: "pending", unit: "mm" });
+
+    // 3. Onda 4-bar senza coupler_point → angolo; con coupler_point → path.
+    doc.mechanisms[2] = {
+      ...common,
+      id: "wave_4bar",
+      shaft_id: "shaft_main",
+      kind: "multi_phase_wave",
+      stage: {
+        kind: "four_bar",
+        crank: 10,
+        coupler: 40,
+        rocker: 30,
+        ground_pivot: [38, 0],
+        assembly_branch: "open",
+      },
+      segment_count: 3,
+      phase_step_deg: 30,
+      pitch: 8,
+    };
+    doc.motions.push({
+      id: "wave_bad",
+      target: { mechanism_id: "wave_4bar", member: "segment_0" },
+      kind: "translate",
+      params: { amplitude_mm: 10 },
+    });
+    expect(analyzeProject(doc).issues.map((i) => i.code)).toContain("motion_target_kind");
+  });
 });
