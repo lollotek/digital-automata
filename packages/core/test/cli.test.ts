@@ -1,0 +1,61 @@
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+
+const root = fileURLToPath(new URL("../../..", import.meta.url));
+const tsx = join(root, "node_modules/tsx/dist/cli.mjs");
+const cli = join(root, "packages/core/src/cli.ts");
+
+function runCli(args: string[]) {
+  return spawnSync(process.execPath, [tsx, cli, ...args], {
+    cwd: root,
+    encoding: "utf8",
+  });
+}
+
+describe("CLI `pnpm validate`", () => {
+  it("exit 0 sui fixture validi e output JSON strutturato con --json", () => {
+    const res = runCli([
+      "fixtures/pedestal_head_and_leg.automa.json",
+      "fixtures/wall_bevel_and_linkages.automa.json",
+      "--json",
+    ]);
+    expect(res.status).toBe(0);
+    const reports = JSON.parse(res.stdout) as {
+      file: string;
+      valid: boolean;
+      schemaVersion: string;
+    }[];
+    expect(reports).toHaveLength(2);
+    expect(reports.every((r) => r.valid && r.schemaVersion === "0.6.0")).toBe(true);
+  });
+
+  it("exit 2 senza file o con opzione sconosciuta", () => {
+    expect(runCli([]).status).toBe(2);
+    expect(runCli(["--unknown", "fixtures/pedestal_head_and_leg.automa.json"]).status).toBe(2);
+  });
+
+  it("exit 1 per file mancante, JSON malformato o progetto non valido", () => {
+    const dir = mkdtempSync(join(tmpdir(), "da-cli-test-"));
+    try {
+      const badJson = join(dir, "bad.automa.json");
+      const badDoc = join(dir, "invalid.automa.json");
+      writeFileSync(badJson, "{not valid json");
+      writeFileSync(badDoc, JSON.stringify({ schema_version: "0.6.0", meta: {} }));
+
+      expect(runCli([join(dir, "missing.automa.json")]).status).toBe(1);
+      expect(runCli([badJson, "--json"]).status).toBe(1);
+
+      const inv = runCli([badDoc, "--json"]);
+      expect(inv.status).toBe(1);
+      const [report] = JSON.parse(inv.stdout) as { valid: boolean; issues: unknown[] }[];
+      expect(report?.valid).toBe(false);
+      expect(report?.issues.length).toBeGreaterThan(0);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

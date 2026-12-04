@@ -11,9 +11,22 @@ import { openProjectFile, saveProjectFile } from "../project/files";
 import { parseProjectText } from "../project/io";
 import { isDirty, useProject } from "../project/store";
 
-const isTextTarget = (t: EventTarget | null) =>
-  t instanceof HTMLElement &&
-  (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable);
+const NON_TEXT_INPUTS = new Set([
+  "button",
+  "checkbox",
+  "color",
+  "file",
+  "radio",
+  "range",
+  "reset",
+  "submit",
+]);
+
+const isTextTarget = (t: EventTarget | null) => {
+  if (!(t instanceof HTMLElement)) return false;
+  if (t.isContentEditable || t.tagName === "TEXTAREA") return true;
+  return t instanceof HTMLInputElement && !NON_TEXT_INPUTS.has(t.type);
+};
 
 export function ProjectToolbar() {
   const { doc, file, savedText, load, markSaved } = useProject();

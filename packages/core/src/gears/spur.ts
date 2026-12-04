@@ -161,6 +161,22 @@ export interface ProfileOptions {
   arcPoints?: number;
 }
 
+/** Semi-angolo del dente al piede (radianti) tenuto conto del gioco sottratto a questa ruota. */
+export function spurRootHalfAngle(gear: SpurGearGeometry, backlash = 0): number {
+  const { pitchRadius: r, baseRadius: rb, rootRadius: rf } = gear;
+  const invAlpha = involute(Math.acos(rb / r));
+  const halfPitchAngle = (gear.pitchThickness - backlash) / (2 * r);
+  const flankStart = Math.max(rb, rf);
+  return halfPitchAngle + invAlpha - involute(pressureAngleAt(rb, flankStart));
+}
+
+/** Verifica che il gioco applicato a questa ruota lasci un profilo del dente valido al piede. */
+export function isSpurBacklashValid(gear: SpurGearGeometry, backlash: number): boolean {
+  if (!Number.isFinite(backlash) || backlash < 0) return false;
+  const rootHalf = spurRootHalfAngle(gear, backlash);
+  return rootHalf > 0 && rootHalf < Math.PI / gear.teeth;
+}
+
 /**
  * Contorno chiuso della ruota nel suo piano, centrato sull'asse, in senso antiorario.
  * Il dente 0 è centrato sull'asse `+u`. Punti `[u, v]` in mm, senza ripetere il primo

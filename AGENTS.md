@@ -6,7 +6,7 @@
 
 ## Stato del progetto
 
-Documentazione **v0.5**; **Milestone 0** (fondamenta) implementata: monorepo, schema Zod e validazione, shell PWA con Impostazioni, backend `/api/health`, script worktree, CI. **Milestone 1** (core cinematico e timeline) implementata: `packages/core` con grafo cinematico, rapporti, versi e periodo macchina, ingranaggi `spur_pair` (evolvente, spostamento di profilo, profilo del dente, proposte `from_center_distance`) e `bevel_pair_90`, meccanismi planari (4-bar, biella-manovella, glifi, eccentrico) con verifiche di chiusura e angolo di trasmissione, confronto con i moti desiderati e valutazione a un angolo `θ`; `pnpm validate` passa dal core. PWA: editor dei parametri generato dallo schema (albero del progetto, diagnostica, valori calcolati, proposta della quota delle coniche), apri/salva con File System Access API, undo/redo, timeline sul periodo macchina (scrub, riproduzione, passo-passo, marcatori dei problemi, moto voluto e ottenuto) e vista 2D SVG per piano (meccanismi planari, traiettoria del punto di biella, ruote cilindriche con profilo a evolvente). Prossima: **M2** (camme, onde, cremagliera, gravità).
+Documentazione **v0.5** e schema `automa.json` **v0.6.0** (con prima migrazione `0.5.0 → 0.6.0`). **Milestone 0** (fondamenta) implementata: monorepo, schema Zod e validazione, shell PWA con Impostazioni, backend `/api/health`, script worktree, CI. **Milestone 1** (core cinematico e timeline) implementata: `packages/core` con grafo cinematico, rapporti, versi e periodo macchina, ingranaggi `spur_pair` (evolvente, spostamento di profilo, profilo del dente, proposte `from_center_distance`) e `bevel_pair_90`, meccanismi planari (4-bar, biella-manovella, glifi, eccentrico) con verifiche di chiusura e angolo di trasmissione, confronto con i moti desiderati e valutazione a un angolo `θ`; `pnpm validate` passa dal core. PWA: editor dei parametri generato dallo schema (albero del progetto, diagnostica, valori calcolati, proposta della quota delle coniche), apri/salva con File System Access API, undo/redo, timeline sul periodo macchina (scrub, riproduzione, passo-passo, marcatori dei problemi, moto voluto e ottenuto) e vista 2D SVG per piano (meccanismi planari, traiettoria del punto di biella, ruote cilindriche con profilo a evolvente). Prossima: **M2** (camme, onde, cremagliera, gravità).
 
 ## Documenti da leggere prima di lavorare
 
@@ -52,7 +52,7 @@ digital-automata/
 ├─ scripts/                # check.mjs, dev.mjs, worktree.mjs, format-hook.mjs
 ├─ packages/
 │  ├─ schema/              # Zod → generated/*.schema.json, regole strutturali, migrazioni, Settings
-│  ├─ core/                # grafo cinematico e CLI validate (M1); meccanismi, ingranaggi, camme, gravità, collisioni (M1–M4)
+│  ├─ core/                # grafo, ingranaggi, meccanismi planari, moti, CLI validate (M1); camme, onde, cremagliera, gravità (M2); collisioni (M4)
 │  └─ fabrication/         # (M5) profili 2D, tolleranze, provini, IR, SVG/DXF/STL
 ├─ apps/
 │  └─ web/                 # PWA React 19 + Vite + Tailwind/shadcn + Zustand (Three.js/R3F da M3); e2e/ Playwright
@@ -84,9 +84,9 @@ Una feature è completa solo quando:
 - eventuali fixture e migrazioni sono aggiornate;
 - i file in `docs/` riflettono eventuali cambi di comportamento o nuove decisioni (`docs/decisions.md`).
 
-## Ambiente locale (Windows / PowerShell)
+## Ambiente locale (Linux / Windows)
 
-- Sistema operativo: Windows con PowerShell.
-- Toolchain: Node.js 24 + `pnpm` (versione fissata in `package.json` → `packageManager`, attivata con `corepack enable`; se `pnpm` non è nel PATH usa `corepack pnpm …`), Python 3.12 + `uv` (gestione `backend/`), `gh` (GitHub CLI per PR e CI).
+- Sviluppo cross-platform su Linux e Windows (CI su `ubuntu-latest`). Gli script in `scripts/` gestiscono entrambi i sistemi operativi.
+- Toolchain: Node.js 24+ (`.nvmrc`) + `pnpm` (versione fissata in `package.json` → `packageManager`), Python 3.12 + `uv` (gestione `backend/`), `gh` (GitHub CLI per PR e CI).
 - Hook git (lefthook, installati da `pnpm install`): pre-commit formatta i file in stage, pre-push esegue `pnpm check`.
 - Per verifiche visive della PWA usare Playwright o browser subagent; dalla M8 usare **Blender MCP** per ispezionare la scena Blender.

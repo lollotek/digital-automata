@@ -156,4 +156,14 @@ describe("tolleranze effettive (regola 8)", () => {
     expect(effectiveTolerance(doc, "cam_head", "press_fit_radial")).toBe(-0.05);
     expect(effectiveTolerance(doc, "other", "gear_backlash_circular")).toBe(0.15);
   });
+
+  it("gioco circolare eccessivo: errore gear_backlash_invalid invece di eccezione in profilo", () => {
+    const doc = example();
+    doc.tolerances.overrides[0] = {
+      target_id: "gear_main_to_cam",
+      joint_type: "gear_mesh",
+      gear_backlash_circular: 10,
+    };
+    expect(codes(doc)).toContain("error:gear_backlash_invalid");
+  });
 });

@@ -2,7 +2,12 @@
   "$schema": "https://json.schemastore.org/claude-code-settings.json",
   "permissions": {
     "allow": [
+      "Bash(pnpm check)",
+      "Bash(pnpm check:ts)",
+      "Bash(pnpm check:py)",
       "Bash(pnpm check:*)",
+      "Bash(pnpm test)",
+      "Bash(pnpm test:e2e)",
       "Bash(pnpm test:*)",
       "Bash(pnpm validate:*)",
       "Bash(pnpm schema:gen)",
@@ -22,6 +27,9 @@
       "Bash(node scripts/worktree.mjs new:*)",
       "Bash(uv --directory backend run:*)",
       "Bash(uv --directory backend sync:*)",
+      "Bash(gh pr checks:*)",
+      "Bash(gh pr view:*)",
+      "Bash(gh run view:*)",
       "Bash(git status:*)",
       "Bash(git diff:*)",
       "Bash(git log:*)",

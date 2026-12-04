@@ -9,8 +9,8 @@ const repoRoot = fileURLToPath(new URL("../..", import.meta.url));
 export default defineConfig(({ mode }) => {
   // Porte del worktree da `.env.local` nella radice (scripts/worktree.mjs, development.md §2).
   const env = { ...loadEnv(mode, repoRoot, ""), ...process.env };
-  const webPort = Number(env.WEB_PORT ?? 5173);
-  const apiPort = Number(env.API_PORT ?? 8765);
+  const webPort = Number(env.WEB_PORT || 5173);
+  const apiPort = Number(env.API_PORT || 8765);
 
   return {
     plugins: [

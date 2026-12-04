@@ -238,7 +238,11 @@ function propagate(
     });
   }
 
-  result.machinePeriodDeg = 360 * denominators;
+  const period = 360 * denominators;
+  if (!Number.isSafeInteger(period)) {
+    throw new RangeError("periodo macchina oltre gli interi esatti");
+  }
+  result.machinePeriodDeg = period;
   if (result.machinePeriodDeg > maxPeriod) {
     warning(
       "machine_period_too_long",

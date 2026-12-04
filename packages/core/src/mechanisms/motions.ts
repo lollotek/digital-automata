@@ -97,7 +97,22 @@ const EPS = 1e-9;
  * ±180° senza saltare giri e gli estremi dei membri non si perdono.
  */
 export const MAX_CRANK_STEP_DEG = 1;
+/** Limite di sicurezza sul numero di campioni in `motionSeries` per periodi macchina enormi. */
+export const MAX_MOTION_SAMPLES = 36_000;
 const mod = (x: number, T: number): number => ((x % T) + T) % T;
+
+/** Estremi `[min, max]` senza spread negli argomenti (sicuro anche su serie lunghe). */
+function minMax(values: readonly number[]): [number, number] | null {
+  if (values.length === 0) return null;
+  let lo = values[0] as number;
+  let hi = lo;
+  for (let i = 1; i < values.length; i++) {
+    const v = values[i] as number;
+    if (v < lo) lo = v;
+    if (v > hi) hi = v;
+  }
+  return [lo, hi];
+}
 
 /** Avanzamento normalizzato `[0, 1] → [0, 1]` di una legge di raccordo. */
 export function lawProgress(law: Law, t: number): number {
@@ -125,9 +140,10 @@ export function keyValue(keys: readonly MotionKey[], thetaDeg: number): number |
   const p = lawProgress(b.law ?? "linear", (thetaDeg - a.theta_deg) / (b.theta_deg - a.theta_deg));
   if (typeof a.value === "number" && typeof b.value === "number")
     return a.value + (b.value - a.value) * p;
-  const va = a.value as V2;
-  const vb = b.value as V2;
-  return [va[0] + (vb[0] - va[0]) * p, va[1] + (vb[1] - va[1]) * p];
+  if (Array.isArray(a.value) && Array.isArray(b.value)) {
+    return [a.value[0] + (b.value[0] - a.value[0]) * p, a.value[1] + (b.value[1] - a.value[1]) * p];
+  }
+  return a.value;
 }
 
 /**
@@ -213,7 +229,7 @@ export function analyzeMotions(doc: Automa, graph: KinematicGraph): MotionsAnaly
       }
     }
     const keys = mo.keys;
-    if (keys && keys.length >= 2) {
+    if (keys && keys.length >= 2 && graph.machinePeriodDeg !== null) {
       const first = keys[0] as MotionKey;
       const last = keys[keys.length - 1] as MotionKey;
       if (first.theta_deg > EPS || Math.abs(last.theta_deg - period) > 1e-6) {
@@ -268,11 +284,13 @@ export function analyzeMotions(doc: Automa, graph: KinematicGraph): MotionsAnaly
       }
     });
     const scalars = series.obtained.filter((v): v is number => typeof v === "number");
-    const range = scalars.length ? Math.max(...scalars) - Math.min(...scalars) : null;
+    const scalarBounds = minMax(scalars);
+    const range = scalarBounds ? scalarBounds[1] - scalarBounds[0] : null;
     if (keys) {
       const values = keys.map((k) => k.value).filter((v): v is number => typeof v === "number");
-      if (values.length) {
-        derived.amplitude_desired = Math.max(...values) - Math.min(...values);
+      const keyBounds = minMax(values);
+      if (keyBounds) {
+        derived.amplitude_desired = keyBounds[1] - keyBounds[0];
         derived.amplitude_obtained = range;
       }
     } else if (params && mo.kind !== "rotate") {
@@ -315,7 +333,11 @@ export function motionSeries(doc: Automa, graph: KinematicGraph, mo: Motion): Mo
   if (memberKind && memberKind !== expected) return null;
   const { keys, params } = mo;
   if (!keys && !params) return null;
-  if (!keys && params) {
+  if (keys) {
+    if (keys.length < 2) return null;
+    const expectPoint = expected === "point";
+    if (keys.some((k) => Array.isArray(k.value) !== expectPoint)) return null;
+  } else if (params) {
     const complete =
       mo.kind === "oscillate"
         ? params.amplitude_deg !== undefined
@@ -340,7 +362,7 @@ export function motionSeries(doc: Automa, graph: KinematicGraph, mo: Motion): Mo
     doc.timeline.base_step_deg,
     MAX_CRANK_STEP_DEG / Math.abs(toNumber(shaft.ratio)),
   );
-  const n = Math.max(1, Math.ceil(period / step - 1e-9));
+  const n = Math.min(Math.max(1, Math.ceil(period / step - 1e-9)), MAX_MOTION_SAMPLES);
   const thetas = Array.from({ length: n + 1 }, (_, j) => (period * j) / n);
   const obtained: (number | V2)[] = [];
   let prev: number | undefined;
@@ -375,7 +397,8 @@ export function motionSeries(doc: Automa, graph: KinematicGraph, mo: Motion): Mo
   } else {
     const p = params as NonNullable<Motion["params"]>;
     const amplitude = (mo.kind === "oscillate" ? p.amplitude_deg : p.amplitude_mm) as number;
-    const mid = scalars.length ? (Math.max(...scalars) + Math.min(...scalars)) / 2 : 0;
+    const bounds = minMax(scalars);
+    const mid = bounds ? (bounds[0] + bounds[1]) / 2 : 0;
     desired = thetas.map(
       (theta) =>
         mid +
