@@ -5,7 +5,7 @@
  *
  * - `keys`: valori **assoluti** del membro; la `law` della chiave `j` raccorda il
  *   tratto `j−1 → j`; fuori dall'intervallo delle chiavi vale la chiave più vicina.
- * - `params`: forma d'onda a media nulla confrontata con `ottenuto − valore medio`
+ * - `params`: forma d'onda a media nulla confrontata con `ottenuto − punto medio`
  *   (`oscillate`, `translate`) o rotazione `ratio·θ` confrontata con
  *   `ottenuto − ottenuto(0)` (`rotate`).
  */
@@ -297,7 +297,7 @@ export interface MotionSeries {
    * Valore desiderato nello stesso riferimento dell'ottenuto, così le due curve si
    * sovrappongono e `|ottenuto − desiderato|` è lo scostamento:
    * - chiavi angolari: riportate al giro dell'ottenuto (differenza in (−180°, 180°]);
-   * - `params` di `oscillate` / `translate`: forma d'onda attorno al valore medio ottenuto;
+   * - `params` di `oscillate` / `translate`: forma d'onda attorno al punto medio `(max + min) / 2` dell'ottenuto;
    * - `rotate`: `ratio·θ` a partire dal valore ottenuto a θ = 0.
    */
   desired: (number | V2)[];
