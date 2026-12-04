@@ -23,8 +23,8 @@ export function readEnvFile(dir, file = ".env.local") {
 export function worktreePorts(dir) {
   const env = { ...readEnvFile(dir), ...pick(process.env, ["WEB_PORT", "API_PORT"]) };
   return {
-    web: Number(env.WEB_PORT ?? DEFAULT_WEB_PORT),
-    api: Number(env.API_PORT ?? DEFAULT_API_PORT),
+    web: Number(env.WEB_PORT || DEFAULT_WEB_PORT),
+    api: Number(env.API_PORT || DEFAULT_API_PORT),
   };
 }
 

@@ -180,3 +180,27 @@ test("aggiunge un elemento da una sezione vuota dell'albero", async ({ page }) =
   await expect(page.getByTestId("item-title")).toHaveText("Meccanismi · mechanism");
   await expect(page.getByTestId("issues").locator('[data-code="duplicate_id"]')).toHaveCount(0);
 });
+
+test("Ctrl+Z funziona dopo un checkbox e gli array/sezioni facoltativi si possono togliere", async ({
+  page,
+}) => {
+  await openExample(page);
+  await page.getByTestId("tree-mechanisms-1").click();
+  const enabled = field(page, "mechanisms[1].enabled");
+  await expect(enabled).toBeChecked();
+  await enabled.click();
+  await expect(enabled).not.toBeChecked();
+  // Focus sul checkbox: Ctrl+Z deve comunque annullare.
+  await page.keyboard.press("Control+z");
+  await expect(enabled).toBeChecked();
+
+  // Rimozione dell'array facoltativo `keys` su un moto.
+  await page.getByTestId("tree-motions-0").click();
+  await page.getByRole("button", { name: "Togli chiavi" }).click();
+  await expect(page.getByRole("button", { name: /Aggiungi chiavi/i })).toBeVisible();
+
+  // Rimozione della sezione facoltativa `simulation_overrides`.
+  await page.getByTestId("tree-simulation_overrides").click();
+  await page.getByRole("button", { name: "Togli soglie del progetto" }).click();
+  await expect(page.getByRole("button", { name: "Aggiungi soglie del progetto" })).toBeVisible();
+});

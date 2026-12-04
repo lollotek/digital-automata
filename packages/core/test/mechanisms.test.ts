@@ -638,4 +638,90 @@ describe("casi limite", () => {
     });
     expect(analyzeProject(doc).issues.map((i) => i.code)).toContain("motion_target_kind");
   });
+
+  it("periodo macchina enorme: nessun stack overflow e campioni limitati", () => {
+    const doc = minimal();
+    doc.shafts.push(
+      { ...(doc.shafts[0] as Automa["shafts"][number]), id: "b", position: [0, 0, 35] },
+      { ...(doc.shafts[0] as Automa["shafts"][number]), id: "c", position: [0, 39, 35] },
+    );
+    doc.transmissions.push(
+      {
+        id: "g1",
+        kind: "spur_pair",
+        driver_shaft_id: "a",
+        driven_shaft_id: "b",
+        axial_position: 0,
+        design_mode: "from_teeth",
+        module: 1,
+        teeth_driver: 17,
+        teeth_driven: 53,
+        profile_shift_driver: 0,
+        profile_shift_driven: 0,
+        pressure_angle_deg: 20,
+        face_width: 4,
+      },
+      {
+        id: "g2",
+        kind: "spur_pair",
+        driver_shaft_id: "b",
+        driven_shaft_id: "c",
+        axial_position: 10,
+        design_mode: "from_teeth",
+        module: 1,
+        teeth_driver: 19,
+        teeth_driven: 59,
+        profile_shift_driver: 0,
+        profile_shift_driven: 0,
+        pressure_angle_deg: 20,
+        face_width: 4,
+      },
+    );
+    doc.mechanisms = [
+      {
+        ...common,
+        id: "m",
+        shaft_id: "c",
+        kind: "scotch_yoke",
+        crank_radius: 5,
+        direction: [1, 0],
+      },
+    ];
+    doc.motions = [
+      {
+        id: "s",
+        target: { mechanism_id: "m", member: "slider" },
+        kind: "translate",
+        params: { amplitude_mm: 10, period_deg: 360 },
+      },
+    ];
+    const report = analyzeProject(doc);
+    expect(report.issues.map((i) => i.code)).toContain("machine_period_too_long");
+    expect(report.issues.map((i) => i.code)).toContain("motion_sampling_capped");
+    expect(report.derived?.motions[0]?.status).toBe("ok");
+  });
+
+  it("chiavi miste scalari/punti: nessun NaN; grafo fallito: nessun falso motion_keys_coverage", () => {
+    const doc = example();
+    // Chiavi miste (già errore strutturale) non devono produrre NaN in analyzeMotions.
+    doc.motions[0] = {
+      id: "mixed",
+      target: { mechanism_id: "leg_4bar", member: "rocker" },
+      kind: "oscillate",
+      keys: [
+        { theta_deg: 0, value: 90 },
+        { theta_deg: 720, value: [1, 2] },
+      ],
+    };
+    const rMixed = analyzeProject(doc);
+    expect(rMixed.derived?.motions[0]?.status).toBe("unavailable");
+
+    // Grafo non valido (albero principale senza drive): non segnala falso motion_keys_coverage.
+    const broken = example();
+    broken.drives[0] = { ...(broken.drives[0] as Automa["drives"][number]), shaft_id: "shaft_cam" };
+    broken.transmissions = [];
+    const rBroken = analyzeProject(broken);
+    expect(rBroken.issues.map((i) => i.code)).toContain("shaft_not_driven");
+    expect(rBroken.issues.map((i) => i.code)).not.toContain("motion_keys_coverage");
+  });
 });

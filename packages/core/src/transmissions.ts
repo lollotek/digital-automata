@@ -15,6 +15,7 @@ import {
   spurLayout,
 } from "./gears/layout";
 import {
+  isSpurBacklashValid,
   MIN_CONTACT_RATIO,
   MIN_CONTACT_RATIO_ERROR,
   MIN_TIP_THICKNESS_MODULE,
@@ -132,7 +133,8 @@ function checkSpur(
       `"${t.id}": interasse ${fmt(g.centerDistance)} mm, ma gli alberi distano ${fmt(layout.shaftDistance)} mm: ${hint}`,
     );
   }
-  checkGearTeeth(t.id, ["motrice", "condotta"], g.gears, t.module, warning, error);
+  const backlash = effectiveTolerance(doc, t.id, "gear_backlash_circular", "gear_mesh");
+  checkGearTeeth(t.id, ["motrice", "condotta"], g.gears, t.module, backlash, warning, error);
   checkContactRatio(t.id, g.contactRatio, warning, error);
   out.derived.push({
     id: t.id,
@@ -144,7 +146,7 @@ function checkSpur(
     contact_ratio: g.contactRatio,
     tip_radius: [g.gears[0].tipRadius, g.gears[1].tipRadius],
     root_radius: [g.gears[0].rootRadius, g.gears[1].rootRadius],
-    backlash_circular: effectiveTolerance(doc, t.id, "gear_backlash_circular", "gear_mesh"),
+    backlash_circular: backlash,
   });
 }
 
@@ -212,6 +214,7 @@ function checkGearTeeth(
   names: readonly [string, string],
   gears: readonly [SpurGearGeometry, SpurGearGeometry],
   m: number,
+  backlashCircular: number,
   warning: (code: string, message: string) => void,
   error: (code: string, message: string) => void,
 ): void {
@@ -232,6 +235,12 @@ function checkGearTeeth(
       warning(
         "gear_tip_thin",
         `"${id}": spessore in testa della ruota ${name} ${fmt(gear.tipThickness)} mm (< ${MIN_TIP_THICKNESS_MODULE}·m)`,
+      );
+    }
+    if (!isSpurBacklashValid(gear, backlashCircular / 2)) {
+      error(
+        "gear_backlash_invalid",
+        `"${id}": gioco circolare ${fmt(backlashCircular)} mm incompatibile con i denti della ruota ${name}`,
       );
     }
   });

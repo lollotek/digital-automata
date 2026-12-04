@@ -39,7 +39,12 @@ console.log(`PWA     http://127.0.0.1:${ports.web}`);
 console.log(`Backend http://127.0.0.1:${ports.api}/api/health\n`);
 
 const children = procs.map(({ label, cmd, args, cwd }) => {
-  const child = spawn(cmd, args, { cwd, env, stdio: ["ignore", "pipe", "pipe"] });
+  const child = spawn(cmd, args, {
+    cwd,
+    env,
+    detached: process.platform !== "win32",
+    stdio: ["ignore", "pipe", "pipe"],
+  });
   const prefix = (chunk) =>
     chunk
       .toString()
@@ -49,6 +54,10 @@ const children = procs.map(({ label, cmd, args, cwd }) => {
       .join("\n");
   child.stdout.on("data", (c) => console.log(prefix(c)));
   child.stderr.on("data", (c) => console.error(prefix(c)));
+  child.on("error", (err) => {
+    console.error(`[${label}] errore avvio: ${err.message}`);
+    shutdown(1);
+  });
   child.on("exit", (code) => {
     console.log(`[${label}] terminato (${code})`);
     shutdown(code ?? 0);
@@ -61,10 +70,17 @@ function shutdown(code) {
   if (stopping) return;
   stopping = true;
   for (const c of children) {
-    if (c.exitCode !== null) continue;
-    // Su Windows kill() non raggiunge i processi figli (es. il reloader di uvicorn).
-    if (process.platform === "win32") spawnSync("taskkill", ["/pid", String(c.pid), "/T", "/F"]);
-    else c.kill("SIGTERM");
+    if (c.exitCode !== null || c.pid === undefined) continue;
+    // Termina l'intero albero di processi (es. il reloader di uvicorn).
+    if (process.platform === "win32") {
+      spawnSync("taskkill", ["/pid", String(c.pid), "/T", "/F"]);
+    } else {
+      try {
+        process.kill(-c.pid, "SIGTERM");
+      } catch {
+        c.kill("SIGTERM");
+      }
+    }
   }
   process.exitCode = code;
 }

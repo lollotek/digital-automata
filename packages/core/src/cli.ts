@@ -17,7 +17,14 @@ const STATUS = {
 } as const;
 
 const args = process.argv.slice(2);
-const asJson = args.includes("--json");
+const flags = args.filter((a) => a.startsWith("--"));
+const unknownFlags = flags.filter((f) => f !== "--json");
+if (unknownFlags.length > 0) {
+  console.error(`Opzione sconosciuta: ${unknownFlags.join(", ")}`);
+  console.error("Uso: pnpm validate <file.automa.json> [altri file] [--json]");
+  process.exit(2);
+}
+const asJson = flags.includes("--json");
 const files = args.filter((a) => !a.startsWith("--"));
 // pnpm esegue lo script dalla radice: i percorsi relativi partono dalla cartella
 // da cui è stato lanciato il comando (INIT_CWD), se disponibile.

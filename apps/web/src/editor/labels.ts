@@ -117,6 +117,7 @@ export const FIELD_LABELS: Record<string, string> = {
   min: "Minimo",
   max: "Massimo",
   box: "Volume",
+  simulation_overrides: "Soglie del progetto",
 };
 
 export const labelFor = (key: string): string => FIELD_LABELS[key] ?? key.replaceAll("_", " ");

@@ -3,7 +3,7 @@
 // Non blocca mai: se il formatter fallisce, l'errore emergerà comunque in `pnpm check`.
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { join, relative } from "node:path";
+import { isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
@@ -17,16 +17,18 @@ try {
 } catch {
   process.exit(0);
 }
-if (!file || !existsSync(file)) process.exit(0);
+if (!file) process.exit(0);
+const abs = resolve(root, file);
+if (!existsSync(abs)) process.exit(0);
 
-const rel = relative(root, file);
-if (rel.startsWith("..")) process.exit(0); // fuori dal repository
+const rel = relative(root, abs);
+if (rel.startsWith("..") || isAbsolute(rel)) process.exit(0); // fuori dal repository
 
-if (/\.(m?[jt]sx?|cjs|jsonc?|css)$/.test(file) && !/[\\/]generated[\\/]/.test(file)) {
+if (/\.(m?[jt]sx?|cjs|jsonc?|css)$/.test(abs) && !/[\\/]generated[\\/]/.test(abs)) {
   const biome = join(root, "node_modules/@biomejs/biome/bin/biome");
-  spawnSync(process.execPath, [biome, "format", "--write", file], { cwd: root, stdio: "ignore" });
-} else if (/\.py$/.test(file) && rel.replace(/\\/g, "/").startsWith("backend/")) {
-  spawnSync("uv", ["--directory", "backend", "run", "ruff", "format", file], {
+  spawnSync(process.execPath, [biome, "format", "--write", abs], { cwd: root, stdio: "ignore" });
+} else if (/\.py$/.test(abs) && rel.replace(/\\/g, "/").startsWith("backend/")) {
+  spawnSync("uv", ["--directory", "backend", "run", "ruff", "format", abs], {
     cwd: root,
     stdio: "ignore",
   });

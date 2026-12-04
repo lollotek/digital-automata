@@ -43,7 +43,7 @@ function fail(message) {
 function worktrees() {
   const out = git(["worktree", "list", "--porcelain"], process.cwd());
   return out
-    .split(/\n\n+/)
+    .split(/\r?\n\r?\n+/)
     .map((block) => {
       const path = /^worktree (.+)$/m.exec(block)?.[1];
       const branch = /^branch refs\/heads\/(.+)$/m.exec(block)?.[1] ?? null;
@@ -112,11 +112,13 @@ async function create() {
 function remove() {
   if (!name) fail("Uso: pnpm wt:rm <nome> [--type feat] [--delete-branch]");
   const byDir = layout(values.type, name);
+  const norm = (p) =>
+    process.platform === "win32" ? p.replace(/\\/g, "/").toLowerCase() : p.replace(/\\/g, "/");
   const match =
-    worktrees().find((w) => w.path.replace(/\\/g, "/") === byDir.dir.replace(/\\/g, "/")) ??
+    worktrees().find((w) => norm(w.path) === norm(byDir.dir)) ??
     worktrees().find((w) => w.branch === name || w.branch === byDir.branch);
   if (!match) fail(`nessun worktree per "${name}"`);
-  if (match.path === worktrees()[0].path) fail("non rimuovo il checkout principale");
+  if (norm(match.path) === norm(worktrees()[0].path)) fail("non rimuovo il checkout principale");
 
   git(["worktree", "remove", match.path], process.cwd());
   console.log(`✔ Rimosso ${match.path}`);

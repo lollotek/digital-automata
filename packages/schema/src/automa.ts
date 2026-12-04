@@ -344,8 +344,11 @@ export const MECHANISM_MEMBERS: Record<string, readonly string[]> = {
   slotted_lever: ["lever"],
   four_bar: ["crank", "coupler", "coupler_point", "rocker"],
   radial_cam: ["follower"],
-  multi_phase_wave: [], // `segment_<n>`, verificato a parte
+  multi_phase_wave: [], // `segment_<n>`, verificato con `WAVE_SEGMENT_RE`
 };
+
+/** Pattern dei membri d'uscita di `multi_phase_wave` (`segment_0`, `segment_1`, … senza zeri iniziali). */
+export const WAVE_SEGMENT_RE = /^segment_(0|[1-9]\d*)$/;
 
 /** Membri collegabili delle trasmissioni. */
 export const TRANSMISSION_MEMBERS: Record<string, readonly string[]> = {

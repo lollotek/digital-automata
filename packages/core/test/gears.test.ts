@@ -286,3 +286,32 @@ describe("coppia conica a 90°", () => {
     ).toBe(true);
   });
 });
+
+describe("golden: profilo ruota cilindrica (D008)", () => {
+  it("mantiene stabile il contorno del pignone 18 denti m=1,25 con gioco 0,09 mm", () => {
+    const g = spurPairGeometry({
+      module: 1.25,
+      pressureAngleDeg: 20,
+      teeth: [18, 36],
+      profileShift: [0, 0],
+    });
+    const pts = spurGearProfile(g.gears[0], { backlash: 0.09 });
+    let area = 0;
+    for (let i = 0; i < pts.length; i++) {
+      const [x1, y1] = pts[i] as [number, number];
+      const [x2, y2] = pts[(i + 1) % pts.length] as [number, number];
+      area += x1 * y2 - x2 * y1;
+    }
+    area /= 2;
+    const roundPt = (p: [number, number] | undefined) =>
+      p ? [Number(p[0].toFixed(6)), Number(p[1].toFixed(6))] : null;
+
+    expect(pts).toHaveLength(756);
+    expect(area).toBeCloseTo(381.979053, 5);
+    expect(roundPt(pts[0])).toEqual([9.640856, -0.949503]);
+    expect(roundPt(pts[18])).toEqual([12.498586, -0.188013]);
+    expect(roundPt(pts[20])).toEqual([12.498586, 0.188013]);
+    expect(roundPt(pts[pts.length / 2])).toEqual([-9.640856, 0.949503]);
+    expect(roundPt(pts[pts.length - 1])).toEqual([9.597585, -1.31682]);
+  });
+});

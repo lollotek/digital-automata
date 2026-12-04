@@ -1,7 +1,9 @@
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
-    "types": ["node"]
+    // Lo schema gira anche nella PWA: niente tipi di Node nei moduli di libreria.
+    "types": []
   },
-  "include": ["src", "test"]
+  "include": ["src", "types"],
+  "exclude": ["src/generate.ts"]
 }

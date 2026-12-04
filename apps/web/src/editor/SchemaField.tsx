@@ -164,6 +164,7 @@ export function SchemaField({ ctx, schema: raw, value, path, fieldKey, parent }:
           variant="ghost"
           size="sm"
           className="h-7 px-2 text-xs"
+          aria-label={`Aggiungi ${label.toLowerCase()}`}
           onClick={() => edit(defaultFor(schema, fieldKey))}
         >
           <Plus className="size-3" />
@@ -336,8 +337,21 @@ export function SchemaField({ ctx, schema: raw, value, path, fieldKey, parent }:
       }
       return (
         <fieldset className="grid gap-2 rounded-md border border-rule p-2">
-          <legend title={fieldKey} className="px-1 text-sm font-medium text-ink">
+          <legend
+            title={fieldKey}
+            className="flex items-center gap-1 px-1 text-sm font-medium text-ink"
+          >
             {label}
+            {onRemove && (
+              <button
+                type="button"
+                onClick={onRemove}
+                className="rounded p-0.5 text-ink-soft hover:text-alarm"
+                aria-label={`Togli ${label.toLowerCase()}`}
+              >
+                <X className="size-3" />
+              </button>
+            )}
           </legend>
           <FieldIssues list={issues} />
           {arr.map((item, i) => {
@@ -495,6 +509,18 @@ function ObjectFields({
     // La diagnostica dell'elemento intero la mostra l'editor in alto.
     return (
       <div className="grid gap-2">
+        {!nested && onRemove && (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="h-7 justify-self-end px-2 text-xs text-ink-soft hover:text-alarm"
+            onClick={onRemove}
+            aria-label={`Togli ${labelFor(fieldKey).toLowerCase()}`}
+          >
+            <X className="size-3" />
+            Togli sezione
+          </Button>
+        )}
         {nested && <FieldIssues list={issues} />}
         {fields}
       </div>

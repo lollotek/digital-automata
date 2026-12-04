@@ -10,8 +10,8 @@ description: Verifica visiva della PWA di Digital Automata con screenshot. Da us
 2. Per guardare l'interfaccia, avvia `pnpm dev` in background (o nel pannello Terminale) e apri `http://127.0.0.1:<WEB_PORT>` nel browser integrato (porta in `.env.local`, predefinita 5173). In alternativa usa uno script Playwright che salva screenshot nella cartella temporanea della sessione, mai nel repository.
 
 3. Controlla in particolare:
-   - stile line-art: sfondo bianco, linee sottili, nessuna ombreggiatura (spec.md §3.5);
-   - spigoli nascosti secondo le Impostazioni (D010): `dashed_translucent` di default;
+   - editor dei parametri, albero del progetto, pannello diagnostica/derivati e timeline (scrub, riproduzione, marcatori, grafici voluto/ottenuto);
+   - vista 2D SVG per piano (meccanismi planari, traiettoria del punto di biella, ruote cilindriche con evolvente) e, da M3, viewport 3D line-art su sfondo bianco con spigoli nascosti `dashed_translucent` di default (D010, `spec.md` §3.5);
    - testi in italiano, nessun elemento tagliato a 1280×760;
    - nessun errore in console.
 
