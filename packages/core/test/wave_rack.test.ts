@@ -10,6 +10,7 @@ import {
   type MultiPhaseWave,
   motionSeries,
   rackDisplacement,
+  rackMeshPhaseOffset,
   rackPinionGeometry,
   rackProfile2D,
   rackTotalTravel,
@@ -115,6 +116,7 @@ describe("onde multi-fase (multi_phase_wave)", () => {
     const rBad = analyzeProject(doc);
     expect(rBad.valid).toBe(false);
     expect(rBad.issues.map((i) => i.code)).toContain("four_bar_not_closing");
+    expect(rBad.issues.find((i) => i.code === "four_bar_not_closing")?.path).toMatch(/\.stage$/);
     expect(rBad.derived?.mechanisms.find((m) => m.id === "tail_wave")?.status).toBe("not_closing");
   });
 
@@ -177,6 +179,23 @@ describe("pignone-cremagliera (rack_pinion)", () => {
     });
     expect(gs.pitchLineDistance).toBeCloseTo(12 + 1, 9);
     expect(gs.pinion.undercut).toBe(false);
+
+    // Caso limite x > 1: il tratto di approccio viene limitato a 0 senza sottrarre dal recesso
+    const gx = rackPinionGeometry({
+      module: 1,
+      pressureAngleDeg: 20,
+      teethPinion: 20,
+      profileShiftPinion: 1.2,
+      rackLength: 80,
+    });
+    expect(gx.contactRatio).toBeGreaterThan(0);
+
+    // Allineamento di fase pignone-cremagliera per z mod 4 ∈ {0, 1, 2, 3}
+    const p = Math.PI * 2;
+    expect(rackMeshPhaseOffset(20, 2)).toBeCloseTo(0.5 * p, 9);
+    expect(rackMeshPhaseOffset(17, 2)).toBeCloseTo(-0.25 * p, 9);
+    expect(rackMeshPhaseOffset(18, 2)).toBeCloseTo(0, 9);
+    expect(rackMeshPhaseOffset(19, 2)).toBeCloseTo(0.25 * p, 9);
   });
 
   it("profilo 2D della cremagliera chiuso, nei limiti di rack_length e con denti verso il pignone", () => {

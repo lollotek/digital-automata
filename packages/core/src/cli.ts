@@ -57,6 +57,7 @@ for (const file of files) {
       transmissions: _transmissions,
       mechanisms: _mechanisms,
       motions: _motions,
+      gravity: _gravity,
       ...rest
     } = report;
     reports.push({ file, ...rest });
@@ -126,6 +127,15 @@ for (const file of files) {
           : `, escursione ${round(mo.amplitude_desired)}${unit} → ${round(mo.amplitude_obtained ?? 0)}${unit}`;
       console.log(
         `    moto ${mo.id}: scostamento max ${round(mo.max_deviation)}${unit} a θ = ${round(mo.theta_deg ?? 0)}°${amp}`,
+      );
+    }
+    for (const g of d.gravity) {
+      const lim =
+        g.max_rpm_crank === null
+          ? "illimitato"
+          : `max ${round(g.max_rpm_crank)} rpm (${round(g.max_rpm_crank_with_margin ?? 0)} rpm con margine)`;
+      console.log(
+        `    gravità ${g.mechanism_id}: richiesti ${round(g.required_accel_mm_s2)} mm/s² (g utile ${round(g.effective_gravity_mm_s2)} mm/s²), ${lim}`,
       );
     }
   }
