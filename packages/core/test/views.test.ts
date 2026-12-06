@@ -30,9 +30,11 @@ describe("curve dei moti", () => {
     expect(Math.max(...deviations)).toBeCloseTo(derived?.max_deviation ?? -1, 12);
   });
 
-  it("moti non valutabili: membro di una camma (M2) o meccanismo disattivato", () => {
+  it("moti valutabili (camma) e non valutabili (meccanismo disattivato)", () => {
     const head = doc.motions.find((m) => m.id === "head_lift");
-    expect(head && motionSeries(doc, graph, head)).toBeNull();
+    const headSeries = head ? motionSeries(doc, graph, head) : null;
+    expect(headSeries).not.toBeNull();
+    expect(headSeries?.unit).toBe("mm");
     const leg = doc.mechanisms.find((m) => m.id === "leg_4bar");
     if (leg) leg.enabled = false;
     const swing = doc.motions.find((m) => m.id === "leg_swing");

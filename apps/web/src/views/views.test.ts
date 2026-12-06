@@ -166,7 +166,7 @@ describe("timeline", () => {
   it("tracce dei moti: curve solo per i moti valutabili", () => {
     const tracks = motionTracks(analyzeProject(example()));
     expect(tracks.map((t) => [t.id, t.series !== null])).toEqual([
-      ["head_lift", false],
+      ["head_lift", true],
       ["leg_swing", true],
     ]);
     expect(tracks[1]?.series?.thetas.at(-1)).toBe(720);

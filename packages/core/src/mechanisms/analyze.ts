@@ -7,6 +7,8 @@
  * proprio `axis`, cioè da `+u` verso `+v` nel piano.
  */
 import { type Automa, DEFAULT_SETTINGS } from "@da/schema";
+import { analyzeRadialCam, type CamDerived } from "../cams/analyze";
+import { type CamFollowerPose, solveRadialCam } from "../cams/profile";
 import type { Diagnostic } from "../diagnostics";
 import type { KinematicGraph } from "../graph";
 import { toNumber } from "../rational";
@@ -58,11 +60,12 @@ export interface MemberRange {
 export interface MechanismDerived {
   id: string;
   kind: Mechanism["kind"];
-  /** `pending`: tipo risolto in M2 (camme, onde); `disabled`: `enabled: false`. */
+  /** `pending`: tipo risolto nei passi successivi di M2 (onde); `disabled`: `enabled: false`. */
   status: "ok" | "not_closing" | "not_driven" | "disabled" | "pending";
   /** Escursione dei membri a valore scalare su un giro della manovella. */
   members: Record<string, MemberRange>;
   four_bar?: FourBarDerived;
+  radial_cam?: CamDerived;
 }
 
 export interface MechanismsAnalysis {
@@ -73,12 +76,17 @@ export interface MechanismsAnalysis {
 export interface MechanismOptions {
   /** Soglia predefinita dell'angolo di trasmissione (Impostazioni); il progetto prevale. */
   transmissionAngleMinDeg?: number;
+  /** Soglia predefinita di avviso dell'angolo di pressione delle camme (Impostazioni). */
+  pressureAngleWarnDeg?: number;
+  /** Soglia predefinita critica dell'angolo di pressione delle camme (Impostazioni). */
+  pressureAngleCriticalDeg?: number;
 }
 
 export const MECHANISM_RULES = [
   "4-bar: chiusura su tutto il giro, angolo di trasmissione, punto di cambio ramo",
   "biella-manovella e glifo oscillante: chiusura e lunghezza della leva",
   "eccentrico: collare che contiene l'albero",
+  "camma radiale: chiusura del cedente, angolo di pressione sulle corse spinte, raggio di curvatura",
 ] as const;
 
 /** Passo di campionamento della manovella per le escursioni dei membri (gradi). */
@@ -141,6 +149,14 @@ export function analyzeMechanisms(
     doc.simulation_overrides?.transmission_angle_min_deg ??
     options.transmissionAngleMinDeg ??
     DEFAULT_SETTINGS.simulation.transmission_angle_min_deg;
+  const pressureWarn =
+    doc.simulation_overrides?.pressure_angle_warn_deg ??
+    options.pressureAngleWarnDeg ??
+    DEFAULT_SETTINGS.simulation.pressure_angle_warn_deg;
+  const pressureCrit =
+    doc.simulation_overrides?.pressure_angle_critical_deg ??
+    options.pressureAngleCriticalDeg ??
+    DEFAULT_SETTINGS.simulation.pressure_angle_critical_deg;
 
   doc.mechanisms.forEach((m, i) => {
     const path = `mechanisms[${i}]`;
@@ -148,6 +164,25 @@ export function analyzeMechanisms(
     out.derived.push(derived);
     if (!m.enabled) {
       derived.status = "disabled";
+      return;
+    }
+    if (m.kind === "radial_cam") {
+      const shaft = graph.shafts.get(m.shaft_id);
+      if (!shaft) {
+        derived.status = "not_driven";
+        return;
+      }
+      const res = analyzeRadialCam(m, toNumber(shaft.ratio), path, {
+        pressureAngleWarnDeg: pressureWarn,
+        pressureAngleCriticalDeg: pressureCrit,
+      });
+      out.diagnostics.push(...res.diagnostics);
+      derived.radial_cam = res.derived;
+      if (!res.closes) {
+        derived.status = "not_closing";
+        return;
+      }
+      if (res.memberRange) derived.members = { follower: res.memberRange };
       return;
     }
     if (!isPlanar(m)) {
@@ -340,8 +375,10 @@ export interface MechanismState {
   frame: PlaneFrame | null;
   /** Angolo di manovella (gradi), `null` se l'albero non è mosso dal drive principale. */
   crankAngleDeg: number | null;
-  /** `null` per i meccanismi disattivati, non mossi o risolti in M2. */
+  /** `null` per i meccanismi disattivati, non mossi o non planari. */
   pose: PlanarPose | null;
+  /** Posa del cedente di una `radial_cam` (`null` per gli altri tipi o se non valutabile). */
+  camPose?: CamFollowerPose | null;
 }
 
 export function evaluateMechanisms(
@@ -351,13 +388,15 @@ export function evaluateMechanisms(
 ): MechanismState[] {
   return doc.mechanisms.map((m) => {
     const phi = crankAngleDeg(graph, m, thetaDeg);
-    const solvable = m.enabled && isPlanar(m) && phi !== null;
+    const solvablePlanar = m.enabled && isPlanar(m) && phi !== null;
+    const solvableCam = m.enabled && m.kind === "radial_cam" && phi !== null;
     return {
       id: m.id,
       kind: m.kind,
       frame: mechanismPlane(doc, m),
       crankAngleDeg: phi,
-      pose: solvable ? solvePlanar(m, phi) : null,
+      pose: solvablePlanar ? solvePlanar(m, phi) : null,
+      ...(m.kind === "radial_cam" ? { camPose: solvableCam ? solveRadialCam(m, phi) : null } : {}),
     };
   });
 }

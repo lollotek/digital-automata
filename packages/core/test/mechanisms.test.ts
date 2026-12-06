@@ -80,13 +80,13 @@ describe("4-bar dell'esempio (docs/schema_json.md §4.1)", () => {
     expect(swing?.amplitude_obtained).toBeCloseTo(43.22, 1);
   });
 
-  it("camme e onde restano in sospeso (M2), i disattivati sono segnalati", () => {
+  it("camma e 4-bar risultano ok, i disattivati sono segnalati", () => {
     const status = Object.fromEntries(
       (report.derived?.mechanisms ?? []).map((m) => [m.id, m.status]),
     );
-    expect(status).toEqual({ cam_head: "pending", leg_4bar: "ok", tail_wave: "disabled" });
-    expect(report.derived?.motions.find((m) => m.id === "head_lift")?.status).toBe("pending");
-    expect(report.notYetChecked.join(" ")).not.toMatch(/4-bar/);
+    expect(status).toEqual({ cam_head: "ok", leg_4bar: "ok", tail_wave: "disabled" });
+    expect(report.derived?.motions.find((m) => m.id === "head_lift")?.status).toBe("ok");
+    expect(report.notYetChecked.join(" ")).not.toMatch(/4-bar|camme/);
   });
 
   it("valutazione a θ: alberi, pose dei meccanismi planari, null per gli altri", () => {
@@ -574,7 +574,7 @@ describe("casi limite", () => {
       doc.mechanisms[0].follower = {
         motion: "oscillating",
         contact: "roller",
-        roller_radius: 3,
+        roller_radius: 2,
         pivot: [25, 0],
         arm_length: 28,
         assembly_branch: "open",
@@ -608,8 +608,9 @@ describe("casi limite", () => {
       params: { amplitude_mm: 20 },
     });
     const r = analyzeProject(doc);
+    expect(r.issues.filter((i) => i.severity === "error")).toEqual([]);
     expect(r.valid).toBe(true);
-    expect(r.derived?.motions[0]).toMatchObject({ id: "head_osc", status: "pending", unit: "deg" });
+    expect(r.derived?.motions[0]).toMatchObject({ id: "head_osc", status: "ok", unit: "deg" });
     expect(r.derived?.motions[2]).toMatchObject({ id: "rack_move", status: "pending", unit: "mm" });
 
     // 3. Onda 4-bar senza coupler_point → angolo; con coupler_point → path.

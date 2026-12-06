@@ -44,8 +44,7 @@ export const CHECKED_RULES = [
 
 /** Regole di schema_json.md §5 non ancora implementate nel core. */
 export const PENDING_RULES = [
-  "camme radiali e onde multi-fase, moti dei loro membri (M2)",
-  "angolo di pressione e raggio di curvatura delle camme (M2)",
+  "onde multi-fase e moti dei loro segmenti (M2)",
   "pignone-cremagliera (M2)",
   "verifiche di gravità e membri con grado di libertà residuo (M2)",
   "volumi, zone vietate, aperture e collisioni (M4)",

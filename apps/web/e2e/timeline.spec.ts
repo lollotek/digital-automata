@@ -87,12 +87,16 @@ test.describe("timeline e vista 2D (criterio di completamento M1)", () => {
     );
   });
 
-  test("selezionare un elemento apre il suo piano; camme e onde in sospeso", async ({ page }) => {
+  test("selezionare un elemento apre il suo piano; disegno delle camme in sospeso", async ({
+    page,
+  }) => {
     await openExample(page);
     await page.getByTestId("tree-mechanisms-0").click();
     await expect(page.getByTestId("plane-view")).toHaveAttribute("data-plane", "m:cam_head");
     await expect(page.getByTestId("plane-note")).toContainText("M2");
-    await expect(page.getByTestId("motion-label-head_lift")).toContainText("M2");
+    // Il moto della camma è valutato dal core: curva e scostamento come per i meccanismi planari.
+    await expect(page.getByTestId("motion-label-head_lift")).toContainText("scarto max");
+    await expect(page.getByTestId("motion-chart-head_lift")).toBeVisible();
     await expect(page.getByTestId("motion-chart-leg_swing")).toBeVisible();
   });
 

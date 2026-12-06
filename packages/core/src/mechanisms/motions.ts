@@ -10,6 +10,7 @@
  *   `ottenuto − ottenuto(0)` (`rotate`).
  */
 import { type Automa, WAVE_SEGMENT_RE } from "@da/schema";
+import { solveRadialCam } from "../cams/profile";
 import type { Diagnostic } from "../diagnostics";
 import type { KinematicGraph } from "../graph";
 import { toNumber } from "../rational";
@@ -260,7 +261,7 @@ export function analyzeMotions(doc: Automa, graph: KinematicGraph): MotionsAnaly
     const mid = target.mechanism_id;
     const m = doc.mechanisms.find((x) => x.id === mid);
     if (!m) return; // riferimento già segnalato dallo schema
-    if (!(PLANAR_KINDS as readonly string[]).includes(m.kind)) {
+    if (!(PLANAR_KINDS as readonly string[]).includes(m.kind) && m.kind !== "radial_cam") {
       derived.status = "pending";
       return;
     }
@@ -361,10 +362,11 @@ export function motionSeries(doc: Automa, graph: KinematicGraph, mo: Motion): Mo
   if (!("mechanism_id" in target)) return null;
   const mid = target.mechanism_id;
   const m = doc.mechanisms.find((x) => x.id === mid);
-  if (!m || !(PLANAR_KINDS as readonly string[]).includes(m.kind)) return null;
+  const isPlanar = m !== undefined && (PLANAR_KINDS as readonly string[]).includes(m.kind);
+  const isCam = m?.kind === "radial_cam";
+  if (!m || (!isPlanar && !isCam)) return null;
   const shaft = graph.shafts.get(m.shaft_id);
   if (!m.enabled || !shaft) return null;
-  const planar = m as Extract<typeof m, { kind: PlanarKind }>;
 
   const period = graph.machinePeriodDeg ?? 360;
   const step = Math.min(
@@ -379,9 +381,18 @@ export function motionSeries(doc: Automa, graph: KinematicGraph, mo: Motion): Mo
   let prev: number | undefined;
   for (const theta of thetas) {
     const phi = crankAngleDeg(graph, m, theta) as number;
-    const member = solvePlanar(planar, phi).members[mo.target.member];
-    if (!member) return null; // il meccanismo non si chiude a questo angolo
-    let value = member.value;
+    let value: number | V2;
+    if (isCam) {
+      if (mo.target.member !== "follower") return null;
+      const pose = solveRadialCam(m, phi);
+      if (!pose.valid) return null;
+      value = pose.value;
+    } else {
+      const planar = m as Extract<typeof m, { kind: PlanarKind }>;
+      const member = solvePlanar(planar, phi).members[mo.target.member];
+      if (!member) return null; // il meccanismo non si chiude a questo angolo
+      value = member.value;
+    }
     if (typeof value === "number" && expected === "angle") {
       value = prev === undefined ? value : unwrapDeg(prev, value);
       prev = value;
