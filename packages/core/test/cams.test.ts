@@ -103,9 +103,8 @@ describe("camma dell'esempio (docs/schema_json.md §4.1)", () => {
     expect(derived?.status).toBe("ok");
     expect(derived?.members.follower).toEqual({ min: 0, max: 6, unit: "mm" });
     expect(derived?.radial_cam?.lift_range).toEqual([0, 6]);
-    // §4.1: angolo di pressione max ≈ 17,5° (valore analitico esatto ≈ 17,67° poco prima di metà salita)
-    expect(derived?.radial_cam?.max_pressure_angle_deg).toBeGreaterThan(17.4);
-    expect(derived?.radial_cam?.max_pressure_angle_deg).toBeLessThan(17.8);
+    // §4.1: angolo di pressione max ≈ 17,7° (valore analitico ≈ 17,66° poco prima di metà salita)
+    expect(derived?.radial_cam?.max_pressure_angle_deg).toBeCloseTo(17.66, 1);
     // La salita è a φ ∈ [90°, 180°], quindi θ ∈ [180°, 360°]
     expect(derived?.radial_cam?.max_pressure_angle_theta_deg).toBeGreaterThan(180);
     expect(derived?.radial_cam?.max_pressure_angle_theta_deg).toBeLessThan(360);
@@ -367,6 +366,26 @@ describe("diagnostica delle camme (schema_json.md §5.4)", () => {
     const rOsc = analyzeRadialCam(badOsc, 1, "mechanisms[0]", opts);
     expect(rOsc.closes).toBe(false);
     expect(rOsc.diagnostics.map((d) => d.code)).toEqual(["cam_follower_not_closing"]);
+
+    // Cedente piatto oscillante che supera γ = 90° → cam_follower_not_closing
+    const flatOver90 = makeCam({
+      base_radius: 14,
+      follower: {
+        motion: "oscillating",
+        contact: "flat",
+        pivot: [20, 0], // gamma0 = asin(14/20) ≈ 44,4°
+        arm_length: 30,
+        assembly_branch: "open",
+        return: "gravity",
+      },
+      phases: [
+        { from_deg: 0, to_deg: 180, law: "cycloidal", to_lift: 50 }, // 44,4° + 50° > 90°
+        { from_deg: 180, to_deg: 360, law: "cycloidal", to_lift: 0 },
+      ],
+    });
+    const rFlat90 = analyzeRadialCam(flatOver90, 1, "mechanisms[0]", opts);
+    expect(rFlat90.closes).toBe(false);
+    expect(rFlat90.diagnostics.map((d) => d.code)).toEqual(["cam_follower_not_closing"]);
   });
 
   it("fase snap: rampa di scarico rapido senza falsi errori di pressione o curvatura", () => {

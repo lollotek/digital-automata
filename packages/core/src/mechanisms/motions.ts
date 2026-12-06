@@ -12,11 +12,13 @@
 import { type Automa, WAVE_SEGMENT_RE } from "@da/schema";
 import { solveRadialCam } from "../cams/profile";
 import type { Diagnostic } from "../diagnostics";
+import { rackDisplacement } from "../gears/rack";
 import type { KinematicGraph } from "../graph";
 import { toNumber } from "../rational";
 import { crankAngleDeg, unwrapDeg } from "./analyze";
 import type { V2 } from "./plane";
 import { PLANAR_KINDS, type PlanarKind, solvePlanar } from "./solvers";
+import { parseWaveSegmentIndex, solveWaveSegment } from "./wave";
 
 type Motion = Automa["motions"][number];
 type MotionKey = NonNullable<Motion["keys"]>[number];
@@ -255,15 +257,11 @@ export function analyzeMotions(doc: Automa, graph: KinematicGraph): MotionsAnaly
     if ("transmission_id" in target) {
       const tid = target.transmission_id;
       const t = doc.transmissions.find((x) => x.id === tid);
-      if (t?.kind === "rack_pinion") derived.status = "pending";
-      return;
-    }
-    const mid = target.mechanism_id;
-    const m = doc.mechanisms.find((x) => x.id === mid);
-    if (!m) return; // riferimento già segnalato dallo schema
-    if (!(PLANAR_KINDS as readonly string[]).includes(m.kind) && m.kind !== "radial_cam") {
-      derived.status = "pending";
-      return;
+      if (t?.kind !== "rack_pinion") return;
+    } else {
+      const mid = target.mechanism_id;
+      const m = doc.mechanisms.find((x) => x.id === mid);
+      if (!m) return; // riferimento già segnalato dallo schema
     }
     const series = motionSeries(doc, graph, mo);
     if (!series) return; // meccanismo disattivato, non mosso o che non si chiude: già segnalato
@@ -359,20 +357,50 @@ export function motionSeries(doc: Automa, graph: KinematicGraph, mo: Motion): Mo
     if (!complete) return null;
   }
   const target = mo.target;
-  if (!("mechanism_id" in target)) return null;
-  const mid = target.mechanism_id;
-  const m = doc.mechanisms.find((x) => x.id === mid);
-  const isPlanar = m !== undefined && (PLANAR_KINDS as readonly string[]).includes(m.kind);
-  const isCam = m?.kind === "radial_cam";
-  if (!m || (!isPlanar && !isCam)) return null;
-  const shaft = graph.shafts.get(m.shaft_id);
-  if (!m.enabled || !shaft) return null;
+  let shaftRatio: number;
+  let evalSample: (theta: number) => number | V2 | null;
+
+  if ("transmission_id" in target) {
+    const t = doc.transmissions.find((x) => x.id === target.transmission_id);
+    if (t?.kind !== "rack_pinion" || target.member !== "rack") return null;
+    const shaft = graph.shafts.get(t.driver_shaft_id);
+    if (!shaft) return null;
+    shaftRatio = toNumber(shaft.ratio);
+    evalSample = (theta) => rackDisplacement(t, shaftRatio, theta);
+  } else {
+    const m = doc.mechanisms.find((x) => x.id === target.mechanism_id);
+    if (!m?.enabled) return null;
+    const shaft = graph.shafts.get(m.shaft_id);
+    if (!shaft) return null;
+    shaftRatio = toNumber(shaft.ratio);
+    if (m.kind === "radial_cam") {
+      if (target.member !== "follower") return null;
+      evalSample = (theta) => {
+        const phi = crankAngleDeg(graph, m, theta) as number;
+        const pose = solveRadialCam(m, phi);
+        return pose.valid ? pose.value : null;
+      };
+    } else if (m.kind === "multi_phase_wave") {
+      const segIdx = parseWaveSegmentIndex(target.member, m.segment_count);
+      if (segIdx === null) return null;
+      evalSample = (theta) => {
+        const phi = crankAngleDeg(graph, m, theta) as number;
+        const seg = solveWaveSegment(m, phi, segIdx);
+        return seg.pose.closed && seg.output ? seg.output.value : null;
+      };
+    } else if ((PLANAR_KINDS as readonly string[]).includes(m.kind)) {
+      const planar = m as Extract<typeof m, { kind: PlanarKind }>;
+      evalSample = (theta) => {
+        const phi = crankAngleDeg(graph, m, theta) as number;
+        return solvePlanar(planar, phi).members[target.member]?.value ?? null;
+      };
+    } else {
+      return null;
+    }
+  }
 
   const period = graph.machinePeriodDeg ?? 360;
-  const step = Math.min(
-    doc.timeline.base_step_deg,
-    MAX_CRANK_STEP_DEG / Math.abs(toNumber(shaft.ratio)),
-  );
+  const step = Math.min(doc.timeline.base_step_deg, MAX_CRANK_STEP_DEG / Math.abs(shaftRatio));
   const rawSamples = Math.max(1, Math.ceil(period / step - 1e-9));
   const capped = rawSamples > MAX_MOTION_SAMPLES;
   const n = capped ? MAX_MOTION_SAMPLES : rawSamples;
@@ -380,19 +408,8 @@ export function motionSeries(doc: Automa, graph: KinematicGraph, mo: Motion): Mo
   const obtained: (number | V2)[] = [];
   let prev: number | undefined;
   for (const theta of thetas) {
-    const phi = crankAngleDeg(graph, m, theta) as number;
-    let value: number | V2;
-    if (isCam) {
-      if (mo.target.member !== "follower") return null;
-      const pose = solveRadialCam(m, phi);
-      if (!pose.valid) return null;
-      value = pose.value;
-    } else {
-      const planar = m as Extract<typeof m, { kind: PlanarKind }>;
-      const member = solvePlanar(planar, phi).members[mo.target.member];
-      if (!member) return null; // il meccanismo non si chiude a questo angolo
-      value = member.value;
-    }
+    let value = evalSample(theta);
+    if (value === null) return null; // il meccanismo non si chiude a questo angolo
     if (typeof value === "number" && expected === "angle") {
       value = prev === undefined ? value : unwrapDeg(prev, value);
       prev = value;

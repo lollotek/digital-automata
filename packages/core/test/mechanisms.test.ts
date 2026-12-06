@@ -611,7 +611,7 @@ describe("casi limite", () => {
     expect(r.issues.filter((i) => i.severity === "error")).toEqual([]);
     expect(r.valid).toBe(true);
     expect(r.derived?.motions[0]).toMatchObject({ id: "head_osc", status: "ok", unit: "deg" });
-    expect(r.derived?.motions[2]).toMatchObject({ id: "rack_move", status: "pending", unit: "mm" });
+    expect(r.derived?.motions[2]).toMatchObject({ id: "rack_move", status: "ok", unit: "mm" });
 
     // 3. Onda 4-bar senza coupler_point → angolo; con coupler_point → path.
     doc.mechanisms[2] = {

@@ -86,35 +86,59 @@ export function DerivedPanel({
   if (section === "transmissions" && d && id) {
     const t = d.transmissions.find((x) => x.id === id);
     if (t) {
-      rows.push(
-        <Item key="r" label="Rapporto">
-          {t.ratio}
-        </Item>,
-      );
-      if (t.kind === "spur_pair") {
+      if (t.kind === "rack_pinion") {
         rows.push(
-          <Item key="a" label="Interasse">
-            {fmt(t.center_distance, 3)} mm
+          <Item key="p" label="Passo">
+            {fmt(t.pitch, 3)} mm
           </Item>,
-          <Item key="aw" label="Angolo di lavoro">
-            {fmt(t.working_pressure_angle_deg)}°
+          <Item key="pl" label="Linea primitiva">
+            {fmt(t.pitch_line_distance, 3)} mm
           </Item>,
-          <Item key="ra" label="Raggi di testa">
-            {t.tip_radius.map((r) => fmt(r)).join(" / ")} mm
+          <Item key="ra" label="Raggio di testa">
+            {fmt(t.tip_radius)} mm
           </Item>,
           <Item key="j" label="Gioco">
             {fmt(t.backlash_circular, 3)} mm
           </Item>,
         );
+        if (t.total_travel !== null) {
+          rows.push(
+            <Item key="tr" label="Corsa sul periodo">
+              {fmt(t.total_travel)} mm
+            </Item>,
+          );
+        }
       } else {
         rows.push(
-          <Item key="R" label="Generatrice">
-            {fmt(t.cone_distance)} mm
-          </Item>,
-          <Item key="δ" label="Angoli primitivi">
-            {t.pitch_angle_deg.map((x) => fmt(x)).join("° / ")}°
+          <Item key="r" label="Rapporto">
+            {t.ratio}
           </Item>,
         );
+        if (t.kind === "spur_pair") {
+          rows.push(
+            <Item key="a" label="Interasse">
+              {fmt(t.center_distance, 3)} mm
+            </Item>,
+            <Item key="aw" label="Angolo di lavoro">
+              {fmt(t.working_pressure_angle_deg)}°
+            </Item>,
+            <Item key="ra" label="Raggi di testa">
+              {t.tip_radius.map((r) => fmt(r)).join(" / ")} mm
+            </Item>,
+            <Item key="j" label="Gioco">
+              {fmt(t.backlash_circular, 3)} mm
+            </Item>,
+          );
+        } else {
+          rows.push(
+            <Item key="R" label="Generatrice">
+              {fmt(t.cone_distance)} mm
+            </Item>,
+            <Item key="δ" label="Angoli primitivi">
+              {t.pitch_angle_deg.map((x) => fmt(x)).join("° / ")}°
+            </Item>,
+          );
+        }
       }
       rows.push(
         <Item key="ε" label="Ricoprimento">

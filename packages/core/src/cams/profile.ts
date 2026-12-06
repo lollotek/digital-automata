@@ -277,7 +277,7 @@ function evalOscillating(
     if (d <= cam.base_radius + EPS) return makeInvalid("follower_not_closing");
     const gamma0 = Math.asin(cam.base_radius / d);
     const gamma = gamma0 + beta;
-    if (gamma <= EPS || gamma >= Math.PI - EPS) return makeInvalid("follower_not_closing");
+    if (gamma <= EPS || gamma >= Math.PI / 2 - EPS) return makeInvalid("follower_not_closing");
 
     const cg = Math.cos(gamma);
     const sg = Math.sin(gamma);
