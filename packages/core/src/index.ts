@@ -1,4 +1,7 @@
 export * from "./analyze";
+export * from "./cams/analyze";
+export * from "./cams/laws";
+export * from "./cams/profile";
 export * from "./diagnostics";
 export * from "./gears/bevel";
 export * from "./gears/involute";

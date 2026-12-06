@@ -93,6 +93,12 @@ for (const file of files) {
         const mu = m.four_bar.transmission_angle_deg;
         if (mu) parts.push(`trasmissione ${round(mu[0])}°–${round(mu[1])}°`);
       }
+      if (m.radial_cam) {
+        parts.push(`pressione max ${round(m.radial_cam.max_pressure_angle_deg)}°`);
+        if (m.radial_cam.min_curvature_radius !== null) {
+          parts.push(`curvatura min ${round(m.radial_cam.min_curvature_radius)} mm`);
+        }
+      }
       for (const [name, r] of Object.entries(m.members)) {
         parts.push(`${name} ${round(r.min)}…${round(r.max)}${r.unit === "deg" ? "°" : " mm"}`);
       }
