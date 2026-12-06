@@ -15,6 +15,12 @@ import {
   spurLayout,
 } from "./gears/layout";
 import {
+  type RackPinion,
+  type RackPinionGeometry,
+  rackPinionGeometry,
+  rackTotalTravel,
+} from "./gears/rack";
+import {
   isSpurBacklashValid,
   MIN_CONTACT_RATIO,
   MIN_CONTACT_RATIO_ERROR,
@@ -23,7 +29,8 @@ import {
   type SpurPairGeometry,
   spurPairGeometry,
 } from "./gears/spur";
-import { formatRational, rational } from "./rational";
+import type { KinematicGraph } from "./graph";
+import { formatRational, rational, toNumber } from "./rational";
 import { effectiveTolerance } from "./tolerances";
 import { closestPoints, dot, unit } from "./vec";
 
@@ -55,7 +62,22 @@ export interface BevelDerived {
   contact_ratio: number;
 }
 
-export type TransmissionDerived = SpurDerived | BevelDerived;
+export interface RackPinionDerived {
+  id: string;
+  kind: "rack_pinion";
+  /** Passo lineare `π·m` (mm). */
+  pitch: number;
+  /** Distanza linea primitiva dall'asse del pignone `m·z/2 + x·m` (mm). */
+  pitch_line_distance: number;
+  contact_ratio: number;
+  tip_radius: number;
+  root_radius: number;
+  backlash_circular: number;
+  /** Corsa totale sul periodo macchina (mm), `null` se l'albero non è mosso. */
+  total_travel: number | null;
+}
+
+export type TransmissionDerived = SpurDerived | BevelDerived | RackPinionDerived;
 
 export interface TransmissionAnalysis {
   diagnostics: Diagnostic[];
@@ -63,28 +85,37 @@ export interface TransmissionAnalysis {
   /** Geometrie calcolate, per profili e viste (indice = id della trasmissione). */
   spur: Map<string, SpurPairGeometry>;
   bevel: Map<string, BevelPairGeometry>;
+  rack: Map<string, RackPinionGeometry>;
 }
 
 export const TRANSMISSION_RULES = [
   "spur_pair: interasse calcolato = distanza tra gli alberi (scarto < 0,01 mm)",
   "ingranaggi: sottotaglio, ricoprimento (errore < 1, avviso < 1,2), spessore in testa",
   "bevel_pair_90: tallone della ruota motrice alla distanza m·z2/2 dal vertice, fascia ≤ R/3",
+  "rack_pinion: geometria ISO 53 del pignone, ricoprimento, corsa sul periodo rispetto a rack_length",
 ] as const;
 
-export function analyzeTransmissions(doc: Automa): TransmissionAnalysis {
+export function analyzeTransmissions(
+  doc: Automa,
+  graph?: KinematicGraph | null,
+): TransmissionAnalysis {
   const out: TransmissionAnalysis = {
     diagnostics: [],
     derived: [],
     spur: new Map(),
     bevel: new Map(),
+    rack: new Map(),
   };
   const shafts = new Map(doc.shafts.map((s) => [s.id, s]));
   doc.transmissions.forEach((t, i) => {
-    if (t.kind === "rack_pinion") return; // M2
+    const path = `transmissions[${i}]`;
+    if (t.kind === "rack_pinion") {
+      checkRackPinion(doc, t, graph ?? null, path, out);
+      return;
+    }
     const driver = shafts.get(t.driver_shaft_id);
     const driven = shafts.get(t.driven_shaft_id);
     if (!driver || !driven || driver === driven) return;
-    const path = `transmissions[${i}]`;
     if (t.kind === "spur_pair") checkSpur(doc, t, driver, driven, path, out);
     else checkBevel(t, driver, driven, path, out);
   });
@@ -209,6 +240,62 @@ function checkBevel(
   });
 }
 
+function checkRackPinion(
+  doc: Automa,
+  t: RackPinion,
+  graph: KinematicGraph | null,
+  path: string,
+  out: TransmissionAnalysis,
+): void {
+  const error = (code: string, message: string) =>
+    out.diagnostics.push({ code, severity: "error", path, message });
+  const warning = (code: string, message: string) =>
+    out.diagnostics.push({ code, severity: "warning", path, message });
+
+  let g: RackPinionGeometry;
+  try {
+    g = rackPinionGeometry({
+      module: t.module,
+      pressureAngleDeg: t.pressure_angle_deg,
+      teethPinion: t.teeth_pinion,
+      profileShiftPinion: t.profile_shift_pinion,
+      rackLength: t.rack_length,
+    });
+  } catch (e) {
+    if (!(e instanceof RangeError)) throw e;
+    error("gear_profile_shift_invalid", `"${t.id}": pignone non valido: ${e.message}`);
+    return;
+  }
+  out.rack.set(t.id, g);
+
+  const backlash = effectiveTolerance(doc, t.id, "gear_backlash_circular", "gear_mesh");
+  checkSingleGearTooth(t.id, "pignone", g.pinion, t.module, backlash, warning, error);
+  checkContactRatio(t.id, g.contactRatio, warning, error);
+
+  const shaft = graph?.shafts.get(t.driver_shaft_id);
+  const period = graph?.machinePeriodDeg ?? null;
+  const totalTravel =
+    shaft && period !== null ? rackTotalTravel(t, toNumber(shaft.ratio), period) : null;
+  if (totalTravel !== null && totalTravel > t.rack_length + 1e-6) {
+    warning(
+      "rack_travel_exceeds_length",
+      `"${t.id}": corsa sul periodo (${fmt(totalTravel)} mm) superiore a rack_length (${fmt(t.rack_length)} mm)`,
+    );
+  }
+
+  out.derived.push({
+    id: t.id,
+    kind: "rack_pinion",
+    pitch: g.pitch,
+    pitch_line_distance: g.pitchLineDistance,
+    contact_ratio: g.contactRatio,
+    tip_radius: g.pinion.tipRadius,
+    root_radius: g.pinion.rootRadius,
+    backlash_circular: backlash,
+    total_travel: totalTravel,
+  });
+}
+
 function checkGearTeeth(
   id: string,
   names: readonly [string, string],
@@ -219,31 +306,42 @@ function checkGearTeeth(
   error: (code: string, message: string) => void,
 ): void {
   gears.forEach((gear, i) => {
-    const name = names[i];
-    if (gear.undercut) {
-      warning(
-        "gear_undercut",
-        `"${id}": sottotaglio sulla ruota ${name} (${gear.teeth} denti, spostamento ${fmt(gear.profileShift)} < ${fmt(gear.minProfileShift)})`,
-      );
-    }
-    if (gear.tipThickness <= 0) {
-      error(
-        "gear_tip_pointed",
-        `"${id}": i denti della ruota ${name} si appuntiscono prima della testa`,
-      );
-    } else if (gear.tipThickness < MIN_TIP_THICKNESS_MODULE * m) {
-      warning(
-        "gear_tip_thin",
-        `"${id}": spessore in testa della ruota ${name} ${fmt(gear.tipThickness)} mm (< ${MIN_TIP_THICKNESS_MODULE}·m)`,
-      );
-    }
-    if (!isSpurBacklashValid(gear, backlashCircular / 2)) {
-      error(
-        "gear_backlash_invalid",
-        `"${id}": gioco circolare ${fmt(backlashCircular)} mm incompatibile con i denti della ruota ${name}`,
-      );
-    }
+    checkSingleGearTooth(id, names[i] as string, gear, m, backlashCircular, warning, error);
   });
+}
+
+function checkSingleGearTooth(
+  id: string,
+  name: string,
+  gear: SpurGearGeometry,
+  m: number,
+  backlashCircular: number,
+  warning: (code: string, message: string) => void,
+  error: (code: string, message: string) => void,
+): void {
+  if (gear.undercut) {
+    warning(
+      "gear_undercut",
+      `"${id}": sottotaglio sulla ruota ${name} (${gear.teeth} denti, spostamento ${fmt(gear.profileShift)} < ${fmt(gear.minProfileShift)})`,
+    );
+  }
+  if (gear.tipThickness <= 0) {
+    error(
+      "gear_tip_pointed",
+      `"${id}": i denti della ruota ${name} si appuntiscono prima della testa`,
+    );
+  } else if (gear.tipThickness < MIN_TIP_THICKNESS_MODULE * m) {
+    warning(
+      "gear_tip_thin",
+      `"${id}": spessore in testa della ruota ${name} ${fmt(gear.tipThickness)} mm (< ${MIN_TIP_THICKNESS_MODULE}·m)`,
+    );
+  }
+  if (!isSpurBacklashValid(gear, backlashCircular / 2)) {
+    error(
+      "gear_backlash_invalid",
+      `"${id}": gioco circolare ${fmt(backlashCircular)} mm incompatibile con i denti della ruota ${name}`,
+    );
+  }
 }
 
 /** Ricoprimento: errore sotto 1 (ingranamento discontinuo), avviso sotto 1,2. */

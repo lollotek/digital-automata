@@ -10,6 +10,7 @@ import { type Automa, DEFAULT_SETTINGS } from "@da/schema";
 import { analyzeRadialCam, type CamDerived } from "../cams/analyze";
 import { type CamFollowerPose, solveRadialCam } from "../cams/profile";
 import type { Diagnostic } from "../diagnostics";
+import { rackDisplacement } from "../gears/rack";
 import type { KinematicGraph } from "../graph";
 import { toNumber } from "../rational";
 import { mechanismPlane, type PlaneFrame, type V2 } from "./plane";
@@ -22,6 +23,7 @@ import {
   solvePlanar,
   unit2,
 } from "./solvers";
+import { solveWave, type WavePose, waveStageAsPlanar, waveStageOutputMember } from "./wave";
 
 type Mechanism = Automa["mechanisms"][number];
 
@@ -87,6 +89,7 @@ export const MECHANISM_RULES = [
   "biella-manovella e glifo oscillante: chiusura e lunghezza della leva",
   "eccentrico: collare che contiene l'albero",
   "camma radiale: chiusura del cedente, angolo di pressione sulle corse spinte, raggio di curvatura",
+  "onda multi-fase: verifiche dello stadio e sfasamento dei segmenti",
 ] as const;
 
 /** Passo di campionamento della manovella per le escursioni dei membri (gradi). */
@@ -185,10 +188,11 @@ export function analyzeMechanisms(
       if (res.memberRange) derived.members = { follower: res.memberRange };
       return;
     }
-    if (!isPlanar(m)) {
+    if (!isPlanar(m) && m.kind !== "multi_phase_wave") {
       derived.status = "pending";
       return;
     }
+    const planar: PlanarMechanism = m.kind === "multi_phase_wave" ? waveStageAsPlanar(m) : m;
     const shaft = graph.shafts.get(m.shaft_id);
     if (!shaft) {
       derived.status = "not_driven"; // già segnalato dal grafo
@@ -209,15 +213,15 @@ export function analyzeMechanisms(
       });
 
     let closes = true;
-    switch (m.kind) {
+    switch (planar.kind) {
       case "four_bar": {
-        const g = Math.hypot(m.ground_pivot[0], m.ground_pivot[1]);
-        const gAngle = angleOf(m.ground_pivot);
-        const info = grashofClass(m.crank, m.coupler, m.rocker, g);
+        const g = Math.hypot(planar.ground_pivot[0], planar.ground_pivot[1]);
+        const gAngle = angleOf(planar.ground_pivot);
+        const info = grashofClass(planar.crank, planar.coupler, planar.rocker, g);
         // La manovella fa giri completi: la distanza A–G spazia in [|g − a|, g + a]
         // e deve restare in [|b − c|, b + c].
-        const tooFar = g + m.crank - (m.coupler + m.rocker);
-        const tooNear = Math.abs(m.coupler - m.rocker) - Math.abs(g - m.crank);
+        const tooFar = g + planar.crank - (planar.coupler + planar.rocker);
+        const tooNear = Math.abs(planar.coupler - planar.rocker) - Math.abs(g - planar.crank);
         closes = tooFar <= EPS && tooNear <= EPS;
         const fb: FourBarDerived = {
           grashof: info.grashof,
@@ -229,7 +233,7 @@ export function analyzeMechanisms(
         derived.four_bar = fb;
         // Caso limite del punto di cambio: con |G| = manovella e biella = bilanciere
         // i perni A e G coincidono a φ = angolo di G e la posizione è indeterminata.
-        if (closes && Math.abs(g - m.crank) <= EPS) {
+        if (closes && Math.abs(g - planar.crank) <= EPS) {
           closes = false;
           error(
             "four_bar_singular",
@@ -252,13 +256,17 @@ export function analyzeMechanisms(
           (Math.acos(
             Math.min(
               1,
-              Math.max(-1, (m.coupler ** 2 + m.rocker ** 2 - d * d) / (2 * m.coupler * m.rocker)),
+              Math.max(
+                -1,
+                (planar.coupler ** 2 + planar.rocker ** 2 - d * d) /
+                  (2 * planar.coupler * planar.rocker),
+              ),
             ),
           ) *
             180) /
           Math.PI;
-        const muMin = mu(Math.abs(g - m.crank));
-        const muMax = mu(g + m.crank);
+        const muMin = mu(Math.abs(g - planar.crank));
+        const muMax = mu(g + planar.crank);
         fb.transmission_angle_deg = [muMin, muMax];
         fb.transmission_angle_theta_deg = [at(gAngle), at(gAngle + 180)];
         if (muMin < minMu - EPS) {
@@ -284,34 +292,34 @@ export function analyzeMechanisms(
         break;
       }
       case "slider_crank": {
-        const reach = m.crank + Math.abs(m.guide_offset);
-        if (m.rod < reach - EPS) {
+        const reach = planar.crank + Math.abs(planar.guide_offset);
+        if (planar.rod < reach - EPS) {
           closes = false;
-          const n = perp2(unit2(m.direction));
-          const away = m.guide_offset >= 0 ? -1 : 1;
+          const n = perp2(unit2(planar.direction));
+          const away = planar.guide_offset >= 0 ? -1 : 1;
           error(
             "slider_crank_not_closing",
-            `"${m.id}": biella ${fmt(m.rod)} mm più corta di manovella + disassamento (${fmt(reach)} mm)`,
+            `"${m.id}": biella ${fmt(planar.rod)} mm più corta di manovella + disassamento (${fmt(reach)} mm)`,
             angleOf([n[0] * away, n[1] * away]),
           );
         }
         break;
       }
       case "slotted_lever": {
-        const p = Math.hypot(m.lever_pivot[0], m.lever_pivot[1]);
-        const pAngle = angleOf(m.lever_pivot);
-        if (Math.abs(p - m.crank) < 1e-6) {
+        const p = Math.hypot(planar.lever_pivot[0], planar.lever_pivot[1]);
+        const pAngle = angleOf(planar.lever_pivot);
+        if (Math.abs(p - planar.crank) < 1e-6) {
           closes = false;
           error(
             "slotted_lever_singular",
             `"${m.id}": il perno della leva sta sul cerchio della manovella, la leva perde la direzione`,
             pAngle,
           );
-        } else if (m.lever_length < p + m.crank - EPS) {
+        } else if (planar.lever_length < p + planar.crank - EPS) {
           closes = false;
           error(
             "slotted_lever_too_short",
-            `"${m.id}": leva ${fmt(m.lever_length)} mm, ma il perno di manovella arriva a ${fmt(p + m.crank)} mm dal fulcro`,
+            `"${m.id}": leva ${fmt(planar.lever_length)} mm, ma il perno di manovella arriva a ${fmt(p + planar.crank)} mm dal fulcro`,
             pAngle + 180,
           );
         }
@@ -319,11 +327,11 @@ export function analyzeMechanisms(
       }
       case "eccentric": {
         const shaftDoc = doc.shafts.find((s) => s.id === m.shaft_id);
-        const needed = m.eccentricity + (shaftDoc?.diameter ?? 0) / 2;
-        if (m.collar_radius < needed - EPS) {
+        const needed = planar.eccentricity + (shaftDoc?.diameter ?? 0) / 2;
+        if (planar.collar_radius < needed - EPS) {
           warning(
             "eccentric_collar_too_small",
-            `"${m.id}": il disco (raggio ${fmt(m.collar_radius)} mm) non contiene l'albero: serve almeno eccentricità + raggio dell'albero = ${fmt(needed)} mm`,
+            `"${m.id}": il disco (raggio ${fmt(planar.collar_radius)} mm) non contiene l'albero: serve almeno eccentricità + raggio dell'albero = ${fmt(needed)} mm`,
           );
         }
         break;
@@ -335,7 +343,19 @@ export function analyzeMechanisms(
       derived.status = "not_closing";
       return;
     }
-    derived.members = memberRanges(m);
+    const ranges = memberRanges(planar);
+    if (m.kind === "multi_phase_wave") {
+      const outRange = ranges[waveStageOutputMember(m.stage)];
+      if (outRange) {
+        const segRanges: Record<string, MemberRange> = {};
+        for (let seg = 0; seg < m.segment_count; seg++) {
+          segRanges[`segment_${seg}`] = { ...outRange };
+        }
+        derived.members = segRanges;
+      }
+    } else {
+      derived.members = ranges;
+    }
   });
   return out;
 }
@@ -379,6 +399,8 @@ export interface MechanismState {
   pose: PlanarPose | null;
   /** Posa del cedente di una `radial_cam` (`null` per gli altri tipi o se non valutabile). */
   camPose?: CamFollowerPose | null;
+  /** Pose di tutti gli stadi di una `multi_phase_wave` (`null` se disattivata o non mossa). */
+  wavePose?: WavePose | null;
 }
 
 export function evaluateMechanisms(
@@ -390,6 +412,7 @@ export function evaluateMechanisms(
     const phi = crankAngleDeg(graph, m, thetaDeg);
     const solvablePlanar = m.enabled && isPlanar(m) && phi !== null;
     const solvableCam = m.enabled && m.kind === "radial_cam" && phi !== null;
+    const solvableWave = m.enabled && m.kind === "multi_phase_wave" && phi !== null;
     return {
       id: m.id,
       kind: m.kind,
@@ -397,6 +420,9 @@ export function evaluateMechanisms(
       crankAngleDeg: phi,
       pose: solvablePlanar ? solvePlanar(m, phi) : null,
       ...(m.kind === "radial_cam" ? { camPose: solvableCam ? solveRadialCam(m, phi) : null } : {}),
+      ...(m.kind === "multi_phase_wave"
+        ? { wavePose: solvableWave ? solveWave(m, phi) : null }
+        : {}),
     };
   });
 }
@@ -405,14 +431,22 @@ export interface ProjectState {
   thetaDeg: number;
   /** Angolo di ogni albero mosso dal drive principale (gradi, attorno al proprio `axis`). */
   shafts: Map<string, number>;
+  /** Traslazione `s(θ)` (mm) di ogni `rack_pinion` con albero mosso. */
+  racks: Map<string, number>;
   mechanisms: MechanismState[];
 }
 
-/** Stato del progetto all'angolo θ dell'albero principale: alberi e meccanismi planari. */
+/** Stato del progetto all'angolo θ dell'albero principale: alberi, cremagliere e meccanismi. */
 export function evaluateAt(doc: Automa, graph: KinematicGraph, thetaDeg: number): ProjectState {
   const shafts = new Map<string, number>();
   for (const s of graph.shafts.values()) shafts.set(s.id, toNumber(s.ratio) * thetaDeg);
-  return { thetaDeg, shafts, mechanisms: evaluateMechanisms(doc, graph, thetaDeg) };
+  const racks = new Map<string, number>();
+  for (const t of doc.transmissions) {
+    if (t.kind !== "rack_pinion") continue;
+    const s = graph.shafts.get(t.driver_shaft_id);
+    if (s) racks.set(t.id, rackDisplacement(t, toNumber(s.ratio), thetaDeg));
+  }
+  return { thetaDeg, shafts, racks, mechanisms: evaluateMechanisms(doc, graph, thetaDeg) };
 }
 
 const fmt = (x: number): string => (Math.round(x * 100) / 100).toString().replace(".", ",");

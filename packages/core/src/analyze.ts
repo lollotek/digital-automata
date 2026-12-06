@@ -44,8 +44,6 @@ export const CHECKED_RULES = [
 
 /** Regole di schema_json.md §5 non ancora implementate nel core. */
 export const PENDING_RULES = [
-  "onde multi-fase e moti dei loro segmenti (M2)",
-  "pignone-cremagliera (M2)",
   "verifiche di gravità e membri con grado di libertà residuo (M2)",
   "volumi, zone vietate, aperture e collisioni (M4)",
 ] as const;
@@ -103,7 +101,7 @@ export function analyzeProject(input: unknown, options: AnalyzeOptions = {}): Pr
   }
 
   const graph = buildKinematicGraph(base.data, options);
-  const transmissions = analyzeTransmissions(base.data);
+  const transmissions = analyzeTransmissions(base.data, graph);
   const mechanisms = analyzeMechanisms(base.data, graph, options);
   const motions = analyzeMotions(base.data, graph);
   issues.push(

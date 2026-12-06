@@ -78,6 +78,13 @@ for (const file of files) {
       console.log(`    ${s.id}: rapporto ${s.ratio}, ${s.direction}, ${round(s.rpm)} rpm${via}`);
     }
     for (const t of d.transmissions) {
+      if (t.kind === "rack_pinion") {
+        const travel = t.total_travel === null ? "" : `, corsa ${round(t.total_travel)} mm`;
+        console.log(
+          `    ${t.id}: rack_pinion, passo ${round(t.pitch)} mm, linea primitiva ${round(t.pitch_line_distance)} mm, gioco ${t.backlash_circular} mm, ricoprimento ${round(t.contact_ratio)}${travel}`,
+        );
+        continue;
+      }
       const detail =
         t.kind === "spur_pair"
           ? `interasse ${round(t.center_distance)} mm, αw ${round(t.working_pressure_angle_deg)}°, gioco ${t.backlash_circular} mm`
