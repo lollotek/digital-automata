@@ -50,6 +50,11 @@ export type ItemCategory3D = "mount" | "zone" | "shaft" | "transmission" | "mech
 
 export interface SceneItem3D {
   key: string;
+  /**
+   * Chiave strutturale della geometria (dipende solo dalla forma, mai da θ):
+   * permette a Three.js di riusare BufferGeometry / EdgesGeometry a ogni fotogramma.
+   */
+  geometryKey: string;
   /** Indirizzo in `automa.json` per selezione bidirezionale e allarmi. */
   path: Path;
   category: ItemCategory3D;
@@ -57,6 +62,86 @@ export interface SceneItem3D {
   secondary?: boolean;
   frame: RigidFrame3D;
   geometry: ItemGeometry3D;
+}
+
+/** Profili 2D statici pre-calcolati una sola volta per `ProjectReport` (mai a ogni θ). */
+export interface Scene3DCache {
+  spurProfiles: Map<string, [V2[], V2[]]>;
+  rackProfiles: Map<string, { pinion: V2[]; rack: V2[] }>;
+  camProfiles: Map<string, V2[]>;
+}
+
+export function createScene3DCache(report: ProjectReport): Scene3DCache {
+  const cache: Scene3DCache = {
+    spurProfiles: new Map(),
+    rackProfiles: new Map(),
+    camProfiles: new Map(),
+  };
+  const doc = report.data;
+  const graph = report.graph;
+  if (!doc || !graph) return cache;
+
+  for (const t of doc.transmissions) {
+    if (t.kind === "spur_pair") {
+      const geom = report.transmissions?.spur.get(t.id);
+      if (!geom) continue;
+      const derived = report.derived?.transmissions.find(
+        (d) => d.id === t.id && d.kind === "spur_pair",
+      );
+      const backlash = derived && derived.kind === "spur_pair" ? derived.backlash_circular : 0;
+      try {
+        cache.spurProfiles.set(t.id, [
+          spurGearProfile(geom.gears[0], { backlash: backlash / 2 }),
+          spurGearProfile(geom.gears[1], { backlash: backlash / 2 }),
+        ]);
+      } catch {
+        // Fallback cilindri gestito in buildScene3D
+      }
+    } else if (t.kind === "rack_pinion") {
+      const geom = report.transmissions?.rack.get(t.id);
+      if (!geom) continue;
+      const derived = report.derived?.transmissions.find(
+        (d) => d.id === t.id && d.kind === "rack_pinion",
+      );
+      const backlash = derived && derived.kind === "rack_pinion" ? derived.backlash_circular : 0;
+      const driverNode = graph.shafts.get(t.driver_shaft_id);
+      const driverRatio = driverNode ? toNumber(driverNode.ratio) : 0;
+      const period = graph.machinePeriodDeg ?? 360;
+      const totalDisp = driverNode ? rackDisplacement(t, driverRatio, period) : 0;
+      try {
+        cache.rackProfiles.set(t.id, {
+          pinion: spurGearProfile(geom.pinion, { backlash: backlash / 2 }),
+          rack: rackProfile2D(geom, { backlash: backlash / 2, uCenter: -totalDisp / 2 }),
+        });
+      } catch {
+        // Ignora se non generabile
+      }
+    }
+  }
+
+  for (const m of doc.mechanisms) {
+    if (m.enabled && m.kind === "radial_cam") {
+      cache.camProfiles.set(m.id, camProfile2D(m, 180).profile);
+    }
+  }
+
+  return cache;
+}
+
+function geomSignature(key: string, g: ItemGeometry3D): string {
+  const r = (x: number) => Math.round(x * 1e4);
+  switch (g.type) {
+    case "box":
+      return `box:${r(g.size[0])}:${r(g.size[1])}:${r(g.size[2])}:${g.anchor ?? "center"}`;
+    case "cylinder":
+      return `cyl:${r(g.radius)}:${r(g.height)}`;
+    case "frustum":
+      return `fru:${r(g.radiusBottom)}:${r(g.radiusTop)}:${r(g.height)}`;
+    case "plane":
+      return `pln:${r(g.size[0])}:${r(g.size[1])}`;
+    case "extrude":
+      return `ext:${key}:${g.profile.length}:${r(g.depth)}:${r(g.profile[0]?.[0] ?? 0)}:${r(g.profile[0]?.[1] ?? 0)}`;
+  }
 }
 
 export interface Scene3DOptions {
@@ -114,15 +199,18 @@ export function buildScene3D(
   report: ProjectReport,
   thetaDeg: number,
   options: Scene3DOptions = {},
+  cache?: Scene3DCache,
 ): SceneItem3D[] {
   const doc = report.data;
   const graph = report.graph;
   if (!doc || !graph) return [];
 
+  const profCache = cache ?? createScene3DCache(report);
   const explode = Math.max(0, Math.min(1, options.explode ?? 0));
   const showZones = options.showZones ?? true;
   const layerStep = options.layerStepMm ?? DEFAULT_LAYER_STEP_MM;
-  const items: SceneItem3D[] = [];
+  const rawItems: Omit<SceneItem3D, "geometryKey">[] = [];
+  const items = rawItems;
 
   // 1. Zone del supporto (safe_zone, forbidden_zones, exit_ports)
   if (showZones) {
@@ -203,10 +291,6 @@ export function buildScene3D(
       const geom = report.transmissions?.spur.get(t.id);
       const plane = driven ? spurPairPlane(t, driver, driven) : null;
       if (!driven || !geom || !plane) return;
-      const derived = report.derived?.transmissions.find(
-        (d) => d.id === t.id && d.kind === "spur_pair",
-      );
-      const backlash = derived && derived.kind === "spur_pair" ? derived.backlash_circular : 0;
       const drivenNode = graph.shafts.get(driven.id);
       const drivenAngle =
         (drivenNode ? toNumber(drivenNode.ratio) : 0) * thetaDeg * plane.drivenSense;
@@ -219,9 +303,9 @@ export function buildScene3D(
         w: plane.axis,
       };
       const c2 = add(baseFrame.origin, scale(plane.u, plane.shaftDistance));
-      try {
-        const p1 = spurGearProfile(geom.gears[0], { backlash: backlash / 2 });
-        const p2 = spurGearProfile(geom.gears[1], { backlash: backlash / 2 });
+      const cachedSpur = profCache.spurProfiles.get(t.id);
+      if (cachedSpur) {
+        const [p1, p2] = cachedSpur;
         items.push(
           {
             key: `tx:${t.id}:driver`,
@@ -238,7 +322,7 @@ export function buildScene3D(
             geometry: { type: "extrude", profile: p2, depth: t.face_width },
           },
         );
-      } catch {
+      } else {
         // Profilo non generabile: fallback a cilindri di testa
         items.push(
           {
@@ -331,28 +415,21 @@ export function buildScene3D(
       const u = unit(sub(uRaw, scale(w, dot(uRaw, w))));
       if (!u) return;
       const v = cross(w, u);
-      const derived = report.derived?.transmissions.find(
-        (d) => d.id === t.id && d.kind === "rack_pinion",
-      );
-      const backlash = derived && derived.kind === "rack_pinion" ? derived.backlash_circular : 0;
-      const period = graph.machinePeriodDeg ?? 360;
-      const totalDisp = driverNode ? rackDisplacement(t, driverRatio, period) : 0;
       const disp = driverNode ? rackDisplacement(t, driverRatio, thetaDeg) : 0;
       const origin = add(
         add(driver.position, scale(w, t.axial_position)),
         scale(w, explode * EXPLODE_AXIAL_MM * 0.5),
       );
       const baseFrame: RigidFrame3D = { origin, u, v, w };
-      try {
-        const pinionProf = spurGearProfile(geom.pinion, { backlash: backlash / 2 });
-        const rackProf = rackProfile2D(geom, { backlash: backlash / 2, uCenter: -totalDisp / 2 });
+      const cachedRack = profCache.rackProfiles.get(t.id);
+      if (cachedRack) {
         items.push(
           {
             key: `tx:${t.id}:pinion`,
             path,
             category: "transmission",
             frame: rotateFrameAroundW(baseFrame, driverAngle),
-            geometry: { type: "extrude", profile: pinionProf, depth: t.face_width },
+            geometry: { type: "extrude", profile: cachedRack.pinion, depth: t.face_width },
           },
           {
             key: `tx:${t.id}:rack`,
@@ -362,11 +439,9 @@ export function buildScene3D(
               baseFrame,
               add(scale(u, disp), scale(v, -explode * EXPLODE_AXIAL_MM * 0.4)),
             ),
-            geometry: { type: "extrude", profile: rackProf, depth: t.face_width },
+            geometry: { type: "extrude", profile: cachedRack.rack, depth: t.face_width },
           },
         );
-      } catch {
-        // Ignora se il profilo non è generabile (già segnalato dalla diagnostica)
       }
     }
   });
@@ -389,7 +464,7 @@ export function buildScene3D(
     };
 
     if (m.kind === "radial_cam") {
-      const { profile } = camProfile2D(m, 180);
+      const profile = profCache.camProfiles.get(m.id) ?? [];
       const pose = solveRadialCam(m, phi);
       items.push({
         key: `mech:${m.id}:cam`,
@@ -471,11 +546,11 @@ export function buildScene3D(
     });
   });
 
-  return items;
+  return rawItems.map((it) => ({ ...it, geometryKey: geomSignature(it.key, it.geometry) }));
 }
 
 function addLink3D(
-  items: SceneItem3D[],
+  items: Omit<SceneItem3D, "geometryKey">[],
   key: string,
   path: Path,
   plane: RigidFrame3D,
@@ -505,7 +580,7 @@ function addLink3D(
 }
 
 function addPlanar3D(
-  items: SceneItem3D[],
+  items: Omit<SceneItem3D, "geometryKey">[],
   prefix: string,
   path: Path,
   m: PlanarMechanism,
