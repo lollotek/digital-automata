@@ -32,7 +32,7 @@ function CameraRig({
   projectKey: string;
   homeTrigger: number;
 }) {
-  const { camera, size } = useThree();
+  const { camera, size, invalidate } = useThree();
   const controlsRef = useRef<ComponentRef<typeof OrbitControls>>(null);
   const boundsRef = useRef(bounds);
   const sizeRef = useRef(size);
@@ -57,7 +57,8 @@ function CameraRig({
       controlsRef.current.target.copy(target);
       controlsRef.current.update();
     }
-  }, [camera]);
+    invalidate();
+  }, [camera, invalidate]);
 
   // Torna in Home solo al cambio di progetto o al clic esplicito sul pulsante Home
   // (mai durante modifiche dei parametri o ridimensionamenti).
@@ -218,6 +219,7 @@ export function Viewport3D({ report }: { report: ProjectReport }) {
 
       <div className="relative min-h-0 flex-1">
         <Canvas
+          frameloop="demand"
           orthographic
           dpr={[1, 2]}
           gl={{ antialias: true, preserveDrawingBuffer: true }}

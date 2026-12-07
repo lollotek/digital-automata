@@ -85,7 +85,7 @@ test.describe("viewport 3D e layout affiancato 2D + 3D (M3)", () => {
       }
       await expect(vp).toHaveAttribute("data-hidden-edges", style);
       await expect(page.getByTestId("viewport-hidden-style")).toHaveText(label);
-      const shot = await vp.screenshot();
+      const shot = await vp.screenshot({ animations: "disabled" });
       expect(shot.byteLength).toBeGreaterThan(1000);
       await testInfo.attach(`viewport3d-${style}`, { body: shot, contentType: "image/png" });
     }
@@ -112,7 +112,7 @@ test.describe("viewport 3D e layout affiancato 2D + 3D (M3)", () => {
     }
     await expect(vp).toHaveAttribute("data-explode", "0.20");
     await testInfo.attach("viewport3d-exploded", {
-      body: await vp.screenshot(),
+      body: await vp.screenshot({ animations: "disabled" }),
       contentType: "image/png",
     });
 
@@ -138,7 +138,7 @@ test.describe("viewport 3D e layout affiancato 2D + 3D (M3)", () => {
     for (const file of files) {
       await openFixture(page, file);
       const vp = page.getByTestId("viewport-3d");
-      const shot = await vp.screenshot();
+      const shot = await vp.screenshot({ animations: "disabled" });
       expect(shot.byteLength).toBeGreaterThan(1000);
       await testInfo.attach(`viewport3d-${file.replace(".automa.json", "")}`, {
         body: shot,
