@@ -25,10 +25,19 @@ Funzionalità **escluse dall'MVP** (`spec.md` / `roadmap.md` v0.5), tracciate pe
 
 ## 4. Meccanismi esclusi (D003)
 
-* **Intermittenti:** croce di Malta (Geneva), cricchetto/arpionismo, ruote a denti parziali.
+* **Intermittenti:** croce di Malta (Geneva), cricchetto/arpionismo, ruote a denti parziali, frizioni/slittamenti (es. disaccoppiamento movimenti in stile Furby).
 * **Leveraggi a 6+ membri:** Jansen, Klann, Watt/Stephenson per camminate più realistiche.
 * **Cinematica spaziale:** giunti sferici e cardanici, bielle inclinate su più assi.
-* **Camme assiali/cilindriche** e camme a canale complesse.
+* **Camme assiali/cilindriche** e camme a canale complesse (il doppio contorno 2D per `radial_cam` con `return: "positive"` entra invece già in M5).
+* **Tiranti flessibili (*pull-cables*):** trasmissione del moto a distanza tramite cavi/fili in guaina (es. automata da parete tipo Bliss Kolb).
+
+### 4.1 Composizione cinematica e alberi oscillanti (retrospettiva M2, D017)
+
+Nell'MVP il grafo cinematico resta a un solo livello (`drive → alberi a rotazione continua → meccanismi fissi al telaio → parti`) per completare rapidamente il ciclo fino a fabbricazione e Blender (M3–M8), protetto dai vincoli di compatibilità di **D017** (API unica di posa 3D nel core). Per coprire in modo pieno i riferimenti di `spec.md` §4.1 servirà estendere il grafo con:
+
+* **Alberi oscillanti (`shaft` pilotato da un membro rotante):** consente sia di azionare `rack_pinion` con moto alternato avanti/indietro, sia di comandare più bracci o leve solidali allo stesso asse a partire da una camma o un 4-bar.
+* **Catene di meccanismi e gerarchia mobile (`parent_attach`):** meccanismi montati sul frame mobile di un altro membro (es. gambe multi-giunto a 3 camme come il Brachiosauro, spina dorsale articolata in serie tipo LEGO FORMA, rinvii `camma → leva → leveraggio`).
+* **Si riprende quando:** l'MVP è chiuso almeno fino a M5 (fabbricazione verificata fisicamente) e il modello 3D/collisioni (M3–M4) è stabile.
 
 ## 5. Dinamica, molle e anteprima fisica (D006)
 

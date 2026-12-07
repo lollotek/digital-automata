@@ -12,7 +12,7 @@ Documentazione **v0.5** e schema `automa.json` **v0.6.0** (con prima migrazione 
 
 Consulta sempre la documentazione in `docs/` prima di proporre o implementare modifiche:
 
-- `docs/decisions.md` — decisioni architetturali vincolanti (`D001`–`D016`). **Non contraddirle**: se serve cambiarne una, proponi una nuova decisione che superi la precedente.
+- `docs/decisions.md` — decisioni architetturali vincolanti (`D001`–`D017`). **Non contraddirle**: se serve cambiarne una, proponi una nuova decisione che superi la precedente.
 - `docs/spec.md` — requisiti funzionali, catalogo meccanismi, moti desiderati, gravità, esportazioni e casi d'uso.
 - `docs/architecture.md` — stack tecnologico, moduli del monorepo, pipeline di export, viewport line-art, integrazione Blender.
 - `docs/schema_json.md` — formato `automa.json`, convenzioni geometriche, regole di validazione e valori attesi dell'esempio (test di regressione).

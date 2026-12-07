@@ -106,7 +106,7 @@ flowchart TD
 * Verifiche analitiche lungo il periodo macchina, a un regime dato (`rpm` del drive):
   * **distacco del cedente**: con ritorno per gravità, l'accelerazione richiesta in discesa lungo la direzione del cedente non deve superare la componente di `g` utile (con margine configurabile); il report indica l'rpm massimo ammesso;
   * **ritorno impossibile**: cedente con ritorno per gravità ma orientato orizzontalmente o verso l'alto;
-  * **parti non vincolate**: membri con un grado di libertà residuo.
+  * **parti non vincolate**: nell'MVP è un'euristica statica che segnala con avviso le parti con `joint_type` `running_fit` o `sliding_fit` oppure collegate a un meccanismo disattivato (`enabled: false`), come dettagliato in `schema_json.md` §5.5.
 * Molle ed elastici: dichiarabili come `spring_external` (il sistema mostra i punti di ancoraggio ma non calcola forze).
 
 ### 3.5 Viewport, volumi, aperture e collisioni
@@ -147,3 +147,17 @@ Le soglie salvate in un progetto prevalgono sulle impostazioni utente.
 | Creature segmentate, ali, onde | esterno/dorso | onda multi-fase (eccentrici o 4-bar), camme | STL, SVG/DXF, STEP |
 | Testa o personaggio a parete | interno al guscio | ingranaggi compatti, conici, camma con caduta e ritorno per gravità, aperture | STEP, STL + split in Blender |
 | Oggetto che "becca" o scatta (es. picchio) | piedistallo | camma `snap` con ritorno per gravità o elastico | STL, STEP |
+
+### 4.1 Automata reali di riferimento (benchmark)
+
+I seguenti riferimenti reali guidano le verifiche di copertura del tool lungo le milestone (M3–M8) e tracciano chiaramente il confine tra MVP e prodotto completo (`futures_ideas.md`):
+
+| Riferimento | Obiettivo meccanico | Copertura MVP | Gap tracciati per il post-MVP |
+| --- | --- | --- | --- |
+| **LEGO FORMA Koi (81000)** — [video](https://www.youtube.com/watch?v=QJ0m3K06ddc) | Onda fluida lungo il corpo del pesce azionata da manovella sul piedistallo | **Alta:** piedistallo, riduzioni, `multi_phase_wave` (stadi sfasati), scocche in Blender (M8) | Spina dorsale articolata in serie (segmento *n* incernierato a *n−1*) invece di segmenti indipendenti |
+| **Dinosauro walking cycle** (Food For Robots) — [video](https://www.youtube.com/watch?v=rM5f7yJniYg) | Camminata completa sul posto su piedistallo (non locomozione), con meccanismi interni ed esterni al corpo | **Parziale:** piedistallo statico, collocazione `internal`/`external`, `exit_ports`, camminata stilizzata con 4-bar/camme indipendenti | Catene cinematiche in cascata (`camma → leveraggio → giunto mobile`) per gambe multi-giunto a 3 camme; importazione moti da Blender |
+| **Hand crank bird** — [video](https://www.youtube.com/watch?v=VrmG7Ui_UMQ) | Uccello meccanico a manovella su piedistallo con battito d'ali / oscillazioni | **Media-Alta (approssimata):** manovella, camme/eccentrici, `four_bar`/`slider_crank`/`slotted_lever`, ritorno a gravità, `exit_ports`; le due ali si approssimano con due meccanismi sfasati | Leveraggi ramificati reali (un'unica asta che comanda entrambe le ali in un solo meccanismo) |
+| **Singing Bird on Wall** (Bliss Kolb) — [scheda](https://blisskolb.com/singing-bird-on-wall) | Automa a parete a manovella con 6–7 movimenti coordinati e canto | **Media:** `mount: "wall"`, gravità, batterie di camme e leve su rapporti diversi, `spring_external`; senza cavi non si trasmette il moto fino all'uccello in alto | Vite senza fine (*worm gear*), *star gear*, tiranti flessibili (*pull-cables*), catene `camma → leva → rinvio`; acustica del mantice/fischietto fuori perimetro |
+| **Furby classico (1998)** — [video](https://www.youtube.com/watch?v=lEixhS4QOVs) | Movimenti multipli (occhi, becco, orecchie, dondolio) da un solo motore dentro un guscio compatto | **Bassa-Media (ciclico):** motore singolo, treni compatti, camme su rapporti diversi, `safe_zone` (M4), split in Blender (M8) | Camme a canale (doppio contorno in M5), cricchetti/frizioni, inversione motore ed encoder ottico, vite senza fine |
+
+I casi costruibili nell'MVP (Koi, dinosauro con gambe a 4-bar, uccello a manovella approssimato) vengono tradotti in fixture `automa.json` semplificati per verificare concretamente M3–M5 (`roadmap.md`).
