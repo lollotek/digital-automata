@@ -147,3 +147,15 @@ Le soglie salvate in un progetto prevalgono sulle impostazioni utente.
 | Creature segmentate, ali, onde | esterno/dorso | onda multi-fase (eccentrici o 4-bar), camme | STL, SVG/DXF, STEP |
 | Testa o personaggio a parete | interno al guscio | ingranaggi compatti, conici, camma con caduta e ritorno per gravità, aperture | STEP, STL + split in Blender |
 | Oggetto che "becca" o scatta (es. picchio) | piedistallo | camma `snap` con ritorno per gravità o elastico | STL, STEP |
+
+### 4.1 Automata reali di riferimento (benchmark)
+
+I seguenti riferimenti reali guidano le verifiche di copertura del tool lungo le milestone (M3–M8) e tracciano chiaramente il confine tra MVP e prodotto completo (`futures_ideas.md`):
+
+| Riferimento | Obiettivo meccanico | Copertura MVP | Gap tracciati per il post-MVP |
+| --- | --- | --- | --- |
+| **LEGO FORMA Koi (81000)** — [video](https://www.youtube.com/watch?v=QJ0m3K06ddc) | Onda fluida lungo il corpo del pesce azionata da manovella sul piedistallo | **Alta:** piedistallo, riduzioni, `multi_phase_wave` (stadi sfasati), scocche in Blender (M8) | Spina dorsale articolata in serie (segmento *n* incernierato a *n−1*) invece di segmenti indipendenti |
+| **Dinosauro walking cycle** (Food For Robots) — [video](https://www.youtube.com/watch?v=rM5f7yJniYg) | Camminata completa sul posto su piedistallo (non locomozione), con meccanismi interni ed esterni al corpo | **Parziale:** piedistallo statico, collocazione `internal`/`external`, `exit_ports`, camminata stilizzata con 4-bar/camme indipendenti | Catene cinematiche in cascata (`camma → leveraggio → giunto mobile`) per gambe multi-giunto a 3 camme; importazione moti da Blender |
+| **Hand crank bird** — [video](https://www.youtube.com/watch?v=VrmG7Ui_UMQ) | Uccello meccanico a manovella su piedistallo con battito d'ali / oscillazioni | **Alta:** manovella, camme/eccentrici, `four_bar`/`slider_crank`/`slotted_lever`, ritorno a gravità, `exit_ports` | Leveraggi ramificati (un'asta che pilota due ali simmetriche in un solo meccanismo; nell'MVP si modellano come due meccanismi sfasati) |
+| **Singing Bird on Wall** (Bliss Kolb) — [scheda](https://blisskolb.com/singing-bird-on-wall) | Automa a parete a manovella con movimenti coordinati di testa, coda e gola | **Media-Alta (rigida):** `mount: "wall"`, gravità, `bevel_pair_90`, batterie di camme su rapporti diversi, `spring_external` | Tiranti flessibili (*pull-cables*), catene `camma → leva → rinvio`; acustica del mantice/fischietto fuori perimetro |
+| **Furby classico (1998)** — [video](https://www.youtube.com/watch?v=lEixhS4QOVs) | Movimenti multipli (occhi, becco, orecchie, dondolio) da un solo motore dentro un guscio compatto | **Bassa-Media (ciclico):** motore singolo, treni compatti, camme su rapporti diversi, `safe_zone` (M4), split in Blender (M8) | Camme a canale (doppio contorno in M5), cricchetti/frizioni, inversione motore ed encoder ottico, vite senza fine |

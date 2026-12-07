@@ -56,6 +56,7 @@ flowchart LR
   * `rack_pinion`;
   * gravità: distacco del cedente con rpm massimo, ritorno impossibile, parti non vincolate.
 * **Fatto quando:** l'esempio v0.5 completo produce i valori della tabella `schema_json.md` §4.1 nei test.
+* **Stato:** completata (schema `0.6.0` con migrazione `0.5.0 → 0.6.0`, fixture `woodpecker_cam_wave_rack.automa.json`, test di regressione su §4.1, property test `fast-check` e viste 2D SVG). Restano tracciati come follow-up il doppio contorno per camme `return: "positive"` (in M5) e gli alberi oscillanti / catene cinematiche (post-MVP in `futures_ideas.md`).
 
 ### M3 — Viewport 3D e Impostazioni
 
@@ -72,7 +73,7 @@ flowchart LR
 
 ### M5 — Calibrazione, raccordi ed export dalla PWA
 
-* **Deliverable:** generatore di provini (valori in rilievo o tacche) per parametro; mappatura delle scelte sulle tolleranze globali e override; raccordi stampabili; **SVG/DXF 1:1** (ingranaggi con gioco, camme, dime, pannelli); **STL** delle parti estruse via `manifold-3d`; IR di fabbricazione; verifica che il cerchio di piede delle ruote non intacchi l'albero (raggio di piede > raggio dell'albero + margine);
+* **Deliverable:** generatore di provini (valori in rilievo o tacche) per parametro; mappatura delle scelte sulle tolleranze globali e override; raccordi stampabili; **SVG/DXF 1:1** (ingranaggi con gioco, camme — incluso doppio contorno a canale per `return: "positive"` — dime, pannelli); **STL** delle parti estruse via `manifold-3d`; IR di fabbricazione; verifica che il cerchio di piede delle ruote non intacchi l'albero (raggio di piede > raggio dell'albero + margine);
   * **spike Forma (D014)**: stesso IR (coppia di ingranaggi, camma, provino con testo in rilievo, guscio con `shell`/`bevel`) passato a Forma WASM; confronto con `manifold-3d` su tenuta stagna, scostamento dal profilo, tempi, peso del bundle e 3MF in slicer. Esito → D014 accettata o respinta.
 * **Fatto quando:** un provino stampato porta a una tolleranza scelta nel tool, e una coppia di ingranaggi più la camma, esportate in STL e stampate, girano senza impuntamenti.
 
@@ -99,4 +100,4 @@ flowchart LR
 
 ## 3. Dopo l'MVP
 
-Vedi `futures_ideas.md`: round-trip bidirezionale, ingranaggi esclusi da D004, meccanismi intermittenti, anteprima fisica, CAD in WASM, streaming verso Blender.
+Vedi `futures_ideas.md`: catene cinematiche e alberi oscillanti, tiranti flessibili, round-trip bidirezionale, ingranaggi esclusi da D004, meccanismi intermittenti, anteprima fisica, CAD in WASM, streaming verso Blender.
