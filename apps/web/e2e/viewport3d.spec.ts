@@ -1,10 +1,47 @@
-import { expect, type Page, test } from "@playwright/test";
+import { readFileSync } from "node:fs";
+import { expect, type Locator, type Page, test } from "@playwright/test";
+
+const FIXTURES_DIR = new URL("../../../fixtures/", import.meta.url);
+const SNAPSHOT_OPTS = { animations: "disabled" as const, maxDiffPixelRatio: 0.02 };
+
+async function withoutFilePickers(page: Page) {
+  await page.addInitScript(() => {
+    const w = window as unknown as Record<string, unknown>;
+    delete w.showOpenFilePicker;
+    delete w.showSaveFilePicker;
+  });
+}
+
+async function waitRendered(vp: Locator) {
+  await expect
+    .poll(async () => Number((await vp.getAttribute("data-render-frames")) ?? "0"))
+    .toBeGreaterThan(0);
+}
 
 async function openExample(page: Page) {
   await page.goto("/");
   await page.getByTestId("open-example").click();
   await expect(page.getByTestId("plane-view")).toBeVisible();
-  await expect(page.getByTestId("viewport-3d")).toBeVisible();
+  const vp = page.getByTestId("viewport-3d");
+  await expect(vp).toBeVisible();
+  await expect(vp.locator("canvas")).toBeVisible();
+  await waitRendered(vp);
+}
+
+async function openFixture(page: Page, filename: string) {
+  const raw = readFileSync(new URL(filename, FIXTURES_DIR));
+  const chooser = page.waitForEvent("filechooser");
+  await page.getByTestId("open-project").click();
+  await (await chooser).setFiles({
+    name: filename,
+    mimeType: "application/json",
+    buffer: raw,
+  });
+  const vp = page.getByTestId("viewport-3d");
+  await expect(vp).toBeVisible();
+  await expect(vp.locator("canvas")).toBeVisible();
+  await expect(page.getByTestId("validity")).toHaveAttribute("data-valid", "true");
+  await waitRendered(vp);
 }
 
 test.describe("viewport 3D e layout affiancato 2D + 3D (M3)", () => {
@@ -12,7 +49,6 @@ test.describe("viewport 3D e layout affiancato 2D + 3D (M3)", () => {
     page,
   }) => {
     await openExample(page);
-    await expect(page.locator('[data-testid="viewport-3d"] canvas')).toBeVisible();
 
     const toggle2D = page.getByTestId("toggle-2d");
     const toggle3D = page.getByTestId("toggle-3d");
@@ -35,7 +71,7 @@ test.describe("viewport 3D e layout affiancato 2D + 3D (M3)", () => {
     await expect(page.getByTestId("viewport-3d")).toBeVisible();
   });
 
-  test("Home, Zone e stile spigoli nascosti dalle Impostazioni si riflettono nella viewport 3D", async ({
+  test("baseline visive dei 4 stili spigoli nascosti (D010), Home, Zone ed Esploso", async ({
     page,
   }) => {
     await openExample(page);
@@ -43,19 +79,112 @@ test.describe("viewport 3D e layout affiancato 2D + 3D (M3)", () => {
     await expect(vp).toHaveAttribute("data-hidden-edges", "dashed_translucent");
     await expect(vp).toHaveAttribute("data-explode", "0.00");
 
-    // Pulsanti Home e Zone
-    await page.getByTestId("viewport-home").click();
+    // I 4 stili D010: dashed_translucent (default), dashed, visible, hidden
+    const styles: Array<[string, string]> = [
+      ["dashed_translucent", "Tratteggiati semitrasparenti"],
+      ["dashed", "Tratteggiati"],
+      ["visible", "Visibili pieni"],
+      ["hidden", "Nascosti"],
+    ];
+
+    for (const [style, label] of styles) {
+      if (style !== "dashed_translucent") {
+        await page.getByTestId("open-settings").click();
+        await page.getByTestId("hidden-edges").click();
+        await page.getByTestId(`hidden-edges-${style}`).click();
+        await page.keyboard.press("Escape");
+      }
+      await expect(vp).toHaveAttribute("data-hidden-edges", style);
+      await expect(page.getByTestId("viewport-hidden-style")).toHaveText(label);
+      await expect.soft(vp).toHaveScreenshot(`viewport3d-${style}.png`, SNAPSHOT_OPTS);
+    }
+
+    // Ripristina lo stile di default per il resto del test
+    await page.getByTestId("open-settings").click();
+    await page.getByTestId("hidden-edges").click();
+    await page.getByTestId("hidden-edges-dashed_translucent").click();
+    await page.keyboard.press("Escape");
+
+    // Pulsante Zone
     const zones = page.getByTestId("viewport-zones");
     await expect(zones).toHaveAttribute("aria-pressed", "true");
     await zones.click();
     await expect(zones).toHaveAttribute("aria-pressed", "false");
+    await zones.click();
+    await expect(zones).toHaveAttribute("aria-pressed", "true");
 
-    // Cambio stile spigoli nascosti nelle Impostazioni → data-hidden-edges si aggiorna live
-    await page.getByTestId("open-settings").click();
-    await page.getByTestId("hidden-edges").click();
-    await page.getByTestId("hidden-edges-hidden").click();
-    await page.keyboard.press("Escape");
-    await expect(vp).toHaveAttribute("data-hidden-edges", "hidden");
-    await expect(page.getByTestId("viewport-hidden-style")).toHaveText("Nascosti");
+    // Slider Esploso: verifica che l'esploso aumenti senza dipendere dal passo dello slider
+    const sliderThumb = page.getByTestId("viewport-explode").getByRole("slider");
+    await sliderThumb.focus();
+    for (let i = 0; i < 4; i++) {
+      await page.keyboard.press("ArrowRight");
+    }
+    const explodeVal = Number((await vp.getAttribute("data-explode")) ?? "0");
+    expect(explodeVal).toBeGreaterThan(0);
+    await expect.soft(vp).toHaveScreenshot("viewport3d-exploded.png", SNAPSHOT_OPTS);
+
+    // Pulsante Home isometrica
+    await page.getByTestId("viewport-home").click();
+    await expect(vp.locator("canvas")).toBeVisible();
+  });
+
+  test("baseline visive di coniche e dei 3 benchmark M3 in 3D senza errori", async ({ page }) => {
+    const errors: string[] = [];
+    page.on("pageerror", (err) => errors.push(err.message));
+
+    await withoutFilePickers(page);
+    await page.goto("/");
+
+    const files = [
+      "wall_bevel_and_linkages.automa.json",
+      "benchmark_koi_wave.automa.json",
+      "benchmark_dino_walk.automa.json",
+      "benchmark_hand_crank_bird.automa.json",
+    ];
+
+    for (const file of files) {
+      await openFixture(page, file);
+      const vp = page.getByTestId("viewport-3d");
+      const base = file.replace(".automa.json", "");
+      await expect.soft(vp).toHaveScreenshot(`viewport3d-${base}.png`, SNAPSHOT_OPTS);
+    }
+
+    expect(errors).toEqual([]);
+  });
+
+  test("riproduzione continua misura i render WebGL effettivi senza blocchi", async ({
+    page,
+  }, testInfo) => {
+    await openExample(page);
+    const vp = page.getByTestId("viewport-3d");
+    await page.getByTestId("rewind").click();
+    await expect(page.getByTestId("theta-input")).toHaveValue("0");
+
+    const framesBefore = Number((await vp.getAttribute("data-render-frames")) ?? "0");
+    const t0 = await page.evaluate(() => performance.now());
+    await page.getByTestId("play").click();
+    await page.waitForTimeout(600);
+    await page.getByTestId("play").click();
+    const t1 = await page.evaluate(() => performance.now());
+    const framesAfter = Number((await vp.getAttribute("data-render-frames")) ?? "0");
+
+    const rendered = framesAfter - framesBefore;
+    const elapsedMs = Math.max(t1 - t0, 1);
+    const fps = (rendered * 1000) / elapsedMs;
+    testInfo.annotations.push({
+      type: "perf",
+      description: `WebGL render ~${fps.toFixed(1)} fps (${rendered} render in ${Math.round(elapsedMs)} ms)`,
+    });
+
+    // In CI headless (SwiftShader software WebGL) verifica avanzamento continuo senza blocchi;
+    // in locale con accelerazione hardware verifica la soglia M3 (>= 50 fps).
+    if (process.env.CI) {
+      expect(rendered).toBeGreaterThanOrEqual(5);
+    } else {
+      expect(fps).toBeGreaterThanOrEqual(50);
+    }
+
+    const thetaText = await page.getByTestId("theta-input").inputValue();
+    expect(Number(thetaText.replace(",", "."))).toBeGreaterThan(0);
   });
 });

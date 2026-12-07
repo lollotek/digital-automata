@@ -68,7 +68,7 @@ export function LineArtObject({
   alarmed: boolean;
   onSelect: (path: Path) => void;
 }) {
-  const { size } = useThree();
+  const { size, invalidate } = useThree();
   const geomRef = useRef(item.geometry);
   geomRef.current = item.geometry;
 
@@ -182,7 +182,8 @@ export function LineArtObject({
     const h = Math.max(1, size.height);
     visibleLines.material.resolution.set(w, h);
     hiddenLines?.material.resolution.set(w, h);
-  }, [visibleLines, hiddenLines, size.width, size.height]);
+    invalidate();
+  }, [visibleLines, hiddenLines, size.width, size.height, invalidate]);
 
   const handleClick = (ev: ThreeEvent<MouseEvent>) => {
     ev.stopPropagation();

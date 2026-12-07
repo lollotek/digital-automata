@@ -92,6 +92,7 @@ flowchart LR
   3. **spigoli nascosti** con test di profondità invertito (`GreaterDepth`), materiale tratteggiato e opacità ridotta.
 * Lo stile del livello 3 viene da **Impostazioni** (`hidden` / `dashed_translucent` / `dashed` / `visible`), come colori, spessori e soglia d'angolo.
 * Evidenziazione: colore dedicato sulla selezione e sugli elementi in allarme (collisione, angolo critico).
+* **Rendering on-demand (`frameloop="demand"`):** `<Canvas>` ridisegna solo su variazione di stato React o interazione `OrbitControls`, azzerando il carico a scena ferma. Convenzione per M4+: qualunque modifica imperativa a oggetti Three.js fuori dal ciclo di render React (es. inviluppi o evidenziazioni di collisione) deve chiamare esplicitamente `invalidate()`.
 
 ---
 

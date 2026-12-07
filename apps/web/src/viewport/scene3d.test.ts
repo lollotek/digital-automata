@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { analyzeProject } from "@da/core";
+import { analyzeProject, DEFAULT_LAYER_STEP_MM } from "@da/core";
 import type { Automa } from "@da/schema";
 import { describe, expect, it } from "vitest";
 import { handleAnalysisRequest } from "../project/analysis.worker";
@@ -12,20 +12,32 @@ const loadFixture = (name: string): Automa =>
   ) as Automa;
 
 describe("scene3d (scene graph 3D puro + D017)", () => {
-  it("costruisce tutti i componenti dei 3 fixture con bounds finiti (incluse coniche e cremagliera)", () => {
+  it("costruisce tutti i componenti dei 6 fixture (inclusi i 3 benchmark M3) con bounds finiti", () => {
     for (const file of [
       "pedestal_head_and_leg.automa.json",
       "wall_bevel_and_linkages.automa.json",
       "woodpecker_cam_wave_rack.automa.json",
+      "benchmark_koi_wave.automa.json",
+      "benchmark_dino_walk.automa.json",
+      "benchmark_hand_crank_bird.automa.json",
     ]) {
       const report = analyzeProject(loadFixture(file));
-      expect(report.valid).toBe(true);
+      expect(report.valid, file).toBe(true);
+      expect(report.issues, file).toEqual([]);
       const items = buildScene3D(report, 90);
-      expect(items.length).toBeGreaterThan(5);
+      expect(items.length, file).toBeGreaterThan(5);
       const bounds = sceneBounds3D(items);
-      expect(bounds.radius).toBeGreaterThan(10);
-      expect(bounds.center.every(Number.isFinite)).toBe(true);
+      expect(bounds.radius, file).toBeGreaterThan(10);
+      expect(bounds.center.every(Number.isFinite), file).toBe(true);
     }
+  });
+
+  it("benchmark_koi_wave costruisce 5 stadi eccentrici e le parti del pesce", () => {
+    const koi = analyzeProject(loadFixture("benchmark_koi_wave.automa.json"));
+    const items = buildScene3D(koi, 45);
+    expect(items.filter((i) => i.key.startsWith("mech:koi_body_wave:s"))).toHaveLength(5);
+    expect(items.some((i) => i.key === "part:part_koi_head")).toBe(true);
+    expect(items.some((i) => i.key === "part:part_koi_tail")).toBe(true);
   });
 
   it("bevel_pair_90 produce due tronchi di cono (`frustum`) e multi_phase_wave tutti i segmenti", () => {
@@ -56,6 +68,33 @@ describe("scene3d (scene graph 3D puro + D017)", () => {
         head1.frame.origin[2] - head0.frame.origin[2],
       );
       expect(dist).toBeGreaterThan(20);
+    }
+  });
+
+  it("i livelli `layer` spostano meccanismo e parti collegate lungo l'asse di layer × 5 mm", () => {
+    const base = loadFixture("pedestal_head_and_leg.automa.json");
+    const shifted = structuredClone(base);
+    const leg = shifted.mechanisms.find((m) => m.id === "leg_4bar");
+    expect(leg).toBeDefined();
+    if (leg && leg.kind === "four_bar") leg.layer = 2;
+
+    const items0 = buildScene3D(analyzeProject(base), 45);
+    const items2 = buildScene3D(analyzeProject(shifted), 45);
+    const crank0 = items0.find((i) => i.key === "mech:leg_4bar:crank");
+    const crank2 = items2.find((i) => i.key === "mech:leg_4bar:crank");
+    const part0 = items0.find((i) => i.key === "part:part_leg");
+    const part2 = items2.find((i) => i.key === "part:part_leg");
+    expect(crank0 && crank2 && part0 && part2).toBeDefined();
+    if (crank0 && crank2 && part0 && part2) {
+      // shaft_main ha asse +X: layer = 2 sposta di +2 × 5 mm = +10 mm su X
+      expect(crank2.frame.origin[0] - crank0.frame.origin[0]).toBeCloseTo(
+        2 * DEFAULT_LAYER_STEP_MM,
+        6,
+      );
+      expect(part2.frame.origin[0] - part0.frame.origin[0]).toBeCloseTo(
+        2 * DEFAULT_LAYER_STEP_MM,
+        6,
+      );
     }
   });
 
