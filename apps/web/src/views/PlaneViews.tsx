@@ -3,11 +3,18 @@
  * cilindrica, alla posa dell'angolo θ della timeline. `u` a destra, `v` in alto.
  */
 import {
+  camProfile2D,
   crankAngleDeg,
   GRASHOF_LABELS,
   type ProjectReport,
+  type RackPinionDerived,
+  rackDisplacement,
+  rackEngagementMargin,
+  rackProfile2D,
   type SpurDerived,
   solvePlanar,
+  solveRadialCam,
+  solveWave,
   spurGearProfile,
   spurPairPlane,
   toNumber,
@@ -23,9 +30,11 @@ import { useSettings } from "../settings/store";
 import { useTimeline } from "../timeline/store";
 import {
   type Bounds,
+  camShapes,
   couplerTrace,
   type DrawableMechanism,
   isDrawable,
+  isPlanarMechanism,
   listPlanes,
   mechanismBounds,
   mechanismShapes,
@@ -35,10 +44,12 @@ import {
   type Shape,
   type Trace,
   viewBox,
+  waveShapes,
 } from "./scene";
 
 type Colors = Settings["viewport"]["colors"];
 type Spur = Extract<Automa["transmissions"][number], { kind: "spur_pair" }>;
+type Rack = Extract<Automa["transmissions"][number], { kind: "rack_pinion" }>;
 
 const fmt = (x: number, digits = 1) =>
   x.toLocaleString("it-IT", { maximumFractionDigits: digits, minimumFractionDigits: digits });
@@ -115,6 +126,9 @@ function PlaneView({ report, plane }: { report: ProjectReport; plane: PlaneInfo 
       {plane.kind === "spur_pair" && plane.transmissionId && (
         <SpurPlane report={report} id={plane.transmissionId} viewport={viewport} />
       )}
+      {plane.kind === "rack_pinion" && plane.transmissionId && (
+        <RackPlane report={report} id={plane.transmissionId} viewport={viewport} />
+      )}
       {plane.kind === "unavailable" && (
         <p className="m-auto text-sm text-ink-soft" data-testid="plane-note">
           {plane.note}
@@ -141,7 +155,9 @@ function MechanismPlane({
   const graph = report.graph as NonNullable<ProjectReport["graph"]>;
   const theta = useTimeline((s) => s.thetaDeg);
   const minMuSetting = useSettings((s) => s.settings.simulation.transmission_angle_min_deg);
+  const pressureWarnSetting = useSettings((s) => s.settings.simulation.pressure_angle_warn_deg);
   const minMu = data.simulation_overrides?.transmission_angle_min_deg ?? minMuSetting;
+  const pressureWarn = data.simulation_overrides?.pressure_angle_warn_deg ?? pressureWarnSetting;
 
   const mechanisms = useMemo(
     () =>
@@ -153,12 +169,15 @@ function MechanismPlane({
   const shaftRadius =
     (data.shafts.find((s) => s.id === mechanisms[0]?.shaft_id)?.diameter ?? 0) / 2;
 
-  // Ingombro e traiettorie non dipendono da θ: si calcolano una volta per progetto.
+  // Profili camma, ingombro e traiettorie non dipendono da θ: si calcolano una volta per progetto.
   const fixed = useMemo(() => {
     let bounds: Bounds = [Infinity, Infinity, -Infinity, -Infinity];
     const traces: Trace[] = [];
+    const camProfiles = new Map<string, V2[]>();
     for (const m of mechanisms) {
-      const b = mechanismBounds(m, shaftRadius);
+      const prof = m.kind === "radial_cam" ? camProfile2D(m, 360).profile : undefined;
+      if (prof) camProfiles.set(m.id, prof);
+      const b = mechanismBounds(m, shaftRadius, 5, prof);
       bounds = [
         Math.min(bounds[0], b[0]),
         Math.min(bounds[1], b[1]),
@@ -167,17 +186,38 @@ function MechanismPlane({
       ];
       traces.push(...couplerTrace(m));
     }
-    return { bounds, traces };
+    return { bounds, traces, camProfiles };
   }, [mechanisms, shaftRadius]);
 
   const states = mechanisms.map((m) => {
     const phi = crankAngleDeg(graph, m, theta);
-    return { m, phi, pose: phi === null ? null : solvePlanar(m, phi) };
+    if (phi === null) return { m, phi, pose: null, camPose: null, wavePose: null };
+    if (m.kind === "radial_cam") {
+      return { m, phi, pose: null, camPose: solveRadialCam(m, phi), wavePose: null };
+    }
+    if (m.kind === "multi_phase_wave") {
+      return { m, phi, pose: null, camPose: null, wavePose: solveWave(m, phi) };
+    }
+    return {
+      m,
+      phi,
+      pose: isPlanarMechanism(m) ? solvePlanar(m, phi) : null,
+      camPose: null,
+      wavePose: null,
+    };
   });
   const box = viewBox(fixed.bounds);
   const shapes: Shape[] = [
     ...fixed.traces.map((t): Shape => ({ kind: "poly", ...t, role: "trace" })),
-    ...states.flatMap(({ m, pose }) => (pose ? mechanismShapes(m, pose, shaftRadius) : [])),
+    ...states.flatMap(({ m, phi, pose }) => {
+      if (phi === null) return [];
+      if (m.kind === "radial_cam") {
+        const prof = fixed.camProfiles.get(m.id) ?? [];
+        return camShapes(m, phi, prof, shaftRadius);
+      }
+      if (m.kind === "multi_phase_wave") return waveShapes(m, phi, shaftRadius);
+      return pose && isPlanarMechanism(m) ? mechanismShapes(m, pose, shaftRadius) : [];
+    }),
   ];
 
   return (
@@ -191,11 +231,12 @@ function MechanismPlane({
         />
       </PlaneSvg>
       <div className="grid gap-1 border-t border-rule px-3 py-2 text-xs">
-        {states.map(({ m, phi, pose }) => {
+        {states.map(({ m, phi, pose, camPose, wavePose }) => {
           const derived = report.derived?.mechanisms.find((d) => d.id === m.id);
           const mu = pose ? transmissionAngleDeg(pose) : null;
           const muBad = mu !== null && (mu < minMu || mu > 180 - minMu);
           const range = derived?.four_bar?.transmission_angle_deg;
+          const alphaBad = camPose !== null && Math.abs(camPose.pressureAngleDeg) > pressureWarn;
           return (
             <div
               key={m.id}
@@ -207,15 +248,36 @@ function MechanismPlane({
               {phi === null ? (
                 <span className="text-alarm">albero non mosso dal drive principale</span>
               ) : (
-                <span>manovella {fmt(mod360(phi))}°</span>
+                <span>
+                  {m.kind === "radial_cam" ? "camma" : "manovella"} {fmt(mod360(phi))}°
+                </span>
               )}
-              {pose && !pose.closed && (
+              {((pose && !pose.closed) ||
+                (camPose && !camPose.valid) ||
+                (wavePose && !wavePose.closed)) && (
                 <span className="text-alarm" data-testid="not-closing">
                   non si chiude a questo θ
                 </span>
               )}
               {derived?.four_bar && (
                 <span data-testid="grashof">{GRASHOF_LABELS[derived.four_bar.class]}</span>
+              )}
+              {camPose && (
+                <>
+                  <span data-testid="cam-lift">
+                    alzata {fmt(camPose.lift, 2)}
+                    {m.kind === "radial_cam" && m.follower.motion === "oscillating" ? "°" : " mm"}
+                  </span>
+                  <span className={alphaBad ? "text-alarm" : undefined} data-testid="cam-pressure">
+                    α = {fmt(Math.abs(camPose.pressureAngleDeg))}°
+                  </span>
+                  <span className="text-ink-soft">fase {camPose.phaseLaw}</span>
+                </>
+              )}
+              {wavePose && m.kind === "multi_phase_wave" && (
+                <span className="text-ink-soft" data-testid="wave-segments">
+                  {m.segment_count} stadi · passo {fmt(m.phase_step_deg, 0)}°
+                </span>
               )}
               {mu !== null && (
                 <span className={muBad ? "text-alarm" : undefined} data-testid="mu-current">
@@ -364,6 +426,147 @@ function SpurPlane({
           {driver.id} {fmt(mod360(shaftAngle(driver.id)))}° · {driven.id}{" "}
           {fmt(mod360(shaftAngle(driven.id)))}°
         </span>
+      </div>
+    </>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Pignone-cremagliera
+// ---------------------------------------------------------------------------
+
+function RackPlane({
+  report,
+  id,
+  viewport,
+}: {
+  report: ProjectReport;
+  id: string;
+  viewport: Settings["viewport"];
+}) {
+  const data = report.data as Automa;
+  const graph = report.graph as NonNullable<ProjectReport["graph"]>;
+  const theta = useTimeline((s) => s.thetaDeg);
+  const t = data.transmissions.find((x): x is Rack => x.id === id && x.kind === "rack_pinion");
+  const geometry = report.transmissions?.rack.get(id);
+  const derived = report.derived?.transmissions.find(
+    (d): d is RackPinionDerived => d.id === id && d.kind === "rack_pinion",
+  );
+  const driver = data.shafts.find((s) => s.id === t?.driver_shaft_id);
+  const backlash = derived?.backlash_circular ?? 0;
+  const shaft = driver ? graph.shafts.get(driver.id) : undefined;
+  const ratio = shaft ? toNumber(shaft.ratio) : 0;
+  const period = graph.machinePeriodDeg ?? 360;
+  const totalDisp = t && shaft ? rackDisplacement(t, ratio, period) : 0;
+  const uCenter = -totalDisp / 2;
+
+  const profiles = useMemo(() => {
+    if (!geometry) return null;
+    try {
+      return {
+        pinion: spurGearProfile(geometry.pinion, { backlash: backlash / 2 }),
+        rack: rackProfile2D(geometry, { backlash: backlash / 2, uCenter }),
+      };
+    } catch {
+      return null;
+    }
+  }, [geometry, backlash, uCenter]);
+
+  if (!t || !geometry || !driver) {
+    return (
+      <p className="m-auto text-sm text-ink-soft" data-testid="plane-note">
+        Cremagliera non disegnabile: vedi la diagnostica.
+      </p>
+    );
+  }
+  const angle = ratio * theta;
+  const disp = rackDisplacement(t, ratio, theta);
+  const halfLen = t.rack_length / 2;
+  const p = geometry.pinion;
+  const vBottom = -geometry.pitchLineDistance - 2.75 * geometry.module;
+  const uSpan = Math.max(halfLen + Math.abs(totalDisp) / 2, p.tipRadius * 1.5);
+  const usableLength = Math.max(0, t.rack_length - 2 * rackEngagementMargin(geometry));
+  const box = viewBox([-uSpan, vBottom, uSpan, p.tipRadius]);
+  const { colors, line_width: lw } = viewport;
+
+  const shapes: Shape[] = [
+    { kind: "circle", c: [0, 0], r: p.pitchRadius, role: "pitch" },
+    { kind: "circle", c: [0, 0], r: driver.diameter / 2, role: "shaft" },
+    {
+      kind: "line",
+      a: [-uSpan, -geometry.pitchLineDistance],
+      b: [uSpan, -geometry.pitchLineDistance],
+      role: "pitch",
+    },
+  ];
+
+  return (
+    <>
+      <PlaneSvg box={box} viewport={viewport}>
+        <g transform={`rotate(${angle})`}>
+          {profiles ? (
+            <polygon
+              points={profiles.pinion.map((pt) => pt.join(",")).join(" ")}
+              fill="none"
+              stroke={colors.line}
+              strokeWidth={lw}
+              vectorEffect="non-scaling-stroke"
+              data-gear-teeth={p.teeth}
+            />
+          ) : (
+            <circle
+              r={p.tipRadius}
+              fill="none"
+              stroke={colors.line}
+              strokeWidth={lw}
+              vectorEffect="non-scaling-stroke"
+            />
+          )}
+          <line
+            x1={0}
+            y1={0}
+            x2={p.rootRadius * 0.85}
+            y2={0}
+            stroke={colors.secondary}
+            strokeWidth={lw}
+            vectorEffect="non-scaling-stroke"
+          />
+        </g>
+        {profiles && (
+          <g transform={`translate(${disp} 0)`}>
+            <polygon
+              points={profiles.rack.map((pt) => pt.join(",")).join(" ")}
+              fill="none"
+              stroke={colors.line}
+              strokeWidth={lw}
+              vectorEffect="non-scaling-stroke"
+              data-rack-id={id}
+            />
+          </g>
+        )}
+        <Shapes shapes={shapes} colors={colors} lineWidth={lw} unit={unitOf(box)} />
+      </PlaneSvg>
+      <div
+        className="flex flex-wrap gap-x-3 border-t border-rule px-3 py-2 text-xs"
+        data-testid={`plane-info-${id}`}
+      >
+        <span className="font-medium text-ink">{id}</span>
+        <span className="text-ink-soft">
+          z {p.teeth} · m {fmt(geometry.module, 2)}
+        </span>
+        <span>ε = {fmt(geometry.contactRatio, 2)}</span>
+        <span data-testid="rack-disp">corsa s = {fmt(disp, 2)} mm</span>
+        {derived?.total_travel !== null && derived?.total_travel !== undefined && (
+          <span
+            className={derived.total_travel > usableLength + 1e-6 ? "text-alarm" : "text-ink-soft"}
+          >
+            totale {fmt(derived.total_travel, 1)} / utile {fmt(usableLength, 1)} mm (barra{" "}
+            {fmt(t.rack_length, 0)} mm)
+          </span>
+        )}
+        {Math.abs(totalDisp) > 1e-6 && (
+          <span className="text-ink-soft">corsa unidirezionale sul periodo</span>
+        )}
       </div>
     </>
   );

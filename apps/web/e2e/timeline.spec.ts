@@ -22,6 +22,9 @@ test.describe("timeline e vista 2D (criterio di completamento M1)", () => {
     });
     await openExample(page);
     await expect(page.getByTestId("period")).toHaveAttribute("data-period", "720");
+    // Il primo piano disegnabile è ora la camma; passiamo al 4-bar per verificare Grashof e μ.
+    await expect(page.getByTestId("plane-view")).toHaveAttribute("data-plane", "m:cam_head");
+    await page.getByTestId("plane-tab-m:leg_4bar").click();
     await expect(page.getByTestId("plane-view")).toHaveAttribute("data-plane", "m:leg_4bar");
 
     const info = page.getByTestId("plane-info-leg_4bar");
@@ -87,13 +90,24 @@ test.describe("timeline e vista 2D (criterio di completamento M1)", () => {
     );
   });
 
-  test("selezionare un elemento apre il suo piano; disegno delle camme in sospeso", async ({
+  test("selezionare la camma apre la sua vista 2D, mostra alzata, α e limiti di gravità", async ({
     page,
   }) => {
     await openExample(page);
     await page.getByTestId("tree-mechanisms-0").click();
     await expect(page.getByTestId("plane-view")).toHaveAttribute("data-plane", "m:cam_head");
-    await expect(page.getByTestId("plane-note")).toContainText("M2");
+    const camInfo = page.getByTestId("plane-info-cam_head");
+    await expect(camInfo.getByTestId("cam-lift")).toContainText("0,00 mm");
+    await expect(camInfo.getByTestId("cam-pressure")).toBeVisible();
+    // A θ = 360° (camma a 180°) l'alzata è massima (6 mm).
+    await theta(page).fill("360");
+    await theta(page).press("Enter");
+    await expect(camInfo.getByTestId("cam-lift")).toContainText("6,00 mm");
+    // Il pannello dei valori calcolati mostra pressione max e limiti di gravità.
+    const derived = page.getByTestId("derived");
+    await expect(derived).toContainText("17,66°");
+    await expect(derived).toContainText("161,3 rpm");
+    await expect(derived).toContainText("114,1 con margine");
     // Il moto della camma è valutato dal core: curva e scostamento come per i meccanismi planari.
     await expect(page.getByTestId("motion-label-head_lift")).toContainText("scarto max");
     await expect(page.getByTestId("motion-chart-head_lift")).toBeVisible();

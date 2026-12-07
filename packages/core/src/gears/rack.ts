@@ -126,6 +126,19 @@ export function rackTotalTravel(
   return Math.abs(rackDisplacement(t, shaftRatio, periodDeg));
 }
 
+/**
+ * Margine di ingranamento `c` (mm) a ciascun capo della cremagliera: metà della corda
+ * del cerchio di testa del pignone sulla linea di testa della cremagliera più mezzo passo
+ * (`c = √(max(0, r_a² − (d − m)²)) + π·m/2`). La corsa utile simmetrica è `rack_length − 2·c`.
+ */
+export function rackEngagementMargin(geom: RackPinionGeometry): number {
+  const ra = geom.pinion.tipRadius;
+  const d = geom.pitchLineDistance;
+  const m = geom.module;
+  const halfChord = Math.sqrt(Math.max(0, ra * ra - (d - m) * (d - m)));
+  return halfChord + (Math.PI * m) / 2;
+}
+
 export interface RackProfileOptions {
   /** Gioco circolare tolto alla cremagliera (mm): di solito metà del gioco della coppia. */
   backlash?: number;
@@ -133,6 +146,12 @@ export interface RackProfileOptions {
   backingHeight?: number;
   /** Sfasamento lungo `+u` dei denti (mm); default: allineamento esatto al pignone a θ = 0. */
   phaseOffset?: number;
+  /**
+   * Centro `u₀` della barra lungo `+u` a `θ = 0` (mm; default `0`, tipicamente `−s(P)/2`).
+   * Sposta solo gli estremi della barra `[u₀ − L/2, u₀ + L/2]`, mantenendo la fase dei denti
+   * ancorata all'ingranamento del pignone a `u = 0` anche per `N·z` dispari.
+   */
+  uCenter?: number;
 }
 
 /**
@@ -163,6 +182,7 @@ export function rackProfile2D(geom: RackPinionGeometry, options: RackProfileOpti
   const backlash = Math.max(0, options.backlash ?? 0);
   const backing = Math.max(0.5 * m, options.backingHeight ?? 1.5 * m);
   const phaseOffset = options.phaseOffset ?? rackMeshPhaseOffset(geom.pinion.teeth, m);
+  const uCenter = options.uCenter ?? 0;
 
   const vPitch = -pitchLineDistance;
   const vTip = vPitch + ADDENDUM_COEF * m;
@@ -174,8 +194,8 @@ export function rackProfile2D(geom: RackPinionGeometry, options: RackProfileOpti
   const halfTip = Math.max(0, toothPitch / 2 - ADDENDUM_COEF * m * tanA);
   const halfRoot = Math.min(p / 2, toothPitch / 2 + DEDENDUM_COEF * m * tanA);
 
-  const uMin = -rackLength / 2;
-  const uMax = rackLength / 2;
+  const uMin = uCenter - rackLength / 2;
+  const uMax = uCenter + rackLength / 2;
 
   // Genera la spezzata superiore (da uMin a uMax) di tutti i denti che intersecano [uMin, uMax].
   const kStart = Math.floor((uMin - phaseOffset - p / 2) / p) - 1;

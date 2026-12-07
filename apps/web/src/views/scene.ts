@@ -7,18 +7,27 @@
  * Coordinate del piano `[u, v]` in mm, `v` verso l'alto.
  */
 import {
+  camProfile2D,
   crankCycle,
+  type MultiPhaseWave,
   PLANAR_KINDS,
   type PlanarKind,
+  type PlanarMechanism,
   type PlanarPose,
+  type RadialCam,
+  rotate2,
   solvePlanar,
+  solveRadialCam,
+  solveWave,
   type V2,
+  waveStageAsPlanar,
 } from "@da/core";
 import type { Automa } from "@da/schema";
 import type { Path } from "../project/paths";
 
 type Mechanism = Automa["mechanisms"][number];
-export type DrawableMechanism = Extract<Mechanism, { kind: PlanarKind }>;
+export type DrawableMechanism = Mechanism;
+export type PlanarDrawable = Extract<Mechanism, { kind: PlanarKind }>;
 
 export type Role =
   | "link"
@@ -54,7 +63,7 @@ export interface PlaneInfo {
   label: string;
   /** Albero e quota del piano. */
   detail: string;
-  kind: "mechanisms" | "spur_pair" | "unavailable";
+  kind: "mechanisms" | "spur_pair" | "rack_pinion" | "unavailable";
   /** Elementi del progetto disegnati nel piano (per collegare editor e vista). */
   paths: Path[];
   mechanismIds: string[];
@@ -63,15 +72,17 @@ export interface PlaneInfo {
   note: string | null;
 }
 
-export const isDrawable = (m: Mechanism): m is DrawableMechanism =>
+export const isPlanarMechanism = (m: Mechanism): m is PlanarDrawable =>
   (PLANAR_KINDS as readonly string[]).includes(m.kind);
+
+export const isDrawable = (_m: Mechanism): _m is DrawableMechanism => true;
 
 const fmt = (x: number) => (Math.round(x * 100) / 100).toString().replace(".", ",");
 
 /**
- * Un piano per ogni gruppo di meccanismi planari attivi sullo stesso albero, quota e
+ * Un piano per ogni gruppo di meccanismi attivi sullo stesso albero, quota e
  * asse `u` (i livelli `layer` si sovrappongono nello stesso disegno), uno per ogni
- * coppia cilindrica; camme, onde, coniche e meccanismi disattivati compaiono con una nota.
+ * coppia cilindrica o pignone-cremagliera; coniche e meccanismi disattivati compaiono con una nota.
  */
 export function listPlanes(data: Automa): PlaneInfo[] {
   const planes: PlaneInfo[] = [];
@@ -79,7 +90,7 @@ export function listPlanes(data: Automa): PlaneInfo[] {
   data.mechanisms.forEach((m, i) => {
     const detail = `${m.shaft_id} · quota ${fmt(m.axial_position)} mm`;
     const path: Path = ["mechanisms", i];
-    if (!isDrawable(m) || !m.enabled) {
+    if (!m.enabled) {
       planes.push({
         key: `m:${m.id}`,
         label: m.id,
@@ -88,11 +99,7 @@ export function listPlanes(data: Automa): PlaneInfo[] {
         paths: [path],
         mechanismIds: [m.id],
         transmissionId: null,
-        note: !m.enabled
-          ? "meccanismo disattivato"
-          : m.kind === "radial_cam"
-            ? "le camme si disegnano dalla M2"
-            : "le onde multi-fase si disegnano dalla M2",
+        note: "meccanismo disattivato",
       });
       return;
     }
@@ -118,23 +125,24 @@ export function listPlanes(data: Automa): PlaneInfo[] {
     planes.push(plane);
   });
   data.transmissions.forEach((t, i) => {
-    const spur = t.kind === "spur_pair";
+    const kind: PlaneInfo["kind"] =
+      t.kind === "spur_pair"
+        ? "spur_pair"
+        : t.kind === "rack_pinion"
+          ? "rack_pinion"
+          : "unavailable";
     planes.push({
       key: `t:${t.id}`,
       label: t.id,
       detail:
-        "driver_shaft_id" in t && "driven_shaft_id" in t
-          ? `${t.driver_shaft_id} → ${t.driven_shaft_id}`
-          : "",
-      kind: spur ? "spur_pair" : "unavailable",
+        t.kind === "rack_pinion"
+          ? `${t.driver_shaft_id} → cremagliera`
+          : `${t.driver_shaft_id} → ${t.driven_shaft_id}`,
+      kind,
       paths: [["transmissions", i]],
       mechanismIds: [],
       transmissionId: t.id,
-      note: spur
-        ? null
-        : t.kind === "bevel_pair_90"
-          ? "le ruote coniche si vedono nella viewport 3D (M3)"
-          : "pignone-cremagliera dalla M2",
+      note: t.kind === "bevel_pair_90" ? "le ruote coniche si vedono nella viewport 3D (M3)" : null,
     });
   });
   return planes;
@@ -162,7 +170,7 @@ const ORIGIN: V2 = [0, 0];
  * telaio e manovella, quest'ultima come allarme.
  */
 export function mechanismShapes(
-  m: DrawableMechanism,
+  m: PlanarMechanism,
   pose: PlanarPose,
   shaftRadius: number,
 ): Shape[] {
@@ -274,8 +282,14 @@ export interface Trace {
  * tra estremi lontani.
  */
 export function couplerTrace(m: DrawableMechanism, stepDeg = 2): Trace[] {
-  if (m.kind !== "four_bar" || !m.coupler_point) return [];
-  const points = crankCycle(m, stepDeg).map((pose) => (pose.closed ? pose.points.P : undefined));
+  const fb =
+    m.kind === "four_bar"
+      ? m
+      : m.kind === "multi_phase_wave" && m.stage.kind === "four_bar"
+        ? waveStageAsPlanar(m)
+        : null;
+  if (fb?.kind !== "four_bar" || !fb.coupler_point) return [];
+  const points = crankCycle(fb, stepDeg).map((pose) => (pose.closed ? pose.points.P : undefined));
   if (points.every((p) => p !== undefined)) return [{ pts: points as V2[], closed: true }];
   // Si parte da una posa aperta, così un arco a cavallo di 0° resta intero.
   const start = points.indexOf(undefined);
@@ -290,6 +304,113 @@ export function couplerTrace(m: DrawableMechanism, stepDeg = 2): Trace[] {
     }
   }
   return runs.filter((r) => r.length > 1).map((pts) => ({ pts, closed: false }));
+}
+
+/** Forme 2D di una `radial_cam` all'angolo `phiDeg`, con profilo dal core (D008). */
+export function camShapes(
+  cam: RadialCam,
+  phiDeg: number,
+  profile: readonly V2[],
+  shaftRadius: number,
+): Shape[] {
+  const rad = (phiDeg * Math.PI) / 180;
+  const pose = solveRadialCam(cam, phiDeg);
+  const rotated = profile.map((p) => rotate2(p, rad));
+  const shapes: Shape[] = [
+    { kind: "circle", c: ORIGIN, r: cam.base_radius, role: "pitch" },
+    { kind: "poly", pts: rotated, closed: true, role: pose.valid ? "link" : "alarm" },
+    {
+      kind: "line",
+      a: ORIGIN,
+      b: rotate2([cam.base_radius * 0.85, 0], rad),
+      role: "ground",
+    },
+    { kind: "circle", c: ORIGIN, r: shaftRadius, role: "shaft" },
+  ];
+
+  const f = cam.follower;
+  if (pose.valid) {
+    if (f.motion === "translating") {
+      const d = unit(f.direction);
+      const rVec: V2 = [d[1], -d[0]];
+      const e = f.offset ?? 0;
+      const guideBase = scale(rVec, e);
+      const maxLift = Math.max(0, ...cam.phases.map((ph) => ph.to_lift));
+      const rr = f.contact === "roller" ? (f.roller_radius ?? 0) : 0;
+      const topDist = cam.base_radius + rr + maxLift + Math.max(cam.base_radius * 0.8, 6);
+      shapes.push({
+        kind: "line",
+        a: add(guideBase, scale(d, cam.base_radius * 0.6)),
+        b: add(guideBase, scale(d, topDist)),
+        role: "guide",
+      });
+      const stemEnd = add(pose.origin, scale(d, Math.max(cam.base_radius * 0.7, 5)));
+      if (f.contact === "roller") {
+        shapes.push({ kind: "circle", c: pose.origin, r: rr, role: "link" });
+        shapes.push({ kind: "line", a: pose.origin, b: stemEnd, role: "link" });
+        shapes.push({ kind: "joint", c: pose.origin });
+      } else if (f.contact === "flat") {
+        const halfFace = Math.max(cam.base_radius * 0.6, 5);
+        shapes.push({
+          kind: "line",
+          a: add(pose.origin, scale(rVec, -halfFace)),
+          b: add(pose.origin, scale(rVec, halfFace)),
+          role: "slot",
+        });
+        shapes.push({ kind: "line", a: pose.origin, b: stemEnd, role: "link" });
+        shapes.push({ kind: "joint", c: pose.contact });
+      } else {
+        shapes.push({ kind: "line", a: pose.contact, b: stemEnd, role: "link" });
+        shapes.push({ kind: "joint", c: pose.contact });
+      }
+    } else {
+      const P = f.pivot;
+      shapes.push({ kind: "line", a: ORIGIN, b: P, role: "ground" });
+      if (f.contact === "flat") {
+        const tip = add(P, scale(pose.dir, f.arm_length));
+        shapes.push({ kind: "line", a: P, b: tip, role: "slot" });
+        shapes.push({ kind: "joint", c: pose.contact });
+      } else {
+        shapes.push({ kind: "line", a: P, b: pose.origin, role: "link" });
+        if (f.contact === "roller") {
+          shapes.push({
+            kind: "circle",
+            c: pose.origin,
+            r: f.roller_radius ?? 0,
+            role: "link",
+          });
+        }
+        shapes.push({ kind: "joint", c: pose.origin });
+      }
+      shapes.push({ kind: "pivot", c: P });
+    }
+  } else if (f.motion === "oscillating") {
+    shapes.push({ kind: "line", a: ORIGIN, b: f.pivot, role: "ground" });
+    shapes.push({ kind: "pivot", c: f.pivot });
+  }
+
+  shapes.push({ kind: "pivot", c: ORIGIN });
+  return shapes;
+}
+
+/** Forme 2D di una `multi_phase_wave`: stadi secondari attenuati + stadio 0 in evidenza. */
+export function waveShapes(wave: MultiPhaseWave, phiDeg: number, shaftRadius: number): Shape[] {
+  const wp = solveWave(wave, phiDeg);
+  const stagePlanar = waveStageAsPlanar(wave);
+  const shapes: Shape[] = [];
+  // Stadi 1..N-1 in stile attenuato sullo sfondo, poi stadio 0 in primo piano.
+  for (let i = wp.segments.length - 1; i >= 1; i--) {
+    const seg = wp.segments[i];
+    if (!seg) continue;
+    for (const s of mechanismShapes(stagePlanar, seg.pose, shaftRadius)) {
+      if (s.kind === "line") shapes.push({ ...s, role: s.role === "alarm" ? "alarm" : "ground" });
+      else if (s.kind === "circle" && s.role === "link") shapes.push({ ...s, role: "ground" });
+      else if (s.kind === "joint") shapes.push(s);
+    }
+  }
+  const first = wp.segments[0];
+  if (first) shapes.push(...mechanismShapes(stagePlanar, first.pose, shaftRadius));
+  return shapes;
 }
 
 export function shapeBounds(shapes: readonly Shape[], into?: Bounds): Bounds {
@@ -323,10 +444,23 @@ export function shapeBounds(shapes: readonly Shape[], into?: Bounds): Bounds {
 }
 
 /** Ingombro del meccanismo su tutto il giro: la vista non cambia scala durante lo scrub. */
-export function mechanismBounds(m: DrawableMechanism, shaftRadius: number, stepDeg = 5): Bounds {
+export function mechanismBounds(
+  m: DrawableMechanism,
+  shaftRadius: number,
+  stepDeg = 5,
+  camProfile?: readonly V2[],
+): Bounds {
   let b: Bounds = [Infinity, Infinity, -Infinity, -Infinity];
+  if (m.kind === "radial_cam") {
+    const prof = camProfile ?? camProfile2D(m, 180).profile;
+    for (let phi = 0; phi < 360; phi += stepDeg) {
+      b = shapeBounds(camShapes(m, phi, prof, shaftRadius), b);
+    }
+    return b;
+  }
+  const planar: PlanarMechanism = m.kind === "multi_phase_wave" ? waveStageAsPlanar(m) : m;
   for (let phi = 0; phi < 360; phi += stepDeg) {
-    b = shapeBounds(mechanismShapes(m, solvePlanar(m, phi), shaftRadius), b);
+    b = shapeBounds(mechanismShapes(planar, solvePlanar(planar, phi), shaftRadius), b);
   }
   for (const t of couplerTrace(m)) {
     b = shapeBounds([{ kind: "poly", pts: t.pts, closed: t.closed, role: "trace" }], b);

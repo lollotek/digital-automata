@@ -10,6 +10,7 @@ import {
   type MultiPhaseWave,
   motionSeries,
   rackDisplacement,
+  rackEngagementMargin,
   rackMeshPhaseOffset,
   rackPinionGeometry,
   rackProfile2D,
@@ -215,6 +216,67 @@ describe("pignone-cremagliera (rack_pinion)", () => {
     // Punta dei denti a v = −pitchLineDistance + m, dorso sotto vRoot
     expect(Math.max(...vs)).toBeCloseTo(-g.pitchLineDistance + 1.5, 6);
     expect(Math.min(...vs)).toBeCloseTo(-g.pitchLineDistance - (1.25 + 1.5) * 1.5, 6);
+  });
+
+  it("z dispari (17) con uCenter = −s(P)/2 mantiene i denti allineati al pignone sul tratto comune", () => {
+    const g = rackPinionGeometry({
+      module: 1,
+      pressureAngleDeg: 20,
+      teethPinion: 17,
+      profileShiftPinion: 0,
+      rackLength: 80,
+    });
+    // Su 1 giro: s(360°) = 17π, quindi u0 = −8,5π (multiplo semintero del passo!)
+    const u0 = (-17 * Math.PI) / 2;
+    const centered = rackProfile2D(g, { backlash: 0.1, uCenter: 0 });
+    const shifted = rackProfile2D(g, { backlash: 0.1, uCenter: u0 });
+    expect(Math.min(...shifted.map((p) => p[0]))).toBeCloseTo(u0 - 40, 6);
+    expect(Math.max(...shifted.map((p) => p[0]))).toBeCloseTo(u0 + 40, 6);
+
+    // Nel tratto comune interno (es. u ∈ [-30, +5]) tutti i vertici dei denti coincidono esattamente.
+    const inner = (pts: readonly (readonly [number, number])[]) =>
+      pts
+        .filter(([u, v]) => u > -30 && u < 5 && v > -g.pitchLineDistance - 1.3)
+        .map(([u, v]) => [Math.round(u * 1e6) / 1e6, Math.round(v * 1e6) / 1e6]);
+    expect(inner(shifted)).toEqual(inner(centered));
+  });
+
+  it("soglia rack_travel_exceeds_length sul confine rack_length − 2·c", () => {
+    // m = 1, z = 18, x = 0 → corsa 1 giro = 18π ≈ 56,549 mm; c = 6 + π/2 ≈ 7,571 mm → min L ≈ 71,690 mm
+    const g = rackPinionGeometry({
+      module: 1,
+      pressureAngleDeg: 20,
+      teethPinion: 18,
+      profileShiftPinion: 0,
+      rackLength: 80,
+    });
+    const margin = rackEngagementMargin(g);
+    expect(margin).toBeCloseTo(6 + Math.PI / 2, 6);
+    const minLen = 18 * Math.PI + 2 * margin;
+
+    const makeDoc = (rackLength: number) => {
+      const doc = example();
+      doc.transmissions.push({
+        id: "rack_bound",
+        kind: "rack_pinion",
+        driver_shaft_id: "shaft_cam", // k = 1/2 → 1 giro su 720°
+        axial_position: 10,
+        module: 1,
+        pressure_angle_deg: 20,
+        face_width: 5,
+        teeth_pinion: 18,
+        profile_shift_pinion: 0,
+        rack_direction: [0, 1, 0],
+        rack_length: rackLength,
+      });
+      return doc;
+    };
+
+    const below = analyzeProject(makeDoc(minLen - 0.1));
+    expect(below.issues.map((i) => i.code)).toContain("rack_travel_exceeds_length");
+
+    const above = analyzeProject(makeDoc(minLen + 0.1));
+    expect(above.issues.map((i) => i.code)).not.toContain("rack_travel_exceeds_length");
   });
 
   it("integrazione in analyzeProject, diagnostica rack_travel_exceeds_length, evaluateAt e moti", () => {
