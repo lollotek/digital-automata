@@ -86,9 +86,11 @@ function CameraRig({
 }
 
 function RenderFrameTracker({ hostRef }: { hostRef: RefObject<HTMLElement | null> }) {
-  useFrame(({ gl }) => {
+  const framesRef = useRef(0);
+  useFrame(() => {
+    framesRef.current += 1;
     const el = hostRef.current;
-    if (el) el.dataset.renderFrames = String(gl.info.render.frame);
+    if (el) el.dataset.renderFrames = String(framesRef.current);
   });
   return null;
 }
@@ -189,7 +191,6 @@ export function Viewport3D({ report }: { report: ProjectReport }) {
       data-testid="viewport-3d"
       data-hidden-edges={viewport.hidden_edges}
       data-explode={explode.toFixed(2)}
-      data-render-frames="0"
     >
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-rule px-3 py-1.5 text-xs">
         <div className="flex items-center gap-2">
