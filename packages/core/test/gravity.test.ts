@@ -123,6 +123,65 @@ describe("distacco del cedente (warning vs error) e ritorno impossibile", () => 
       "error:gravity_return_impossible",
     );
   });
+
+  it("cedente oscillante con g tangenziale che cambia segno nel ciclo: errore con θ e rpm massimo 0", () => {
+    const doc = example();
+    if (doc.mechanisms[0]?.kind === "radial_cam") {
+      // La direzione di apertura del braccio spazia ~54°…60° nel piano (u = +Y, v = +Z):
+      // con g a 147° nel piano, g_tang > 0 a inizio corsa e < 0 a fine corsa (anche in salita).
+      doc.mechanisms[0].follower = {
+        motion: "oscillating",
+        contact: "roller",
+        roller_radius: 2,
+        pivot: [25, 0],
+        arm_length: 28,
+        assembly_branch: "open",
+        return: "gravity",
+      };
+    }
+    doc.motions[0] = {
+      id: "head_osc",
+      target: { mechanism_id: "cam_head", member: "follower" },
+      kind: "oscillate",
+      params: { amplitude_deg: 6, period_deg: 720 },
+    };
+    const a = (147 * Math.PI) / 180;
+    doc.world.gravity.direction = [0, Math.cos(a), Math.sin(a)];
+    const r = analyzeProject(doc);
+    expect(r.valid).toBe(false);
+    const err = r.issues.find((i) => i.code === "gravity_return_impossible");
+    expect(err?.severity).toBe("error");
+    expect(err?.theta_deg).toBeTypeOf("number");
+    const g = r.derived?.gravity.find((x) => x.mechanism_id === "cam_head");
+    expect(g?.max_rpm_crank).toBe(0);
+    expect(g?.effective_gravity_mm_s2).toBeLessThanOrEqual(0);
+  });
+
+  it("cedente oscillante non chiudibile: nessun errore di gravità in aggiunta a quello geometrico", () => {
+    const doc = example();
+    if (doc.mechanisms[0]?.kind === "radial_cam") {
+      doc.mechanisms[0].follower = {
+        motion: "oscillating",
+        contact: "roller",
+        roller_radius: 2,
+        pivot: [60, 0],
+        arm_length: 10,
+        assembly_branch: "open",
+        return: "gravity",
+      };
+    }
+    doc.motions[0] = {
+      id: "head_osc",
+      target: { mechanism_id: "cam_head", member: "follower" },
+      kind: "oscillate",
+      params: { amplitude_deg: 6, period_deg: 720 },
+    };
+    const r = analyzeProject(doc);
+    const codes = r.issues.map((i) => i.code);
+    expect(codes).toContain("cam_follower_not_closing");
+    expect(codes).not.toContain("gravity_return_impossible");
+    expect(r.derived?.gravity.find((x) => x.mechanism_id === "cam_head")).toBeUndefined();
+  });
 });
 
 describe("parti non vincolate (unconstrained_part)", () => {

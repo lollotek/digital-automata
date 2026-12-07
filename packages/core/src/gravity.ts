@@ -234,12 +234,14 @@ function checkOscillatingGravity(
   const f = cam.follower as Extract<RadialCam["follower"], { motion: "oscillating" }>;
   const L = f.arm_length;
   const sigma = f.assembly_branch === "open" ? 1 : -1;
-  const kSign = k >= 0 ? 1 : -1;
   const phaseOffset = cam.phase_offset_deg ?? 0;
   const at = (psiDeg: number) => thetaForCrankAngle(k, phaseOffset, psiDeg);
 
+  let validSamples = 0;
   let anyPositiveGTang = false;
-  let weakDescentPhi: number | null = null;
+  // Minimo di g_tang su tutti i campioni validi (anche `snap`): se ≤ 0 la gravità apre il braccio.
+  let minGTang = Number.POSITIVE_INFINITY;
+  let minGTangPhi: number | null = null;
   let maxRatio = 0; // max(L · (−β'') / g_tang)
   let critPhi: number | null = null;
   let critGTang = 0;
@@ -255,6 +257,7 @@ function checkOscillatingGravity(
       else if (j === steps && span > 2 * BOUNDARY_INSET_DEG) psi -= BOUNDARY_INSET_DEG;
       const s = evaluateCamAt(cam, psi);
       if (!s.valid) continue;
+      validSamples++;
 
       // Direzione di apertura del braccio nel piano: aPerp = −σ · J · aDir
       const ja = perp2(s.followerDirWorld);
@@ -262,19 +265,14 @@ function checkOscillatingGravity(
       const aPerpWorld = add(scale(u3, aPerp2[0]), scale(v3, aPerp2[1]));
       const gTang = -dot(gWorld, aPerpWorld);
       if (gTang > EPS) anyPositiveGTang = true;
-
-      const descending = s.law.velocity * kSign < -EPS || isSnap;
-      if (descending && gTang <= EPS && weakDescentPhi === null) {
-        weakDescentPhi = psi;
+      if (gTang < minGTang) {
+        minGTang = gTang;
+        minGTangPhi = psi;
       }
 
       if (isSnap) continue;
       const inwardLinearRad = L * (-s.law.acceleration * DEG2RAD);
-      if (inwardLinearRad > EPS) {
-        if (gTang <= EPS) {
-          if (weakDescentPhi === null) weakDescentPhi = psi;
-          continue;
-        }
+      if (inwardLinearRad > EPS && gTang > EPS) {
         const ratio = inwardLinearRad / gTang;
         if (ratio > maxRatio + 1e-12) {
           maxRatio = ratio;
@@ -286,33 +284,32 @@ function checkOscillatingGravity(
     }
   }
 
-  if (!anyPositiveGTang) {
+  // Geometria non chiudibile: l'errore è già segnalato dall'analisi delle camme.
+  if (validSamples === 0) return;
+
+  // g_tang ≤ 0 in un punto qualsiasi: la gravità spinge il braccio ad aprirsi, cioè lontano
+  // dalla camma (che può solo spingere), e il cedente si stacca anche da fermo.
+  if (minGTang <= EPS) {
+    const weakTheta = minGTangPhi === null ? null : at(minGTangPhi);
     out.diagnostics.push({
       code: "gravity_return_impossible",
       severity: "error",
       path: `${path}.follower.return`,
-      message: `"${cam.id}": ritorno per gravità impossibile sul cedente oscillante (g tangenziale sempre ≤ 0)`,
+      message: anyPositiveGTang
+        ? `"${cam.id}": ritorno per gravità impossibile in parte del ciclo (g tangenziale minima ${fmt(minGTang)} mm/s² ≤ 0: la gravità allontana il braccio dalla camma)`
+        : `"${cam.id}": ritorno per gravità impossibile sul cedente oscillante (g tangenziale sempre ≤ 0)`,
+      ...(weakTheta === null ? {} : { theta_deg: weakTheta }),
     });
     out.derived.push({
       mechanism_id: cam.id,
       motion: "oscillating",
-      effective_gravity_mm_s2: 0,
-      required_accel_mm_s2: 0,
+      effective_gravity_mm_s2: minGTang,
+      required_accel_mm_s2: omegaCam * omegaCam * critInwardLinearRad,
       max_rpm_crank: 0,
       max_rpm_crank_with_margin: 0,
-      critical_theta_deg: null,
+      critical_theta_deg: weakTheta,
     });
     return;
-  }
-
-  if (weakDescentPhi !== null) {
-    out.diagnostics.push({
-      code: "gravity_return_impossible",
-      severity: "warning",
-      path: `${path}.follower.return`,
-      message: `"${cam.id}": componente tangenziale di gravità ≤ 0 durante parte della discesa del cedente oscillante`,
-      theta_deg: at(weakDescentPhi),
-    });
   }
 
   const requiredAccel = omegaCam * omegaCam * critInwardLinearRad;
@@ -349,7 +346,8 @@ function checkOscillatingGravity(
   out.derived.push({
     mechanism_id: cam.id,
     motion: "oscillating",
-    effective_gravity_mm_s2: critGTang,
+    // Senza punto critico (nessuna accelerazione verso la camma) riporta la g tangenziale minima.
+    effective_gravity_mm_s2: critPhi !== null ? critGTang : minGTang,
     required_accel_mm_s2: requiredAccel,
     max_rpm_crank: maxRpm,
     max_rpm_crank_with_margin: maxRpmMargin,

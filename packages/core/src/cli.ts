@@ -145,7 +145,7 @@ if (asJson) {
   console.log(JSON.stringify(reports, null, 2));
 } else {
   console.log(
-    `\nVerificato: ${CHECKED_RULES.length} gruppi di regole (schema, strutturali, grafo, trasmissioni, meccanismi, moti).`,
+    `\nVerificato: ${CHECKED_RULES.length} gruppi di regole (schema, strutturali, grafo, trasmissioni, meccanismi, moti, gravità).`,
   );
   console.log("Non ancora verificato:");
   for (const r of PENDING_RULES) console.log(`  - ${r}`);
