@@ -12,6 +12,8 @@ import { useProject } from "./store";
 const HAS_WORKER = typeof Worker !== "undefined";
 
 let sharedWorker: Worker | null = null;
+let globalRequestId = 0;
+
 function getWorker(): Worker {
   if (!sharedWorker) {
     sharedWorker = new Worker(new URL("./analysis.worker.ts", import.meta.url), {
@@ -53,20 +55,29 @@ export function useAnalysis(): ProjectReport | null {
   useEffect(() => {
     if (!HAS_WORKER) return;
     if (!doc) {
-      reqIdRef.current += 1;
+      reqIdRef.current = ++globalRequestId;
       setAsyncReport(null);
       return;
     }
-    const id = ++reqIdRef.current;
+    const id = ++globalRequestId;
+    reqIdRef.current = id;
     const worker = getWorker();
     const onMessage = (ev: MessageEvent<AnalysisResponse>) => {
       if (ev.data.id === reqIdRef.current) setAsyncReport(ev.data.report);
     };
+    const onError = () => {
+      // Fallback sincrono sicuro in caso di errore del Worker o serializzazione.
+      if (id === reqIdRef.current) setAsyncReport(analyzeProject(doc, options));
+    };
     worker.addEventListener("message", onMessage);
+    worker.addEventListener("error", onError);
+    worker.addEventListener("messageerror", onError);
     const req: AnalysisRequest = { id, doc, options };
     worker.postMessage(req);
     return () => {
       worker.removeEventListener("message", onMessage);
+      worker.removeEventListener("error", onError);
+      worker.removeEventListener("messageerror", onError);
     };
   }, [doc, options]);
 

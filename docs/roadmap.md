@@ -46,7 +46,7 @@ flowchart LR
   * `motions` in modalità analisi: moto voluto sovrapposto al moto ottenuto, scarto massimo;
   * UI: editor dei parametri, timeline con scrub e riproduzione, **vista 2D per piano** (SVG) di ogni meccanismo, salva/apri con File System Access API, undo/redo.
 * **Fatto quando:** l'esempio v0.5 (senza camma) si apre, si anima sul periodo di 720°, mostra Grashof e angolo di trasmissione e si salva identico; i test di proprietà sulla chiusura passano.
-* **Stato:** completata. Il criterio è coperto dall'E2E `apps/web/e2e/timeline.spec.ts` e dai test di proprietà di `packages/core`. Il ciclo si calcola nel thread principale: il Web Worker (`architecture.md`) arriverà quando servirà, con camme e collisioni.
+* **Stato:** completata. Il criterio è coperto dall'E2E `apps/web/e2e/timeline.spec.ts` e dai test di proprietà di `packages/core`. In M1 il ciclo girava nel thread principale; il Web Worker è stato introdotto in M3.
 
 ### M2 — Camme, onde multi-fase, cremagliera e gravità
 

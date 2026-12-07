@@ -82,13 +82,6 @@ const CAM_DEPTH = 5;
 const EXPLODE_AXIAL_MM = 28;
 const EXPLODE_PART_MM = 36;
 
-const IDENTITY_FRAME: RigidFrame3D = {
-  origin: [0, 0, 0],
-  u: [1, 0, 0],
-  v: [0, 1, 0],
-  w: [0, 0, 1],
-};
-
 function rotateFrameAroundW(frame: RigidFrame3D, angleDeg: number): RigidFrame3D {
   const rad = angleDeg * DEG2RAD;
   const c = Math.cos(rad);
@@ -638,5 +631,3 @@ export function sceneBounds3D(items: readonly SceneItem3D[]): Bounds3D {
   const radius = Math.max(10, norm([maxX - minX, maxY - minY, maxZ - minZ]) / 2);
   return { min: [minX, minY, minZ], max: [maxX, maxY, maxZ], center, radius };
 }
-
-export { IDENTITY_FRAME };

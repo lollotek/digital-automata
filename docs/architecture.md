@@ -73,6 +73,7 @@ flowchart LR
    * **ingranaggi**: evolvente, spostamento di profilo, sottotaglio, ricoprimento, gioco; cremagliera; conici (cono primitivo, approssimazione di Tredgold; in M1–M5 inviluppo conico per cinematica/collisioni, in M7 solidi dentati 3D nel backend via parametri IR);
    * **camme**: leggi di moto, profilo per ogni cedente, angolo di pressione, raggio di curvatura;
    * **gravità**: verifiche analitiche (D006);
+   * **posa 3D unica (D017)**: `resolveAttachFrame` / `partWorldFrame` (`packages/core/src/pose3d.ts`) che restituiscono la terna rigida destrorsa nello spazio mondo per ogni `PartAttach` (incluso passo livelli `DEFAULT_LAYER_STEP_MM = 5 mm`), consumata da viewport 3D (M3), collisioni (M4), IR (M5) e Blender (M8);
    * **collisioni**: inviluppi, campionamento adattivo, report per angolo;
    * **sintesi** (Milestone 6): catalogo dei candidati e dimensionamento.
 3. **`packages/fabrication`:** profili 2D con tolleranze applicate, raccordi, provini, **IR di fabbricazione** (profili + operazioni), export SVG/DXF/STL.
