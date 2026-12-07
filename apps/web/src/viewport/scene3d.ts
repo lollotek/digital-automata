@@ -629,15 +629,38 @@ function addPlanar3D(
           geometry: { type: "cylinder", radius: m.collar_radius, height: LINK_DEPTH },
         });
       }
+      if (p.F) {
+        const dLen = Math.hypot(m.direction[0], m.direction[1]) || 1;
+        const du = m.direction[0] / dLen;
+        const dv = m.direction[1] / dLen;
+        const u = add(scale(plane.u, du), scale(plane.v, dv));
+        const v = cross(plane.w, u);
+        items.push({
+          key: `${prefix}:follower`,
+          path,
+          category: "mechanism",
+          frame: { origin: frameToWorld(plane, [p.F[0], p.F[1], 0]), u, v, w: plane.w },
+          geometry: {
+            type: "box",
+            size: [LINK_WIDTH, m.collar_radius * 1.4, LINK_DEPTH],
+            anchor: "center",
+          },
+        });
+      }
       break;
     case "scotch_yoke":
       addLink3D(items, `${prefix}:crank`, path, plane, O, p.A);
       if (p.F) {
+        const dLen = Math.hypot(m.direction[0], m.direction[1]) || 1;
+        const du = m.direction[0] / dLen;
+        const dv = m.direction[1] / dLen;
+        const u = add(scale(plane.u, du), scale(plane.v, dv));
+        const v = cross(plane.w, u);
         items.push({
           key: `${prefix}:yoke`,
           path,
           category: "mechanism",
-          frame: { ...plane, origin: frameToWorld(plane, [p.F[0], p.F[1], 0]) },
+          frame: { origin: frameToWorld(plane, [p.F[0], p.F[1], 0]), u, v, w: plane.w },
           geometry: {
             type: "box",
             size: [LINK_WIDTH, m.crank_radius * 2.2, LINK_DEPTH],

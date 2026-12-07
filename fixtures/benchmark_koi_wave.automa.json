@@ -3,7 +3,7 @@
   "meta": {
     "name": "benchmark_koi_wave",
     "created_at": "2026-12-07",
-    "notes": "Benchmark LEGO FORMA Koi (81000) semplificato: albero unico a manovella, onda multi-fase orizzontale (destra-sinistra) a 3 stadi eccentrici e 3 volumi esterni (testa, corpo, coda) con aste verticali attraverso il foro superiore"
+    "notes": "Benchmark LEGO FORMA Koi (81000) semplificato: albero unico a manovella, onda multi-fase orizzontale (destra-sinistra) a 3 stadi glifo di Scott e 3 volumi esterni (testa, corpo, coda) con aste verticali attraverso il foro superiore"
   },
   "world": {
     "gravity": { "direction": [0.0, 0.0, -1.0], "magnitude_mm_s2": 9810.0 }
@@ -85,9 +85,8 @@
       "axial_position": -32.0,
       "u_axis": [0.0, 1.0, 0.0],
       "stage": {
-        "kind": "eccentric",
-        "eccentricity": 7.0,
-        "collar_radius": 12.0,
+        "kind": "scotch_yoke",
+        "crank_radius": 7.0,
         "direction": [1.0, 0.0]
       },
       "segment_count": 3,
