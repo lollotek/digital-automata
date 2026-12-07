@@ -114,23 +114,160 @@ export function solveRadialCam(cam: RadialCam, phiDeg: number): CamFollowerPose 
  * pronto per viste 2D/3D ed export (D008).
  *
  * `samplesPerRev` è il numero di punti sull'intero giro (default 360).
+ *
+ * Sui raccordi con discontinuità di velocità (es. fase `snap` con cedente a rullo):
+ * - sugli spigoli concavi (normale che ruota in senso orario nel frame camma) inserisce
+ *   l'arco di raggio `roller_radius` centrato sul centro del rullo;
+ * - sugli spigoli convessi (dove l'offset del rullo si auto-interseca creando un ricciolo
+ *   triangolare) taglia il cappio all'intersezione esatta tra i due fianchi.
  */
 export function camProfile2D(
   cam: RadialCam,
   samplesPerRev = 360,
 ): { profile: V2[]; pitch: V2[]; valid: boolean } {
   const n = Math.max(36, Math.round(samplesPerRev));
-  const profile: V2[] = [];
+  const rawProfile: V2[] = [];
   const pitch: V2[] = [];
+  const normalsCam: V2[] = [];
   let valid = true;
   for (let i = 0; i < n; i++) {
     const psi = (360 * i) / n;
     const s = evaluateCamAt(cam, psi);
     if (!s.valid) valid = false;
-    profile.push(s.profilePoint);
+    rawProfile.push(s.profilePoint);
     pitch.push(s.pitchPoint);
+    normalsCam.push(rotate2(s.normalWorld, -psi * DEG2RAD));
   }
+
+  const rr = cam.follower.contact === "roller" ? (cam.follower.roller_radius ?? 0) : 0;
+  let profile = rawProfile;
+  if (rr > EPS) {
+    profile = insertConcaveRollerFillets(cam, rawProfile, normalsCam, n, rr);
+  }
+  profile = trimSelfIntersectingLoops(profile);
   return { profile, pitch, valid };
+}
+
+/**
+ * Inserisce archi di raggio `rr` sugli spigoli concavi (discontinuità di normale con
+ * rotazione oraria nel frame camma, tipicamente `snap → dwell`).
+ */
+function insertConcaveRollerFillets(
+  cam: RadialCam,
+  profile: V2[],
+  normalsCam: V2[],
+  n: number,
+  rr: number,
+): V2[] {
+  const stepDeg = 360 / n;
+  const out: V2[] = [];
+  const MIN_JUMP_RAD = 5 * DEG2RAD;
+  const ARC_STEP_RAD = 6 * DEG2RAD;
+
+  for (let i = 0; i < n; i++) {
+    const pCurr = profile[i] as V2;
+    out.push(pCurr);
+
+    const j = (i + 1) % n;
+    // Controlla solo gli intervalli che attraversano un confine di fase con discontinuità di velocità
+    // (es. `snap → dwell`): dentro una fase liscia (`cycloidal`, `drop`, …) la normale ruota con continuità.
+    const psiStart = i * stepDeg;
+    const psiEnd = psiStart + stepDeg;
+    const boundary = cam.phases.find(
+      (ph) => ph.from_deg > psiStart + EPS && ph.from_deg <= psiEnd + EPS,
+    );
+    if (!boundary) continue;
+
+    const beforeB = evaluateCamAt(cam, boundary.from_deg - 1e-4);
+    const afterB = evaluateCamAt(cam, boundary.from_deg + 1e-4);
+    if (Math.abs(beforeB.law.velocity - afterB.law.velocity) <= 1e-3) continue;
+
+    const n1 = normalsCam[i] as V2;
+    const n2 = normalsCam[j] as V2;
+    // Nel frame camma il profilo procede in senso orario: uno spigolo concavo ruota la normale
+    // in senso orario (`cross(n1, n2) < 0`).
+    const crossN = n1[0] * n2[1] - n1[1] * n2[0];
+    const dotN = Math.max(-1, Math.min(1, n1[0] * n2[0] + n1[1] * n2[1]));
+    const angle = Math.acos(dotN);
+    if (crossN < 0 && angle > MIN_JUMP_RAD) {
+      const center = evaluateCamAt(cam, boundary.from_deg).pitchPoint;
+      const a1 = Math.atan2(n1[1], n1[0]);
+      const segs = Math.max(2, Math.ceil(angle / ARC_STEP_RAD));
+      for (let k = 1; k < segs; k++) {
+        const a = a1 - (angle * k) / segs;
+        out.push([center[0] - rr * Math.cos(a), center[1] - rr * Math.sin(a)]);
+      }
+    }
+  }
+  return out;
+}
+
+/** Area con segno di un poligono chiuso (Formula di Gauss / shoelace). */
+function signedPolygonArea(pts: readonly V2[]): number {
+  let area = 0;
+  const m = pts.length;
+  for (let i = 0; i < m; i++) {
+    const a = pts[i] as V2;
+    const b = pts[(i + 1) % m] as V2;
+    area += a[0] * b[1] - b[0] * a[1];
+  }
+  return 0.5 * area;
+}
+
+/** Intersezione stretta tra i segmenti a1-a2 e b1-b2 (esclusi gli estremi). */
+function segmentIntersection(a1: V2, a2: V2, b1: V2, b2: V2): V2 | null {
+  const dax = a2[0] - a1[0];
+  const day = a2[1] - a1[1];
+  const dbx = b2[0] - b1[0];
+  const dby = b2[1] - b1[1];
+  const denom = dax * dby - day * dbx;
+  if (Math.abs(denom) <= 1e-12) return null;
+  const rx = b1[0] - a1[0];
+  const ry = b1[1] - a1[1];
+  const t = (rx * dby - ry * dbx) / denom;
+  const u = (rx * day - ry * dax) / denom;
+  if (t > 1e-6 && t < 1 - 1e-6 && u > 1e-6 && u < 1 - 1e-6) {
+    return [a1[0] + t * dax, a1[1] + t * day];
+  }
+  return null;
+}
+
+/**
+ * Rimuove eventuali cappi auto-intersecanti (es. ricciolo triangolare sugli spigoli
+ * convessi di una camma `snap` a rullo), conservando il ramo di area maggiore.
+ */
+function trimSelfIntersectingLoops(input: V2[]): V2[] {
+  let pts = input;
+  const MAX_PASSES = 32;
+
+  for (let pass = 0; pass < MAX_PASSES; pass++) {
+    const m = pts.length;
+    if (m < 4) break;
+
+    let hit: { i: number; j: number; x: V2 } | null = null;
+    for (let i = 0; i < m && !hit; i++) {
+      const a1 = pts[i] as V2;
+      const a2 = pts[(i + 1) % m] as V2;
+      for (let j = i + 2; j < m; j++) {
+        if (i === 0 && j === m - 1) continue; // segmenti adiacenti sul ciclo chiuso
+        const b1 = pts[j] as V2;
+        const b2 = pts[(j + 1) % m] as V2;
+        const x = segmentIntersection(a1, a2, b1, b2);
+        if (x) {
+          hit = { i, j, x };
+          break;
+        }
+      }
+    }
+
+    if (!hit) break;
+    const { i, j, x } = hit;
+    const loopA: V2[] = [x, ...pts.slice(i + 1, j + 1)];
+    const loopB: V2[] = [...pts.slice(0, i + 1), x, ...pts.slice(j + 1)];
+    pts = Math.abs(signedPolygonArea(loopA)) >= Math.abs(signedPolygonArea(loopB)) ? loopA : loopB;
+  }
+
+  return pts;
 }
 
 // ---------------------------------------------------------------------------
