@@ -3,43 +3,49 @@
   "meta": {
     "name": "benchmark_dino_walk",
     "created_at": "2026-12-07",
-    "notes": "Benchmark M3 (Dinosauro walking cycle semplificato): piedistallo, due gambe a 4-bar in controfase e camma interna a gravità per il collo"
+    "notes": "Benchmark Dinosauro walking cycle semplificato (Food For Robots: https://www.youtube.com/watch?v=rM5f7yJniYg): corpo, testa, coda e 2 gambe in controfase tutti esterni sopra il piedistallo; camma interna a gravità per il collo e due 4-bar interni con punto di biella ovale per la camminata"
   },
   "world": {
     "gravity": { "direction": [0.0, 0.0, -1.0], "magnitude_mm_s2": 9810.0 }
   },
   "mount": {
     "kind": "pedestal",
-    "size": [190.0, 120.0, 80.0],
+    "size": [140.0, 120.0, 65.0],
     "panels": { "thickness": 5.0, "finger_width": 12.0 },
-    "safe_zone": { "min": [-85.0, -52.0, 5.0], "max": [85.0, 52.0, 75.0] },
+    "safe_zone": { "min": [-62.0, -52.0, 5.0], "max": [62.0, 52.0, 60.0] },
     "forbidden_zones": [],
     "exit_ports": [
       {
-        "id": "port_shaft_left",
+        "id": "port_crank_left",
         "mode": "boolean_subtract",
         "shape": "cylinder",
-        "radius": 6.0,
+        "radius": 5.0,
         "length": 12.0,
-        "position": [-95.0, 0.0, 26.0],
-        "axis": [1.0, 0.0, 0.0]
-      },
-      {
-        "id": "port_shaft_right",
-        "mode": "boolean_subtract",
-        "shape": "cylinder",
-        "radius": 6.0,
-        "length": 12.0,
-        "position": [95.0, 0.0, 26.0],
+        "position": [-70.0, 0.0, 24.0],
         "axis": [1.0, 0.0, 0.0]
       },
       {
         "id": "port_neck_rod",
-        "mode": "boolean_subtract",
-        "shape": "cylinder",
-        "radius": 4.5,
-        "length": 12.0,
-        "position": [0.0, 0.0, 80.0],
+        "mode": "translucent",
+        "shape": "box",
+        "size": [14.0, 16.0, 12.0],
+        "position": [0.0, -4.0, 65.0],
+        "axis": [0.0, 0.0, 1.0]
+      },
+      {
+        "id": "port_leg_left",
+        "mode": "translucent",
+        "shape": "box",
+        "size": [14.0, 32.0, 12.0],
+        "position": [-20.0, 20.0, 65.0],
+        "axis": [0.0, 0.0, 1.0]
+      },
+      {
+        "id": "port_leg_right",
+        "mode": "translucent",
+        "shape": "box",
+        "size": [14.0, 32.0, 12.0],
+        "position": [20.0, 20.0, 65.0],
         "axis": [0.0, 0.0, 1.0]
       }
     ]
@@ -76,10 +82,10 @@
   "shafts": [
     {
       "id": "shaft_main",
-      "position": [0.0, 0.0, 26.0],
+      "position": [0.0, 0.0, 24.0],
       "axis": [1.0, 0.0, 0.0],
-      "span": [-105.0, 105.0],
-      "diameter": 8.0,
+      "span": [-82.0, 74.0],
+      "diameter": 6.0,
       "material": "steel_rod",
       "placement": "internal"
     }
@@ -90,34 +96,34 @@
       "id": "leg_left",
       "kind": "four_bar",
       "enabled": true,
-      "placement": "external",
+      "placement": "internal",
       "shaft_id": "shaft_main",
-      "axial_position": -98.0,
+      "axial_position": -20.0,
       "u_axis": [0.0, 1.0, 0.0],
       "layer": 0,
-      "crank": 11.0,
-      "coupler": 44.0,
-      "rocker": 34.0,
-      "ground_pivot": [40.0, 0.0],
+      "crank": 8.0,
+      "coupler": 36.0,
+      "rocker": 24.0,
+      "ground_pivot": [28.0, 22.0],
       "assembly_branch": "open",
-      "coupler_point": { "along": 24.0, "normal": -15.0 },
+      "coupler_point": { "along": 56.0, "normal": -8.0 },
       "phase_offset_deg": 0.0
     },
     {
       "id": "leg_right",
       "kind": "four_bar",
       "enabled": true,
-      "placement": "external",
+      "placement": "internal",
       "shaft_id": "shaft_main",
-      "axial_position": 98.0,
+      "axial_position": 20.0,
       "u_axis": [0.0, 1.0, 0.0],
       "layer": 0,
-      "crank": 11.0,
-      "coupler": 44.0,
-      "rocker": 34.0,
-      "ground_pivot": [40.0, 0.0],
+      "crank": 8.0,
+      "coupler": 36.0,
+      "rocker": 24.0,
+      "ground_pivot": [28.0, 22.0],
       "assembly_branch": "open",
-      "coupler_point": { "along": 24.0, "normal": -15.0 },
+      "coupler_point": { "along": 56.0, "normal": -8.0 },
       "phase_offset_deg": 180.0
     },
     {
@@ -129,7 +135,7 @@
       "axial_position": 0.0,
       "u_axis": [0.0, 1.0, 0.0],
       "layer": 0,
-      "base_radius": 14.0,
+      "base_radius": 12.0,
       "follower": {
         "motion": "translating",
         "contact": "roller",
@@ -140,7 +146,7 @@
       },
       "phases": [
         { "from_deg": 0, "to_deg": 60, "law": "dwell", "to_lift": 0.0 },
-        { "from_deg": 60, "to_deg": 180, "law": "cycloidal", "to_lift": 6.0 },
+        { "from_deg": 60, "to_deg": 180, "law": "cycloidal", "to_lift": 7.0 },
         { "from_deg": 180, "to_deg": 300, "law": "cycloidal", "to_lift": 0.0 },
         { "from_deg": 300, "to_deg": 360, "law": "dwell", "to_lift": 0.0 }
       ]
@@ -151,38 +157,44 @@
       "id": "dino_stride_left",
       "target": { "mechanism_id": "leg_left", "member": "rocker" },
       "kind": "oscillate",
-      "params": { "amplitude_deg": 43.0, "period_deg": 360.0 }
+      "params": { "amplitude_deg": 42.0, "period_deg": 360.0 }
+    },
+    {
+      "id": "dino_head_bob",
+      "target": { "mechanism_id": "cam_dino_neck", "member": "follower" },
+      "kind": "translate",
+      "params": { "amplitude_mm": 7.0, "period_deg": 360.0 }
     }
   ],
   "parts": [
     {
-      "id": "part_dino_leg_left",
+      "id": "part_dino_body",
       "placement": "external",
-      "attach": { "mechanism_id": "leg_left", "member": "coupler_point" },
+      "attach": { "mount": true },
       "joint_type": "fixed",
       "proxy": {
         "shape": "box",
-        "size": [10.0, 16.0, 44.0],
+        "size": [26.0, 46.0, 26.0],
         "anchor": "center",
-        "offset": [0.0, 0.0, -16.0]
+        "offset": [0.0, 16.0, 108.0]
       },
       "imported_mesh": null,
-      "fabrication": { "process": "fdm", "exports": ["stl", "step"] },
+      "fabrication": { "process": "fdm", "exports": ["stl", "blender"] },
       "blender": { "split": false, "locked_manual_edits": false }
     },
     {
-      "id": "part_dino_leg_right",
+      "id": "part_dino_tail",
       "placement": "external",
-      "attach": { "mechanism_id": "leg_right", "member": "coupler_point" },
+      "attach": { "mount": true },
       "joint_type": "fixed",
       "proxy": {
         "shape": "box",
-        "size": [10.0, 16.0, 44.0],
+        "size": [14.0, 34.0, 14.0],
         "anchor": "center",
-        "offset": [0.0, 0.0, -16.0]
+        "offset": [0.0, 50.0, 110.0]
       },
       "imported_mesh": null,
-      "fabrication": { "process": "fdm", "exports": ["stl", "step"] },
+      "fabrication": { "process": "fdm", "exports": ["stl", "blender"] },
       "blender": { "split": false, "locked_manual_edits": false }
     },
     {
@@ -192,13 +204,60 @@
       "joint_type": "fixed",
       "proxy": {
         "shape": "box",
-        "size": [28.0, 36.0, 26.0],
+        "size": [22.0, 28.0, 22.0],
         "anchor": "center",
-        "offset": [0.0, 0.0, 56.0]
+        "offset": [92.0, 18.0, 0.0]
       },
       "imported_mesh": null,
       "fabrication": { "process": "fdm", "exports": ["stl", "blender"] },
       "blender": { "split": true, "locked_manual_edits": false }
+    },
+    {
+      "id": "part_dino_neck_rod",
+      "placement": "external",
+      "attach": { "mechanism_id": "cam_dino_neck", "member": "follower" },
+      "joint_type": "fixed",
+      "proxy": {
+        "shape": "cylinder",
+        "radius": 3.0,
+        "height": 82.0,
+        "axis": [0.98, 0.19, 0.0],
+        "anchor": "center",
+        "offset": [46.0, 9.0, 0.0]
+      },
+      "imported_mesh": null,
+      "fabrication": { "process": "fdm", "exports": ["stl", "step"] },
+      "blender": { "split": false, "locked_manual_edits": false }
+    },
+    {
+      "id": "part_dino_leg_left",
+      "placement": "external",
+      "attach": { "mechanism_id": "leg_left", "member": "coupler_point" },
+      "joint_type": "fixed",
+      "proxy": {
+        "shape": "box",
+        "size": [30.0, 14.0, 10.0],
+        "anchor": "center",
+        "offset": [10.0, 0.0, 0.0]
+      },
+      "imported_mesh": null,
+      "fabrication": { "process": "fdm", "exports": ["stl", "blender"] },
+      "blender": { "split": false, "locked_manual_edits": false }
+    },
+    {
+      "id": "part_dino_leg_right",
+      "placement": "external",
+      "attach": { "mechanism_id": "leg_right", "member": "coupler_point" },
+      "joint_type": "fixed",
+      "proxy": {
+        "shape": "box",
+        "size": [30.0, 14.0, 10.0],
+        "anchor": "center",
+        "offset": [10.0, 0.0, 0.0]
+      },
+      "imported_mesh": null,
+      "fabrication": { "process": "fdm", "exports": ["stl", "blender"] },
+      "blender": { "split": false, "locked_manual_edits": false }
     },
     {
       "id": "part_dino_pedestal",
@@ -207,9 +266,9 @@
       "joint_type": "fixed",
       "proxy": {
         "shape": "box",
-        "size": [190.0, 120.0, 80.0],
+        "size": [140.0, 120.0, 65.0],
         "anchor": "min_corner",
-        "offset": [-95.0, -60.0, 0.0]
+        "offset": [-70.0, -60.0, 0.0]
       },
       "imported_mesh": null,
       "fabrication": { "process": "laser_panels", "exports": ["dxf", "svg"] },
