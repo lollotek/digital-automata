@@ -1,3 +1,6 @@
+import { Box, Eye, EyeOff, Layers } from "lucide-react";
+import { useState } from "react";
+import { Button } from "@/components/ui/button";
 import { BackendStatus } from "./BackendStatus";
 import { ItemEditor } from "./editor/ItemEditor";
 import { ProjectToolbar } from "./editor/ProjectToolbar";
@@ -8,23 +11,67 @@ import { HIDDEN_EDGE_LABELS, SettingsDialog } from "./settings/SettingsDialog";
 import { useSettings } from "./settings/store";
 import { Timeline } from "./timeline/Timeline";
 import { EdgeStylePreview } from "./viewport/EdgeStylePreview";
+import { Viewport3D } from "./viewport/Viewport3D";
 import { PlaneViews } from "./views/PlaneViews";
 
-/** Guscio dell'applicazione: editor del progetto, viewport e timeline, Impostazioni. */
+/** Guscio dell'applicazione: editor del progetto, viste 2D + 3D affiancate, timeline e Impostazioni. */
 export function App() {
   const viewport = useSettings((s) => s.settings.viewport);
   const doc = useProject((s) => s.doc);
   const report = useAnalysis();
+  const [show2D, setShow2D] = useState(true);
+  const [show3D, setShow3D] = useState(true);
+
+  const toggle2D = () => {
+    setShow2D((prev) => {
+      if (prev && !show3D) setShow3D(true);
+      return !prev;
+    });
+  };
+  const toggle3D = () => {
+    setShow3D((prev) => {
+      if (prev && !show2D) setShow2D(true);
+      return !prev;
+    });
+  };
 
   return (
     <div className="grid h-full grid-rows-[auto_1fr_auto] bg-paper text-ink">
       <header className="flex items-center justify-between border-b border-rule px-4 py-2">
         <div className="flex min-w-0 items-center gap-3">
           <h1 className="text-base font-semibold tracking-tight">Digital Automata</h1>
-          <span className="text-xs text-ink-soft">v0.5 · M1</span>
+          <span className="text-xs text-ink-soft">v0.6 · M3</span>
           <ProjectToolbar />
         </div>
-        <div className="flex items-center gap-4">
+        <div className="flex items-center gap-2">
+          {doc && report && (
+            <div className="flex items-center gap-1 border-r border-rule pr-2">
+              <Button
+                size="xs"
+                variant={show2D ? "secondary" : "outline"}
+                onClick={toggle2D}
+                aria-pressed={show2D}
+                title={show2D ? "Nascondi vista 2D" : "Mostra vista 2D"}
+                data-testid="toggle-2d"
+              >
+                {show2D ? <Eye className="size-3.5" /> : <EyeOff className="size-3.5" />}
+                <Layers className="size-3.5" />
+                2D
+              </Button>
+              <Button
+                size="xs"
+                variant={show3D ? "secondary" : "outline"}
+                onClick={toggle3D}
+                aria-pressed={show3D}
+                title={show3D ? "Nascondi viewport 3D" : "Mostra viewport 3D"}
+                data-testid="toggle-3d"
+              >
+                {show3D ? <Eye className="size-3.5" /> : <EyeOff className="size-3.5" />}
+                <Box className="size-3.5" />
+                3D
+              </Button>
+            </div>
+          )}
           <BackendStatus />
           <SettingsDialog />
         </div>
@@ -72,7 +119,20 @@ export function App() {
           aria-label="Viewport"
         >
           {doc && report ? (
-            <PlaneViews report={report} />
+            <div
+              className={
+                show2D && show3D
+                  ? "grid min-h-0 flex-1 grid-cols-2 divide-x divide-rule"
+                  : "flex min-h-0 flex-1 flex-col"
+              }
+            >
+              {show2D && (
+                <div className="flex min-h-0 min-w-0 flex-col">
+                  <PlaneViews report={report} />
+                </div>
+              )}
+              {show3D && <Viewport3D report={report} />}
+            </div>
           ) : (
             <>
               <EdgeStylePreview viewport={viewport} />
