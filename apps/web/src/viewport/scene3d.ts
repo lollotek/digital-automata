@@ -544,6 +544,28 @@ export function buildScene3D(
       frame: finalFrame,
       geometry,
     });
+
+    // Indicatore visivo di connessione attach → proxy quando la parte ha offset ≠ 0.
+    const offsetLen = norm(p.proxy.offset);
+    if (!isMount && offsetLen > 2) {
+      const attachBase = resolveAttachFrame(doc, graph, p.attach, thetaDeg, {
+        layerStepMm: layerStep,
+      });
+      if (attachBase) {
+        const aPos = add(attachBase.origin, explodeDelta);
+        const bPos = frame.origin;
+        const mid: V3 = [(aPos[0] + bPos[0]) / 2, (aPos[1] + bPos[1]) / 2, (aPos[2] + bPos[2]) / 2];
+        const linkFrame = frameWithLocalW({ ...attachBase, origin: mid }, p.proxy.offset);
+        items.push({
+          key: `part:${p.id}:link`,
+          path: ["parts", i],
+          category: "part",
+          secondary: true,
+          frame: linkFrame,
+          geometry: { type: "cylinder", radius: 0.75, height: offsetLen },
+        });
+      }
+    }
   });
 
   return rawItems.map((it) => ({ ...it, geometryKey: geomSignature(it.key, it.geometry) }));

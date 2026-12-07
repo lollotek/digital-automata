@@ -29,7 +29,7 @@
         "mode": "translucent",
         "shape": "box",
         "size": [14.0, 26.0, 12.0],
-        "position": [0.0, 14.0, 65.0],
+        "position": [0.0, 8.0, 65.0],
         "axis": [0.0, 0.0, 1.0]
       }
     ]
@@ -130,6 +130,23 @@
       "imported_mesh": null,
       "fabrication": { "process": "fdm", "exports": ["stl", "blender"] },
       "blender": { "split": true, "locked_manual_edits": false }
+    },
+    {
+      "id": "part_neck_rod",
+      "placement": "external",
+      "attach": { "mechanism_id": "cam_woodpecker", "member": "follower" },
+      "joint_type": "fixed",
+      "proxy": {
+        "shape": "cylinder",
+        "radius": 2.5,
+        "height": 60.0,
+        "axis": [0.569, -0.822, 0.0],
+        "anchor": "center",
+        "offset": [18.0, -26.0, 0.0]
+      },
+      "imported_mesh": null,
+      "fabrication": { "process": "fdm", "exports": ["stl", "step"] },
+      "blender": { "split": false, "locked_manual_edits": false }
     },
     {
       "id": "part_woodpecker_body",
