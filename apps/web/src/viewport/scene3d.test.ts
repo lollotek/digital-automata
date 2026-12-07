@@ -12,20 +12,32 @@ const loadFixture = (name: string): Automa =>
   ) as Automa;
 
 describe("scene3d (scene graph 3D puro + D017)", () => {
-  it("costruisce tutti i componenti dei 3 fixture con bounds finiti (incluse coniche e cremagliera)", () => {
+  it("costruisce tutti i componenti dei 6 fixture (inclusi i 3 benchmark M3) con bounds finiti", () => {
     for (const file of [
       "pedestal_head_and_leg.automa.json",
       "wall_bevel_and_linkages.automa.json",
       "woodpecker_cam_wave_rack.automa.json",
+      "benchmark_koi_wave.automa.json",
+      "benchmark_dino_walk.automa.json",
+      "benchmark_hand_crank_bird.automa.json",
     ]) {
       const report = analyzeProject(loadFixture(file));
-      expect(report.valid).toBe(true);
+      expect(report.valid, file).toBe(true);
+      expect(report.issues, file).toEqual([]);
       const items = buildScene3D(report, 90);
-      expect(items.length).toBeGreaterThan(5);
+      expect(items.length, file).toBeGreaterThan(5);
       const bounds = sceneBounds3D(items);
-      expect(bounds.radius).toBeGreaterThan(10);
-      expect(bounds.center.every(Number.isFinite)).toBe(true);
+      expect(bounds.radius, file).toBeGreaterThan(10);
+      expect(bounds.center.every(Number.isFinite), file).toBe(true);
     }
+  });
+
+  it("benchmark_koi_wave costruisce 5 stadi eccentrici e le parti del pesce", () => {
+    const koi = analyzeProject(loadFixture("benchmark_koi_wave.automa.json"));
+    const items = buildScene3D(koi, 45);
+    expect(items.filter((i) => i.key.startsWith("mech:koi_body_wave:s"))).toHaveLength(5);
+    expect(items.some((i) => i.key === "part:part_koi_head")).toBe(true);
+    expect(items.some((i) => i.key === "part:part_koi_tail")).toBe(true);
   });
 
   it("bevel_pair_90 produce due tronchi di cono (`frustum`) e multi_phase_wave tutti i segmenti", () => {
