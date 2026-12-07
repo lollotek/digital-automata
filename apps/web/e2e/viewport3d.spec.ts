@@ -152,6 +152,18 @@ test.describe("viewport 3D e layout affiancato 2D + 3D (M3)", () => {
     expect(errors).toEqual([]);
   });
 
+  test("menu a tendina Esempi apre direttamente un benchmark in 3D", async ({ page }) => {
+    await page.goto("/");
+    await page.getByTestId("examples-menu").click();
+    await page.getByTestId("example-benchmark_koi_wave").click();
+    const vp = page.getByTestId("viewport-3d");
+    await expect(vp).toBeVisible();
+    await expect(vp.locator("canvas")).toBeVisible();
+    await waitRendered(vp);
+    await expect(page.getByTestId("validity")).toHaveAttribute("data-valid", "true");
+    await expect(page.getByTestId("period")).toHaveAttribute("data-period", "720");
+  });
+
   test("riproduzione continua misura i render WebGL effettivi senza blocchi", async ({
     page,
   }, testInfo) => {
