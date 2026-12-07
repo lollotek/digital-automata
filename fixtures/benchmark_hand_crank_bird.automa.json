@@ -3,35 +3,26 @@
   "meta": {
     "name": "benchmark_hand_crank_bird",
     "created_at": "2026-12-07",
-    "notes": "Benchmark M3 (Hand crank bird semplificato): piedistallo, due ali a 4-bar sfasate e camma oscillante a gravità per il corpo"
+    "notes": "Benchmark Hand crank bird semplificato (https://www.youtube.com/watch?v=VrmG7Ui_UMQ): albero lungo Y a manovella, camma traslante a gravità per il dondolio verticale del corpo esterno e due 4-bar speculari in fase (piano XZ) per il battito sincrono delle ali sopra il piedistallo"
   },
   "world": {
     "gravity": { "direction": [0.0, 0.0, -1.0], "magnitude_mm_s2": 9810.0 }
   },
   "mount": {
     "kind": "pedestal",
-    "size": [170.0, 110.0, 75.0],
+    "size": [140.0, 110.0, 65.0],
     "panels": { "thickness": 5.0, "finger_width": 12.0 },
-    "safe_zone": { "min": [-75.0, -48.0, 5.0], "max": [75.0, 48.0, 70.0] },
+    "safe_zone": { "min": [-62.0, -48.0, 5.0], "max": [62.0, 48.0, 60.0] },
     "forbidden_zones": [],
     "exit_ports": [
       {
-        "id": "port_shaft_left",
+        "id": "port_crank_front",
         "mode": "boolean_subtract",
         "shape": "cylinder",
         "radius": 5.0,
         "length": 12.0,
-        "position": [-85.0, 0.0, 25.0],
-        "axis": [1.0, 0.0, 0.0]
-      },
-      {
-        "id": "port_shaft_right",
-        "mode": "boolean_subtract",
-        "shape": "cylinder",
-        "radius": 5.0,
-        "length": 12.0,
-        "position": [85.0, 0.0, 25.0],
-        "axis": [1.0, 0.0, 0.0]
+        "position": [0.0, -55.0, 24.0],
+        "axis": [0.0, 1.0, 0.0]
       },
       {
         "id": "port_body_post",
@@ -39,7 +30,23 @@
         "shape": "cylinder",
         "radius": 4.5,
         "length": 12.0,
-        "position": [0.0, 12.0, 75.0],
+        "position": [0.0, 0.0, 65.0],
+        "axis": [0.0, 0.0, 1.0]
+      },
+      {
+        "id": "port_wing_left",
+        "mode": "translucent",
+        "shape": "box",
+        "size": [26.0, 16.0, 12.0],
+        "position": [-28.0, -14.0, 65.0],
+        "axis": [0.0, 0.0, 1.0]
+      },
+      {
+        "id": "port_wing_right",
+        "mode": "translucent",
+        "shape": "box",
+        "size": [26.0, 16.0, 12.0],
+        "position": [28.0, 14.0, 65.0],
         "axis": [0.0, 0.0, 1.0]
       }
     ]
@@ -76,9 +83,9 @@
   "shafts": [
     {
       "id": "shaft_main",
-      "position": [0.0, 0.0, 25.0],
-      "axis": [1.0, 0.0, 0.0],
-      "span": [-95.0, 95.0],
+      "position": [0.0, 0.0, 24.0],
+      "axis": [0.0, 1.0, 0.0],
+      "span": [-68.0, 52.0],
       "diameter": 6.0,
       "material": "steel_rod",
       "placement": "internal"
@@ -90,15 +97,15 @@
       "id": "wing_left",
       "kind": "four_bar",
       "enabled": true,
-      "placement": "external",
+      "placement": "internal",
       "shaft_id": "shaft_main",
-      "axial_position": -88.0,
-      "u_axis": [0.0, 1.0, 0.0],
+      "axial_position": -14.0,
+      "u_axis": [-1.0, 0.0, 0.0],
       "layer": 0,
-      "crank": 9.0,
-      "coupler": 38.0,
-      "rocker": 28.0,
-      "ground_pivot": [36.0, 0.0],
+      "crank": 7.0,
+      "coupler": 34.0,
+      "rocker": 20.0,
+      "ground_pivot": [20.0, 30.0],
       "assembly_branch": "open",
       "phase_offset_deg": 0.0
     },
@@ -106,17 +113,17 @@
       "id": "wing_right",
       "kind": "four_bar",
       "enabled": true,
-      "placement": "external",
+      "placement": "internal",
       "shaft_id": "shaft_main",
-      "axial_position": 88.0,
-      "u_axis": [0.0, 1.0, 0.0],
+      "axial_position": 14.0,
+      "u_axis": [-1.0, 0.0, 0.0],
       "layer": 0,
-      "crank": 9.0,
-      "coupler": 38.0,
-      "rocker": 28.0,
-      "ground_pivot": [36.0, 0.0],
-      "assembly_branch": "open",
-      "phase_offset_deg": 180.0
+      "crank": 7.0,
+      "coupler": 34.0,
+      "rocker": 20.0,
+      "ground_pivot": [-20.0, 30.0],
+      "assembly_branch": "crossed",
+      "phase_offset_deg": 0.0
     },
     {
       "id": "cam_bird_body",
@@ -125,21 +132,20 @@
       "placement": "internal",
       "shaft_id": "shaft_main",
       "axial_position": 0.0,
-      "u_axis": [0.0, 1.0, 0.0],
+      "u_axis": [-1.0, 0.0, 0.0],
       "layer": 0,
       "base_radius": 12.0,
       "follower": {
-        "motion": "oscillating",
+        "motion": "translating",
         "contact": "roller",
-        "roller_radius": 2.5,
-        "pivot": [28.0, 0.0],
-        "arm_length": 28.0,
-        "assembly_branch": "open",
+        "roller_radius": 3.0,
+        "offset": 0.0,
+        "direction": [0.0, 1.0],
         "return": "gravity"
       },
       "phases": [
         { "from_deg": 0, "to_deg": 40, "law": "dwell", "to_lift": 0.0 },
-        { "from_deg": 40, "to_deg": 180, "law": "cycloidal", "to_lift": 10.0 },
+        { "from_deg": 40, "to_deg": 180, "law": "cycloidal", "to_lift": 8.0 },
         { "from_deg": 180, "to_deg": 320, "law": "cycloidal", "to_lift": 0.0 },
         { "from_deg": 320, "to_deg": 360, "law": "dwell", "to_lift": 0.0 }
       ]
@@ -150,16 +156,48 @@
       "id": "bird_wing_flap",
       "target": { "mechanism_id": "wing_left", "member": "rocker" },
       "kind": "oscillate",
-      "params": { "amplitude_deg": 41.0, "period_deg": 360.0 }
+      "params": { "amplitude_deg": 42.0, "period_deg": 360.0 }
     },
     {
       "id": "bird_body_bob",
       "target": { "mechanism_id": "cam_bird_body", "member": "follower" },
-      "kind": "oscillate",
-      "params": { "amplitude_deg": 10.0, "period_deg": 360.0 }
+      "kind": "translate",
+      "params": { "amplitude_mm": 8.0, "period_deg": 360.0 }
     }
   ],
   "parts": [
+    {
+      "id": "part_bird_body",
+      "placement": "external",
+      "attach": { "mechanism_id": "cam_bird_body", "member": "follower" },
+      "joint_type": "fixed",
+      "proxy": {
+        "shape": "box",
+        "size": [20.0, 22.0, 46.0],
+        "anchor": "center",
+        "offset": [56.0, 0.0, 0.0]
+      },
+      "imported_mesh": null,
+      "fabrication": { "process": "fdm", "exports": ["stl", "blender"] },
+      "blender": { "split": true, "locked_manual_edits": false }
+    },
+    {
+      "id": "part_body_post",
+      "placement": "external",
+      "attach": { "mechanism_id": "cam_bird_body", "member": "follower" },
+      "joint_type": "fixed",
+      "proxy": {
+        "shape": "cylinder",
+        "radius": 2.5,
+        "height": 48.0,
+        "axis": [1.0, 0.0, 0.0],
+        "anchor": "center",
+        "offset": [24.0, 0.0, 0.0]
+      },
+      "imported_mesh": null,
+      "fabrication": { "process": "fdm", "exports": ["stl", "step"] },
+      "blender": { "split": false, "locked_manual_edits": false }
+    },
     {
       "id": "part_wing_left",
       "placement": "external",
@@ -167,12 +205,12 @@
       "joint_type": "fixed",
       "proxy": {
         "shape": "box",
-        "size": [48.0, 18.0, 6.0],
+        "size": [48.0, 6.0, 20.0],
         "anchor": "center",
-        "offset": [-24.0, 0.0, 18.0]
+        "offset": [-24.0, -40.0, 14.0]
       },
       "imported_mesh": null,
-      "fabrication": { "process": "fdm", "exports": ["stl"] },
+      "fabrication": { "process": "fdm", "exports": ["stl", "blender"] },
       "blender": { "split": false, "locked_manual_edits": false }
     },
     {
@@ -182,28 +220,47 @@
       "joint_type": "fixed",
       "proxy": {
         "shape": "box",
-        "size": [48.0, 18.0, 6.0],
+        "size": [48.0, 6.0, 20.0],
         "anchor": "center",
-        "offset": [24.0, 0.0, 18.0]
-      },
-      "imported_mesh": null,
-      "fabrication": { "process": "fdm", "exports": ["stl"] },
-      "blender": { "split": false, "locked_manual_edits": false }
-    },
-    {
-      "id": "part_bird_body",
-      "placement": "external",
-      "attach": { "mechanism_id": "cam_bird_body", "member": "follower" },
-      "joint_type": "fixed",
-      "proxy": {
-        "shape": "box",
-        "size": [26.0, 42.0, 22.0],
-        "anchor": "center",
-        "offset": [0.0, 0.0, 46.0]
+        "offset": [-24.0, 40.0, -14.0]
       },
       "imported_mesh": null,
       "fabrication": { "process": "fdm", "exports": ["stl", "blender"] },
-      "blender": { "split": true, "locked_manual_edits": false }
+      "blender": { "split": false, "locked_manual_edits": false }
+    },
+    {
+      "id": "part_wing_strut_left",
+      "placement": "external",
+      "attach": { "mechanism_id": "wing_left", "member": "rocker" },
+      "joint_type": "fixed",
+      "proxy": {
+        "shape": "cylinder",
+        "radius": 2.0,
+        "height": 42.0,
+        "axis": [0.0, -1.0, 0.0],
+        "anchor": "center",
+        "offset": [-4.0, -21.0, 0.0]
+      },
+      "imported_mesh": null,
+      "fabrication": { "process": "fdm", "exports": ["stl", "step"] },
+      "blender": { "split": false, "locked_manual_edits": false }
+    },
+    {
+      "id": "part_wing_strut_right",
+      "placement": "external",
+      "attach": { "mechanism_id": "wing_right", "member": "rocker" },
+      "joint_type": "fixed",
+      "proxy": {
+        "shape": "cylinder",
+        "radius": 2.0,
+        "height": 42.0,
+        "axis": [0.0, 1.0, 0.0],
+        "anchor": "center",
+        "offset": [-4.0, 21.0, 0.0]
+      },
+      "imported_mesh": null,
+      "fabrication": { "process": "fdm", "exports": ["stl", "step"] },
+      "blender": { "split": false, "locked_manual_edits": false }
     },
     {
       "id": "part_bird_pedestal",
@@ -212,9 +269,9 @@
       "joint_type": "fixed",
       "proxy": {
         "shape": "box",
-        "size": [170.0, 110.0, 75.0],
+        "size": [140.0, 110.0, 65.0],
         "anchor": "min_corner",
-        "offset": [-85.0, -55.0, 0.0]
+        "offset": [-70.0, -55.0, 0.0]
       },
       "imported_mesh": null,
       "fabrication": { "process": "laser_panels", "exports": ["dxf", "svg"] },
