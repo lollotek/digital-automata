@@ -66,8 +66,8 @@ flowchart LR
   * pannello **Impostazioni** completo (viewport, simulazione, generali), esporta/importa `settings.json`;
   * calcolo del ciclo in Web Worker;
   * fixture semplificati dei benchmark costruibili nell'MVP (`spec.md` §4.1: Koi, dinosauro a 4-bar, uccello a manovella approssimato) per verifiche visive e di regressione.
-* **Fatto quando:** le baseline Playwright dei fixture (inclusi i benchmark) coincidono per ogni stile di linee nascoste e il ciclo gira fluido (≥ 50 fps) sull'esempio.
-* **Stato:** completata — API posa 3D nel core (D017, passo livelli `5 mm`), analisi in Web Worker, scene graph 3D puro (`scene3d.ts`), viewport 3D Three.js/R3F line-art affiancata ai Piani 2D con toggle rapidi, tutti e 4 gli stili D010, 3 fixture benchmark (`benchmark_koi_wave`, `benchmark_dino_walk`, `benchmark_hand_crank_bird`) e test E2E Playwright (`viewport3d.spec.ts`).
+* **Fatto quando:** le baseline Playwright dei fixture (inclusi i benchmark) coincidono per ogni stile di linee nascoste e il ciclo gira fluido (≥ 50 fps su browser con accelerazione hardware; in CI headless senza GPU/SwiftShader il test verifica il rendering WebGL continuo senza blocchi).
+* **Stato:** completata — API posa 3D nel core (D017, passo livelli `5 mm`), analisi in Web Worker, scene graph 3D puro (`scene3d.ts`), viewport 3D Three.js/R3F line-art (`frameloop="demand"`) affiancata ai Piani 2D con toggle rapidi, tutti e 4 gli stili D010, 3 fixture benchmark (`benchmark_koi_wave`, `benchmark_dino_walk`, `benchmark_hand_crank_bird`), baseline Playwright `toHaveScreenshot` su Linux e misura dei render WebGL effettivi (`viewport3d.spec.ts`).
 
 ### M4 — Volumi, aperture e collisioni
 

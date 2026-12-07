@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { analyzeProject } from "@da/core";
+import { analyzeProject, DEFAULT_LAYER_STEP_MM } from "@da/core";
 import type { Automa } from "@da/schema";
 import { describe, expect, it } from "vitest";
 import { handleAnalysisRequest } from "../project/analysis.worker";
@@ -68,6 +68,33 @@ describe("scene3d (scene graph 3D puro + D017)", () => {
         head1.frame.origin[2] - head0.frame.origin[2],
       );
       expect(dist).toBeGreaterThan(20);
+    }
+  });
+
+  it("i livelli `layer` spostano meccanismo e parti collegate lungo l'asse di layer × 5 mm", () => {
+    const base = loadFixture("pedestal_head_and_leg.automa.json");
+    const shifted = structuredClone(base);
+    const leg = shifted.mechanisms.find((m) => m.id === "leg_4bar");
+    expect(leg).toBeDefined();
+    if (leg && leg.kind === "four_bar") leg.layer = 2;
+
+    const items0 = buildScene3D(analyzeProject(base), 45);
+    const items2 = buildScene3D(analyzeProject(shifted), 45);
+    const crank0 = items0.find((i) => i.key === "mech:leg_4bar:crank");
+    const crank2 = items2.find((i) => i.key === "mech:leg_4bar:crank");
+    const part0 = items0.find((i) => i.key === "part:part_leg");
+    const part2 = items2.find((i) => i.key === "part:part_leg");
+    expect(crank0 && crank2 && part0 && part2).toBeDefined();
+    if (crank0 && crank2 && part0 && part2) {
+      // shaft_main ha asse +X: layer = 2 sposta di +2 × 5 mm = +10 mm su X
+      expect(crank2.frame.origin[0] - crank0.frame.origin[0]).toBeCloseTo(
+        2 * DEFAULT_LAYER_STEP_MM,
+        6,
+      );
+      expect(part2.frame.origin[0] - part0.frame.origin[0]).toBeCloseTo(
+        2 * DEFAULT_LAYER_STEP_MM,
+        6,
+      );
     }
   });
 

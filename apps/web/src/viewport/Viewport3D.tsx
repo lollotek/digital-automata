@@ -6,9 +6,17 @@
 import type { ProjectReport } from "@da/core";
 import type { Settings } from "@da/schema";
 import { OrbitControls } from "@react-three/drei";
-import { Canvas, useThree } from "@react-three/fiber";
+import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Box, Home } from "lucide-react";
-import { type ComponentRef, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type ComponentRef,
+  type RefObject,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import * as THREE from "three";
 import { Button } from "@/components/ui/button";
 import { Slider } from "@/components/ui/slider";
@@ -77,6 +85,14 @@ function CameraRig({
   );
 }
 
+function RenderFrameTracker({ hostRef }: { hostRef: RefObject<HTMLElement | null> }) {
+  useFrame(({ gl }) => {
+    const el = hostRef.current;
+    if (el) el.dataset.renderFrames = String(gl.info.render.frame);
+  });
+  return null;
+}
+
 function SceneContent({
   report,
   viewport,
@@ -84,6 +100,7 @@ function SceneContent({
   showZones,
   projectKey,
   homeTrigger,
+  hostRef,
 }: {
   report: ProjectReport;
   viewport: Settings["viewport"];
@@ -91,6 +108,7 @@ function SceneContent({
   showZones: boolean;
   projectKey: string;
   homeTrigger: number;
+  hostRef: RefObject<HTMLElement | null>;
 }) {
   const theta = useTimeline((s) => s.thetaDeg);
   const selection = useProject((s) => s.selection);
@@ -122,6 +140,7 @@ function SceneContent({
   return (
     <>
       <color attach="background" args={[viewport.colors.background]} />
+      <RenderFrameTracker hostRef={hostRef} />
       <CameraRig bounds={homeBounds} projectKey={projectKey} homeTrigger={homeTrigger} />
       {items.map((item) => (
         <LineArtObject
@@ -144,6 +163,7 @@ export function Viewport3D({ report }: { report: ProjectReport }) {
   const [explode, setExplode] = useState(viewport.explode_default);
   const [showZones, setShowZones] = useState(true);
   const [homeTrigger, setHomeTrigger] = useState(0);
+  const sectionRef = useRef<HTMLElement>(null);
 
   // Riallinea lo slider quando l'utente cambia explode_default nelle Impostazioni.
   useEffect(() => {
@@ -163,11 +183,13 @@ export function Viewport3D({ report }: { report: ProjectReport }) {
 
   return (
     <section
+      ref={sectionRef}
       className="relative flex min-h-0 min-w-0 flex-1 flex-col"
       aria-label="Viewport 3D"
       data-testid="viewport-3d"
       data-hidden-edges={viewport.hidden_edges}
       data-explode={explode.toFixed(2)}
+      data-render-frames="0"
     >
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-rule px-3 py-1.5 text-xs">
         <div className="flex items-center gap-2">
@@ -232,6 +254,7 @@ export function Viewport3D({ report }: { report: ProjectReport }) {
             showZones={showZones}
             projectKey={projectKey}
             homeTrigger={homeTrigger}
+            hostRef={sectionRef}
           />
         </Canvas>
       </div>
