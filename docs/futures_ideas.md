@@ -31,9 +31,9 @@ Funzionalità **escluse dall'MVP** (`spec.md` / `roadmap.md` v0.5), tracciate pe
 * **Camme assiali/cilindriche** e camme a canale complesse (il doppio contorno 2D per `radial_cam` con `return: "positive"` entra invece già in M5).
 * **Tiranti flessibili (*pull-cables*):** trasmissione del moto a distanza tramite cavi/fili in guaina (es. automata da parete tipo Bliss Kolb).
 
-### 4.1 Composizione cinematica e alberi oscillanti (retrospettiva M2)
+### 4.1 Composizione cinematica e alberi oscillanti (retrospettiva M2, D017)
 
-Nell'MVP il grafo cinematico resta a un solo livello (`drive → alberi a rotazione continua → meccanismi fissi al telaio → parti`) per completare rapidamente il ciclo fino a fabbricazione e Blender (M3–M8). Per coprire in modo pieno i riferimenti di `spec.md` §4.1 servirà estendere il grafo con:
+Nell'MVP il grafo cinematico resta a un solo livello (`drive → alberi a rotazione continua → meccanismi fissi al telaio → parti`) per completare rapidamente il ciclo fino a fabbricazione e Blender (M3–M8), protetto dai vincoli di compatibilità di **D017** (API unica di posa 3D nel core). Per coprire in modo pieno i riferimenti di `spec.md` §4.1 servirà estendere il grafo con:
 
 * **Alberi oscillanti (`shaft` pilotato da un membro rotante):** consente sia di azionare `rack_pinion` con moto alternato avanti/indietro, sia di comandare più bracci o leve solidali allo stesso asse a partire da una camma o un 4-bar.
 * **Catene di meccanismi e gerarchia mobile (`parent_attach`):** meccanismi montati sul frame mobile di un altro membro (es. gambe multi-giunto a 3 camme come il Brachiosauro, spina dorsale articolata in serie tipo LEGO FORMA, rinvii `camma → leva → leveraggio`).

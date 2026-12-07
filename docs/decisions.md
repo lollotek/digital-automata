@@ -7,6 +7,7 @@ Ogni decisione ha un numero stabile. Le decisioni si **sostituiscono** (stato `s
 | D001–D013 | accettate | 2026-12-03 |
 | D014 | proposta | 2026-12-03 |
 | D015–D016 | accettate | 2026-12-03 |
+| D017 | accettata | 2026-12-07 |
 
 ---
 
@@ -57,3 +58,10 @@ Gli agenti AI possono aprire PR, correggere la CI e preparare il merge, ma esegu
 
 ### D016 — Nessuna migrazione 0.4 → 0.5; solo il framework di migrazione
 Non esistono progetti reali in formato 0.4, quindi la migrazione `0.4 → 0.5` prevista in M0 non si scrive. `packages/schema` fornisce il framework (`migrate()` con registro di passi `from → to`, rilevamento di cicli e versioni sconosciute, test). La prima migrazione reale nascerà con il primo cambio di schema dopo la 0.5.0 (regola 4 di `AGENTS.md`).
+
+### D017 — Grafo a un livello nell'MVP, contratto di posa 3D unico nel core
+Nell'MVP il grafo cinematico resta a un solo livello (`drive → alberi a rotazione continua → meccanismi fissi al telaio → parti`), rimandando alberi oscillanti e catene cinematiche (`parent_attach`) al post-MVP (`futures_ideas.md` §4.1) per chiudere prima il ciclo fino a fabbricazione e Blender (M3–M8). Per evitare riscritture trasversali quando la composizione cinematica verrà introdotta, M3–M8 rispettano tre vincoli:
+
+1. **Unica API di posa 3D nel core (dalla M3):** `packages/core` espone una funzione unica che, dato un qualsiasi `attach` (`{ mount }`, `{ shaft_id }`, `{ mechanism_id, member }`, `{ transmission_id, member }`) e l'angolo `θ`, restituisce il frame rigido 3D nello spazio mondo (`origin`, assi locali `u', v', w'`). Viewport 3D (M3), collisioni (M4), IR di fabbricazione (M5) e bridge Blender (M8) consumano **solo** questa interfaccia per collocare le parti, senza dipendere dalle strutture interne dei singoli solutori (`pose`, `camPose`, `wavePose`, `racks`) né assumere che ogni meccanismo viva su un `PlaneFrame` fisso.
+2. **`shaft_id` come primo caso d'ingresso:** i nomi dei campi di collegamento (`shaft_id`, `attach`) restano stabili come caso base di un futuro ingresso generalizzato (albero oscillante o membro padre), così la migrazione di schema sarà lineare.
+3. **Periodo macchina disaccoppiato dalla rotazione costante:** il calcolo del periodo (`360° × mcm(q)` sui rapporti razionali) si applica agli alberi a rotazione continua; eventuali alberi oscillanti o derivati futuri non devono essere costretti a un `ratio` costante ma ereditano il periodo dall'elemento che li pilota.

@@ -61,21 +61,23 @@ flowchart LR
 ### M3 — Viewport 3D e Impostazioni
 
 * **Deliverable:**
+  * API unica di posa 3D nel core per ogni `attach` a `θ` (**D017**), usata da viewport 3D e consumatori successivi (M4, M5, M8);
   * viewport Three.js ortografica, orbita/pan/zoom, **Home** isometrica, line art con spigoli nascosti (`hidden` / `dashed_translucent` / `dashed` / `visible`), esploso a slider, evidenziazione selezione e allarmi, livelli (`layer`) lungo gli alberi;
   * pannello **Impostazioni** completo (viewport, simulazione, generali), esporta/importa `settings.json`;
-  * calcolo del ciclo in Web Worker.
-* **Fatto quando:** le baseline Playwright dei fixture coincidono per ogni stile di linee nascoste e il ciclo gira fluido (≥ 50 fps) sull'esempio.
+  * calcolo del ciclo in Web Worker;
+  * fixture semplificati dei benchmark costruibili nell'MVP (`spec.md` §4.1: Koi, dinosauro a 4-bar, uccello a manovella approssimato) per verifiche visive e di regressione.
+* **Fatto quando:** le baseline Playwright dei fixture (inclusi i benchmark) coincidono per ogni stile di linee nascoste e il ciclo gira fluido (≥ 50 fps) sull'esempio.
 
 ### M4 — Volumi, aperture e collisioni
 
 * **Deliverable:** proxy (box, cilindro, piano), mesh di riferimento importata e scalata, `safe_zone`, `forbidden_zones`, `exit_ports` come corridoi, inviluppi semplificati, campionamento adattivo, report con `θ` critico, `automa.report.json`.
-* **Fatto quando:** fixture costruiti apposta per sbagliare (ruota che esce dalla `safe_zone`, leva che urta il guscio, asta fuori dall'apertura) vengono segnalati all'angolo giusto, e l'esempio v0.5 risulta valido.
+* **Fatto quando:** fixture costruiti apposta per sbagliare (ruota che esce dalla `safe_zone`, leva che urta il guscio, asta fuori dall'apertura) vengono segnalati all'angolo giusto, e l'esempio v0.5 insieme ai fixture benchmark (`spec.md` §4.1) risultano validi.
 
 ### M5 — Calibrazione, raccordi ed export dalla PWA
 
 * **Deliverable:** generatore di provini (valori in rilievo o tacche) per parametro; mappatura delle scelte sulle tolleranze globali e override; raccordi stampabili; **SVG/DXF 1:1** (ingranaggi con gioco, camme — incluso doppio contorno a canale per `return: "positive"` — dime, pannelli); **STL** delle parti estruse via `manifold-3d`; IR di fabbricazione; verifica che il cerchio di piede delle ruote non intacchi l'albero (raggio di piede > raggio dell'albero + margine);
   * **spike Forma (D014)**: stesso IR (coppia di ingranaggi, camma, provino con testo in rilievo, guscio con `shell`/`bevel`) passato a Forma WASM; confronto con `manifold-3d` su tenuta stagna, scostamento dal profilo, tempi, peso del bundle e 3MF in slicer. Esito → D014 accettata o respinta.
-* **Fatto quando:** un provino stampato porta a una tolleranza scelta nel tool, e una coppia di ingranaggi più la camma, esportate in STL e stampate, girano senza impuntamenti.
+* **Fatto quando:** un provino stampato porta a una tolleranza scelta nel tool, una coppia di ingranaggi più la camma (esportate in STL e stampate) girano senza impuntamenti, e i fixture benchmark esportano profili/STL validi.
 
 ### M6 — Sintesi semplificata "motion-first"
 
