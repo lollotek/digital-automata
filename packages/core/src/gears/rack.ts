@@ -90,7 +90,7 @@ export function rackPinionGeometry(input: RackPinionInput): RackPinionGeometry {
   const sinA = Math.sin(alpha);
   const recess = Math.sqrt(Math.max(0, ra * ra - rb * rb)) - r * sinA;
   const rawApproach = (m * (ADDENDUM_COEF - x)) / sinA;
-  const approach = Math.min(rawApproach, r * sinA);
+  const approach = Math.max(0, Math.min(rawApproach, r * sinA));
   const contactRatio = Math.max(0, (recess + approach) / (Math.PI * m * Math.cos(alpha)));
 
   return {
@@ -131,6 +131,20 @@ export interface RackProfileOptions {
   backlash?: number;
   /** Altezza del dorso sotto la linea di piede (mm; default `1,5·m`). */
   backingHeight?: number;
+  /** Sfasamento lungo `+u` dei denti (mm); default: allineamento esatto al pignone a θ = 0. */
+  phaseOffset?: number;
+}
+
+/**
+ * Sfasamento lungo `+u` (mm) dei denti della cremagliera affinché a `θ = 0` i denti
+ * ingranino senza sovrapposizioni con `spurGearProfile` (dente 0 su `+u`, cremagliera
+ * sul lato `−v` a `−90°`): `{0: +0,5·p, 1: −0,25·p, 2: 0, 3: +0,25·p}` per `z mod 4`.
+ */
+export function rackMeshPhaseOffset(teethPinion: number, module: number): number {
+  const p = Math.PI * module;
+  const raw = (((0.5 + (teethPinion % 4) / 4) % 1) + 1) % 1;
+  const frac = raw > 0.5 ? raw - 1 : raw;
+  return frac * p;
 }
 
 /**
@@ -140,7 +154,7 @@ export interface RackProfileOptions {
  *   e i denti puntano verso `+v`, cioè verso il pignone all'origine).
  *
  * Il contorno copre `u ∈ [−rackLength/2, +rackLength/2]` con denti a fianchi diritti
- * inclinati di `pressureAngleDeg`.
+ * inclinati di `pressureAngleDeg` e fase allineata al pignone a `θ = 0`.
  */
 export function rackProfile2D(geom: RackPinionGeometry, options: RackProfileOptions = {}): V2[] {
   const { module: m, pitch: p, pitchLineDistance, rackLength } = geom;
@@ -148,6 +162,7 @@ export function rackProfile2D(geom: RackPinionGeometry, options: RackProfileOpti
   const tanA = Math.tan(alpha);
   const backlash = Math.max(0, options.backlash ?? 0);
   const backing = Math.max(0.5 * m, options.backingHeight ?? 1.5 * m);
+  const phaseOffset = options.phaseOffset ?? rackMeshPhaseOffset(geom.pinion.teeth, m);
 
   const vPitch = -pitchLineDistance;
   const vTip = vPitch + ADDENDUM_COEF * m;
@@ -163,8 +178,8 @@ export function rackProfile2D(geom: RackPinionGeometry, options: RackProfileOpti
   const uMax = rackLength / 2;
 
   // Genera la spezzata superiore (da uMin a uMax) di tutti i denti che intersecano [uMin, uMax].
-  const kStart = Math.floor((uMin - p / 2) / p);
-  const kEnd = Math.ceil((uMax + p / 2) / p);
+  const kStart = Math.floor((uMin - phaseOffset - p / 2) / p) - 1;
+  const kEnd = Math.ceil((uMax - phaseOffset + p / 2) / p) + 1;
   const top: V2[] = [];
 
   const pushPoint = (u: number, v: number) => {
@@ -193,12 +208,12 @@ export function rackProfile2D(geom: RackPinionGeometry, options: RackProfileOpti
   };
 
   for (let k = kStart; k <= kEnd; k++) {
-    const center = k * p;
+    const center = k * p + phaseOffset;
     const uRootL = center - halfRoot;
     const uTipL = center - halfTip;
     const uTipR = center + halfTip;
     const uRootR = center + halfRoot;
-    const uNextRootL = (k + 1) * p - halfRoot;
+    const uNextRootL = (k + 1) * p + phaseOffset - halfRoot;
 
     addSegment([uRootL, vRoot], [uTipL, vTip]);
     addSegment([uTipL, vTip], [uTipR, vTip]);

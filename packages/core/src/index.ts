@@ -9,6 +9,7 @@ export * from "./gears/layout";
 export * from "./gears/rack";
 export * from "./gears/spur";
 export * from "./graph";
+export * from "./gravity";
 export * from "./mechanisms/analyze";
 export * from "./mechanisms/motions";
 export * from "./mechanisms/plane";

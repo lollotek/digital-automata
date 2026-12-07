@@ -13,9 +13,19 @@ export function useAnalysis(): ProjectReport | null {
         ? analyzeProject(doc, {
             maxMachinePeriodDeg: sim.max_machine_period_deg,
             transmissionAngleMinDeg: sim.transmission_angle_min_deg,
+            pressureAngleWarnDeg: sim.pressure_angle_warn_deg,
+            pressureAngleCriticalDeg: sim.pressure_angle_critical_deg,
+            gravityMargin: sim.gravity_margin,
           })
         : null,
-    [doc, sim.max_machine_period_deg, sim.transmission_angle_min_deg],
+    [
+      doc,
+      sim.max_machine_period_deg,
+      sim.transmission_angle_min_deg,
+      sim.pressure_angle_warn_deg,
+      sim.pressure_angle_critical_deg,
+      sim.gravity_margin,
+    ],
   );
 }
 

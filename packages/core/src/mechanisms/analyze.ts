@@ -200,14 +200,21 @@ export function analyzeMechanisms(
     }
     const k = toNumber(shaft.ratio);
     const phase = m.phase_offset_deg ?? 0;
+    const diagPath = m.kind === "multi_phase_wave" ? `${path}.stage` : path;
     const at = (phiDeg: number) => thetaForCrankAngle(k, phase, phiDeg);
     const error = (code: string, message: string, phiDeg: number) =>
-      out.diagnostics.push({ code, severity: "error", path, message, theta_deg: at(phiDeg) });
+      out.diagnostics.push({
+        code,
+        severity: "error",
+        path: diagPath,
+        message,
+        theta_deg: at(phiDeg),
+      });
     const warning = (code: string, message: string, phiDeg?: number) =>
       out.diagnostics.push({
         code,
         severity: "warning",
-        path,
+        path: diagPath,
         message,
         ...(phiDeg === undefined ? {} : { theta_deg: at(phiDeg) }),
       });
