@@ -453,3 +453,76 @@ describe("proprietà delle camme (fast-check)", () => {
     );
   });
 });
+
+function hasSelfIntersection(pts: readonly (readonly [number, number])[]): boolean {
+  const m = pts.length;
+  for (let i = 0; i < m; i++) {
+    const a1 = pts[i] as readonly [number, number];
+    const a2 = pts[(i + 1) % m] as readonly [number, number];
+    const dax = a2[0] - a1[0];
+    const day = a2[1] - a1[1];
+    for (let j = i + 2; j < m; j++) {
+      if (i === 0 && j === m - 1) continue;
+      const b1 = pts[j] as readonly [number, number];
+      const b2 = pts[(j + 1) % m] as readonly [number, number];
+      const dbx = b2[0] - b1[0];
+      const dby = b2[1] - b1[1];
+      const denom = dax * dby - day * dbx;
+      if (Math.abs(denom) <= 1e-12) continue;
+      const rx = b1[0] - a1[0];
+      const ry = b1[1] - a1[1];
+      const t = (rx * dby - ry * dbx) / denom;
+      const u = (rx * day - ry * dax) / denom;
+      if (t > 1e-6 && t < 1 - 1e-6 && u > 1e-6 && u < 1 - 1e-6) return true;
+    }
+  }
+  return false;
+}
+
+describe("profilo 2D camme snap con rullo: nessuna auto-intersezione (ricciolo)", () => {
+  it("cam_beak del picchio non ha auto-intersezioni né punte oltre il raggio fisico", () => {
+    const wpPath = resolve(
+      import.meta.dirname,
+      "../../../fixtures/woodpecker_cam_wave_rack.automa.json",
+    );
+    const wp = JSON.parse(readFileSync(wpPath, "utf8")) as Automa;
+    const camBeak = wp.mechanisms.find(
+      (m): m is RadialCam => m.kind === "radial_cam" && m.id === "cam_beak",
+    );
+    expect(camBeak).toBeDefined();
+    if (!camBeak) return;
+
+    const { profile, valid } = camProfile2D(camBeak, 360);
+    expect(valid).toBe(true);
+    expect(hasSelfIntersection(profile)).toBe(false);
+    // Il raggio fisico in cima (alzata 12°, senza il ricciolo spurio a 18,95 mm) è ~17,57 mm
+    const maxR = Math.max(...profile.map((p) => Math.hypot(p[0], p[1])));
+    expect(maxR).toBeLessThan(17.7);
+    expect(maxR).toBeGreaterThan(17.4);
+  });
+
+  it("camma snap traslante a rullo non presenta auto-intersezioni", () => {
+    const cam = makeCam({
+      base_radius: 14,
+      follower: {
+        motion: "translating",
+        contact: "roller",
+        roller_radius: 3,
+        offset: 0,
+        direction: [0, 1],
+        return: "gravity",
+      },
+      phases: [
+        { from_deg: 0, to_deg: 60, law: "dwell", to_lift: 0 },
+        { from_deg: 60, to_deg: 240, law: "cycloidal", to_lift: 8 },
+        { from_deg: 240, to_deg: 255, law: "snap", to_lift: 0 },
+        { from_deg: 255, to_deg: 360, law: "dwell", to_lift: 0 },
+      ],
+    });
+    const { profile, valid } = camProfile2D(cam, 360);
+    expect(valid).toBe(true);
+    expect(hasSelfIntersection(profile)).toBe(false);
+    const maxR = Math.max(...profile.map((p) => Math.hypot(p[0], p[1])));
+    expect(maxR).toBeLessThanOrEqual(22.05);
+  });
+});

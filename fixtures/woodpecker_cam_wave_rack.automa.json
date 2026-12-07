@@ -3,7 +3,7 @@
   "meta": {
     "name": "woodpecker_cam_wave_rack",
     "created_at": "2026-12-07",
-    "notes": "Fixture M2: picchio con camma oscillante snap a gravità, onda multi-fase attiva e pignone-cremagliera"
+    "notes": "Fixture M2 (rif. Woodpecker Automata: https://cults3d.com/en/3d-model/art/woodpecker-automata): picchio con camma oscillante snap a gravità, onda multi-fase attiva e pignone-cremagliera"
   },
   "world": {
     "gravity": { "direction": [0.0, 0.0, -1.0], "magnitude_mm_s2": 9810.0 }
