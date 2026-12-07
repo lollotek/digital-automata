@@ -1,12 +1,16 @@
 /**
  * Oggetto 3D in stile minimalist isometric line art (docs/architecture.md §4, D010):
- * 1. superficie occludente con colore di sfondo (polygonOffset, semitrasparente se esploso o secondario);
- * 2. spigoli visibili (EdgesGeometry + LineSegments2, spessore in pixel da Impostazioni);
- * 3. spigoli nascosti (GreaterDepth, stile `hidden` / `dashed_translucent` / `dashed` / `visible`).
+ * 1. superficie occludente opaca con colore di sfondo (`polygonOffset`, scrive profondità);
+ *    le sole zone/parti secondarie sono semitrasparenti senza scrittura di profondità;
+ * 2. spigoli visibili (`EdgesGeometry` + `LineSegments2`, spessore in pixel da Impostazioni);
+ * 3. spigoli nascosti (`GreaterDepth`, stile `hidden` / `dashed_translucent` / `dashed` / `visible`).
+ *
+ * Geometrie e spigoli sono memoizzati su `item.geometryKey`: a ogni fotogramma `θ`
+ * cambia solo la `Matrix4` di posa (nessuna ricostruzione GPU durante scrub o play).
  */
 import type { Settings } from "@da/schema";
 import { type ThreeEvent, useThree } from "@react-three/fiber";
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
 import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
@@ -26,12 +30,12 @@ function buildBufferGeometry(g: ItemGeometry3D): THREE.BufferGeometry {
     }
     case "cylinder": {
       const geo = new THREE.CylinderGeometry(g.radius, g.radius, g.height, 24);
-      geo.rotateX(Math.PI / 2); // allinea asse cilindro a +w (Z locale)
+      geo.rotateX(Math.PI / 2);
       return geo;
     }
     case "frustum": {
       const geo = new THREE.CylinderGeometry(g.radiusTop, g.radiusBottom, g.height, 24);
-      geo.rotateX(Math.PI / 2); // radiusBottom a −h/2, radiusTop a +h/2 lungo +w
+      geo.rotateX(Math.PI / 2);
       return geo;
     }
     case "extrude": {
@@ -56,17 +60,17 @@ export function LineArtObject({
   viewport,
   selected,
   alarmed,
-  exploded,
   onSelect,
 }: {
   item: SceneItem3D;
   viewport: ViewportSettings;
   selected: boolean;
   alarmed: boolean;
-  exploded: boolean;
   onSelect: (path: Path) => void;
 }) {
   const { size } = useThree();
+  const geomRef = useRef(item.geometry);
+  geomRef.current = item.geometry;
 
   const matrix = useMemo(() => {
     const m = new THREE.Matrix4().makeBasis(
@@ -78,7 +82,11 @@ export function LineArtObject({
     return m;
   }, [item.frame]);
 
-  const geometry = useMemo(() => buildBufferGeometry(item.geometry), [item.geometry]);
+  // Memoizzato sulla sola chiave strutturale: invariato durante scrub e riproduzione.
+  const geometry = useMemo(() => {
+    void item.geometryKey;
+    return buildBufferGeometry(geomRef.current);
+  }, [item.geometryKey]);
   useEffect(() => () => geometry.dispose(), [geometry]);
 
   const lineColor = alarmed
@@ -107,7 +115,7 @@ export function LineArtObject({
     const mat = new LineMaterial({
       color: new THREE.Color(lineColor).getHex(),
       linewidth: lineWidth,
-      resolution: new THREE.Vector2(Math.max(1, size.width), Math.max(1, size.height)),
+      resolution: new THREE.Vector2(1, 1),
       dashed: Boolean(item.secondary),
       dashSize: 3,
       gapSize: 2,
@@ -120,7 +128,7 @@ export function LineArtObject({
     if (item.secondary) obj.computeLineDistances();
     obj.renderOrder = 1;
     return obj;
-  }, [edgeGeom, lineColor, lineWidth, size.width, size.height, item.secondary]);
+  }, [edgeGeom, lineColor, lineWidth, item.secondary]);
 
   useEffect(
     () => () => {
@@ -138,7 +146,7 @@ export function LineArtObject({
     const mat = new LineMaterial({
       color: new THREE.Color(lineColor).getHex(),
       linewidth: Math.max(0.75, lineWidth * 0.85),
-      resolution: new THREE.Vector2(Math.max(1, size.width), Math.max(1, size.height)),
+      resolution: new THREE.Vector2(1, 1),
       dashed: isDashed,
       dashSize: 3,
       gapSize: 2,
@@ -157,8 +165,6 @@ export function LineArtObject({
     edgeGeom,
     lineColor,
     lineWidth,
-    size.width,
-    size.height,
     viewport.hidden_edges,
     viewport.hidden_edge_opacity,
   ]);
@@ -170,6 +176,14 @@ export function LineArtObject({
     [hiddenLines],
   );
 
+  // Aggiorna la risoluzione dei LineMaterial sul resize senza ricrearli.
+  useEffect(() => {
+    const w = Math.max(1, size.width);
+    const h = Math.max(1, size.height);
+    visibleLines.material.resolution.set(w, h);
+    hiddenLines?.material.resolution.set(w, h);
+  }, [visibleLines, hiddenLines, size.width, size.height]);
+
   const handleClick = (ev: ThreeEvent<MouseEvent>) => {
     ev.stopPropagation();
     onSelect(item.path);
@@ -179,14 +193,15 @@ export function LineArtObject({
     <group matrix={matrix} matrixAutoUpdate={false}>
       {/* biome-ignore lint/a11y/noStaticElementInteractions: mesh Three.js cliccabile via raycaster R3F */}
       <mesh geometry={geometry} onClick={handleClick} renderOrder={0}>
+        {/* Superfici primarie sempre opache (depthWrite: true) anche in vista esplosa, così gli spigoli nascosti D010 restano corretti. */}
         <meshBasicMaterial
           color={viewport.colors.background}
           polygonOffset
           polygonOffsetFactor={1}
           polygonOffsetUnits={1}
           side={THREE.DoubleSide}
-          transparent={Boolean(item.secondary) || exploded}
-          opacity={item.secondary ? 0.08 : exploded ? 0.85 : 1}
+          transparent={Boolean(item.secondary)}
+          opacity={item.secondary ? 0.08 : 1}
           depthWrite={!item.secondary}
         />
       </mesh>

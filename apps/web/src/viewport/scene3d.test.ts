@@ -4,7 +4,7 @@ import { analyzeProject } from "@da/core";
 import type { Automa } from "@da/schema";
 import { describe, expect, it } from "vitest";
 import { handleAnalysisRequest } from "../project/analysis.worker";
-import { buildScene3D, sceneBounds3D } from "./scene3d";
+import { buildScene3D, createScene3DCache, sceneBounds3D } from "./scene3d";
 
 const loadFixture = (name: string): Automa =>
   JSON.parse(
@@ -57,6 +57,18 @@ describe("scene3d (scene graph 3D puro + D017)", () => {
       );
       expect(dist).toBeGreaterThan(20);
     }
+  });
+
+  it("geometryKey resta invariata al variare di θ (nessuna ricostruzione BufferGeometry in scrub)", () => {
+    const report = analyzeProject(loadFixture("pedestal_head_and_leg.automa.json"));
+    const cache = createScene3DCache(report);
+    const at0 = buildScene3D(report, 0, {}, cache);
+    const at90 = buildScene3D(report, 90, {}, cache);
+    const at180 = buildScene3D(report, 180, {}, cache);
+    expect(at90.map((i) => [i.key, i.geometryKey])).toEqual(at0.map((i) => [i.key, i.geometryKey]));
+    expect(at180.map((i) => [i.key, i.geometryKey])).toEqual(
+      at0.map((i) => [i.key, i.geometryKey]),
+    );
   });
 });
 

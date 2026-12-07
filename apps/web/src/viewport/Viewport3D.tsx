@@ -18,24 +18,38 @@ import { HIDDEN_EDGE_LABELS } from "../settings/SettingsDialog";
 import { useSettings } from "../settings/store";
 import { useTimeline } from "../timeline/store";
 import { LineArtObject } from "./LineArtObject";
-import { type Bounds3D, buildScene3D, sceneBounds3D } from "./scene3d";
+import { type Bounds3D, buildScene3D, createScene3DCache, sceneBounds3D } from "./scene3d";
 
 /** Versore isometrico (azimut 45°, elevazione ≈ 35,26°): vista da (+X, −Y, +Z) con Z in alto. */
 const ISO_DIR = new THREE.Vector3(1, -1, 1).normalize();
 
-function CameraRig({ bounds, homeTrigger }: { bounds: Bounds3D; homeTrigger: number }) {
+function CameraRig({
+  bounds,
+  projectKey,
+  homeTrigger,
+}: {
+  bounds: Bounds3D;
+  projectKey: string;
+  homeTrigger: number;
+}) {
   const { camera, size } = useThree();
   const controlsRef = useRef<ComponentRef<typeof OrbitControls>>(null);
+  const boundsRef = useRef(bounds);
+  const sizeRef = useRef(size);
+  boundsRef.current = bounds;
+  sizeRef.current = size;
 
   const applyHome = useCallback(() => {
+    const b = boundsRef.current;
+    const s = sizeRef.current;
     const ortho = camera as THREE.OrthographicCamera;
-    const dist = Math.max(bounds.radius * 4, 200);
-    const target = new THREE.Vector3(bounds.center[0], bounds.center[1], bounds.center[2]);
+    const dist = Math.max(b.radius * 4, 200);
+    const target = new THREE.Vector3(b.center[0], b.center[1], b.center[2]);
     ortho.up.set(0, 0, 1);
     ortho.position.copy(target).addScaledVector(ISO_DIR, dist);
     ortho.near = -dist * 4;
     ortho.far = dist * 8;
-    const fit = Math.min(size.width, size.height) / Math.max(bounds.radius * 2.6, 1);
+    const fit = Math.min(s.width, s.height) / Math.max(b.radius * 2.6, 1);
     ortho.zoom = Math.max(0.2, fit);
     ortho.lookAt(target);
     ortho.updateProjectionMatrix();
@@ -43,11 +57,13 @@ function CameraRig({ bounds, homeTrigger }: { bounds: Bounds3D; homeTrigger: num
       controlsRef.current.target.copy(target);
       controlsRef.current.update();
     }
-  }, [camera, bounds, size.width, size.height]);
+  }, [camera]);
 
+  // Torna in Home solo al cambio di progetto o al clic esplicito sul pulsante Home
+  // (mai durante modifiche dei parametri o ridimensionamenti).
   useEffect(() => {
-    if (homeTrigger >= 0) applyHome();
-  }, [applyHome, homeTrigger]);
+    if (projectKey.length >= 0 && homeTrigger >= 0) applyHome();
+  }, [applyHome, projectKey, homeTrigger]);
 
   return (
     <OrbitControls
@@ -65,27 +81,32 @@ function SceneContent({
   viewport,
   explode,
   showZones,
+  projectKey,
   homeTrigger,
 }: {
   report: ProjectReport;
   viewport: Settings["viewport"];
   explode: number;
   showZones: boolean;
+  projectKey: string;
   homeTrigger: number;
 }) {
   const theta = useTimeline((s) => s.thetaDeg);
   const selection = useProject((s) => s.selection);
   const select = useProject((s) => s.select);
 
+  // Cache profili 2D statici (ingranaggi, cremagliere, camme) calcolata una sola volta per report.
+  const cache = useMemo(() => createScene3DCache(report), [report]);
+
   const items = useMemo(
-    () => buildScene3D(report, theta, { explode, showZones }),
-    [report, theta, explode, showZones],
+    () => buildScene3D(report, theta, { explode, showZones }, cache),
+    [report, theta, explode, showZones, cache],
   );
 
-  // Ingombro calcolato a θ = 0 senza esploso così Home non salta durante lo scrub.
+  // Ingombro calcolato a θ = 0 senza esploso così Home non dipende dall'angolo corrente.
   const homeBounds = useMemo(
-    () => sceneBounds3D(buildScene3D(report, 0, { explode: 0, showZones: true })),
-    [report],
+    () => sceneBounds3D(buildScene3D(report, 0, { explode: 0, showZones: true }, cache)),
+    [report, cache],
   );
 
   const issuePaths = useMemo(
@@ -100,7 +121,7 @@ function SceneContent({
   return (
     <>
       <color attach="background" args={[viewport.colors.background]} />
-      <CameraRig bounds={homeBounds} homeTrigger={homeTrigger} />
+      <CameraRig bounds={homeBounds} projectKey={projectKey} homeTrigger={homeTrigger} />
       {items.map((item) => (
         <LineArtObject
           key={item.key}
@@ -108,7 +129,6 @@ function SceneContent({
           viewport={viewport}
           selected={isSelected(item.path)}
           alarmed={isAlarmed(item.path)}
-          exploded={explode > 0.02}
           onSelect={select}
         />
       ))}
@@ -118,6 +138,8 @@ function SceneContent({
 
 export function Viewport3D({ report }: { report: ProjectReport }) {
   const viewport = useSettings((s) => s.settings.viewport);
+  const fileName = useProject((s) => s.file?.name ?? null);
+  const projectKey = `${fileName ?? ""}:${report.data?.meta.name ?? ""}`;
   const [explode, setExplode] = useState(viewport.explode_default);
   const [showZones, setShowZones] = useState(true);
   const [homeTrigger, setHomeTrigger] = useState(0);
@@ -206,6 +228,7 @@ export function Viewport3D({ report }: { report: ProjectReport }) {
             viewport={viewport}
             explode={explode}
             showZones={showZones}
+            projectKey={projectKey}
             homeTrigger={homeTrigger}
           />
         </Canvas>

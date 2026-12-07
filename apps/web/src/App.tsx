@@ -1,5 +1,6 @@
+import { SCHEMA_VERSION } from "@da/schema";
 import { Box, Eye, EyeOff, Layers } from "lucide-react";
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { BackendStatus } from "./BackendStatus";
 import { ItemEditor } from "./editor/ItemEditor";
@@ -11,8 +12,11 @@ import { HIDDEN_EDGE_LABELS, SettingsDialog } from "./settings/SettingsDialog";
 import { useSettings } from "./settings/store";
 import { Timeline } from "./timeline/Timeline";
 import { EdgeStylePreview } from "./viewport/EdgeStylePreview";
-import { Viewport3D } from "./viewport/Viewport3D";
 import { PlaneViews } from "./views/PlaneViews";
+
+const Viewport3D = lazy(() =>
+  import("./viewport/Viewport3D").then((m) => ({ default: m.Viewport3D })),
+);
 
 /** Guscio dell'applicazione: editor del progetto, viste 2D + 3D affiancate, timeline e Impostazioni. */
 export function App() {
@@ -23,16 +27,14 @@ export function App() {
   const [show3D, setShow3D] = useState(true);
 
   const toggle2D = () => {
-    setShow2D((prev) => {
-      if (prev && !show3D) setShow3D(true);
-      return !prev;
-    });
+    const next2D = !show2D;
+    setShow2D(next2D);
+    if (!next2D && !show3D) setShow3D(true);
   };
   const toggle3D = () => {
-    setShow3D((prev) => {
-      if (prev && !show2D) setShow2D(true);
-      return !prev;
-    });
+    const next3D = !show3D;
+    setShow3D(next3D);
+    if (!next3D && !show2D) setShow2D(true);
   };
 
   return (
@@ -40,7 +42,7 @@ export function App() {
       <header className="flex items-center justify-between border-b border-rule px-4 py-2">
         <div className="flex min-w-0 items-center gap-3">
           <h1 className="text-base font-semibold tracking-tight">Digital Automata</h1>
-          <span className="text-xs text-ink-soft">v0.6 · M3</span>
+          <span className="text-xs text-ink-soft">schema {SCHEMA_VERSION}</span>
           <ProjectToolbar />
         </div>
         <div className="flex items-center gap-2">
@@ -131,7 +133,15 @@ export function App() {
                   <PlaneViews report={report} />
                 </div>
               )}
-              {show3D && <Viewport3D report={report} />}
+              {show3D && (
+                <Suspense
+                  fallback={
+                    <p className="m-auto text-xs text-ink-soft">Caricamento viewport 3D…</p>
+                  }
+                >
+                  <Viewport3D report={report} />
+                </Suspense>
+              )}
             </div>
           ) : (
             <>
