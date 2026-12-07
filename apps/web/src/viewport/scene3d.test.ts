@@ -12,11 +12,12 @@ const loadFixture = (name: string): Automa =>
   ) as Automa;
 
 describe("scene3d (scene graph 3D puro + D017)", () => {
-  it("costruisce tutti i componenti dei 6 fixture (inclusi i 3 benchmark M3) con bounds finiti", () => {
+  it("costruisce tutti i componenti dei 7 fixture (inclusi i benchmark) con bounds finiti", () => {
     for (const file of [
       "pedestal_head_and_leg.automa.json",
       "wall_bevel_and_linkages.automa.json",
       "woodpecker_cam_wave_rack.automa.json",
+      "benchmark_woodpecker.automa.json",
       "benchmark_koi_wave.automa.json",
       "benchmark_dino_walk.automa.json",
       "benchmark_hand_crank_bird.automa.json",

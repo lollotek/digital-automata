@@ -1,0 +1,188 @@
+{
+  "schema_version": "0.6.0",
+  "meta": {
+    "name": "benchmark_woodpecker",
+    "created_at": "2026-12-07",
+    "notes": "Benchmark Woodpecker Automata (Cults3D: https://cults3d.com/en/3d-model/art/woodpecker-automata · video: https://www.youtube.com/watch?v=zV1pnF3N_Sc): camma snap con due finte prima del colpo deciso (ritorno a gravità; il modello reale usa un elastico), corpo fisso, testa+becco mobile e tronco esterni sopra il piedistallo"
+  },
+  "world": {
+    "gravity": { "direction": [0.0, 0.0, -1.0], "magnitude_mm_s2": 9810.0 }
+  },
+  "mount": {
+    "kind": "pedestal",
+    "size": [140.0, 100.0, 65.0],
+    "panels": { "thickness": 5.0, "finger_width": 12.0 },
+    "safe_zone": { "min": [-62.0, -42.0, 5.0], "max": [62.0, 42.0, 60.0] },
+    "forbidden_zones": [],
+    "exit_ports": [
+      {
+        "id": "port_crank_left",
+        "mode": "boolean_subtract",
+        "shape": "cylinder",
+        "radius": 5.0,
+        "length": 12.0,
+        "position": [-70.0, 0.0, 26.0],
+        "axis": [1.0, 0.0, 0.0]
+      },
+      {
+        "id": "port_neck_slot",
+        "mode": "translucent",
+        "shape": "box",
+        "size": [14.0, 26.0, 12.0],
+        "position": [0.0, 14.0, 65.0],
+        "axis": [0.0, 0.0, 1.0]
+      }
+    ]
+  },
+  "timeline": {
+    "master_shaft_id": "shaft_main",
+    "base_step_deg": 2.0
+  },
+  "tolerances": {
+    "global": {
+      "running_clearance_radial": 0.2,
+      "running_clearance_axial": 0.3,
+      "sliding_clearance_radial": 0.15,
+      "press_fit_radial": -0.1,
+      "panel_slot_clearance": 0.12,
+      "gear_backlash_circular": 0.15
+    },
+    "overrides": []
+  },
+  "fasteners": {
+    "printable_retainers": []
+  },
+  "calibration_tests": [],
+  "drives": [
+    {
+      "id": "drive_crank",
+      "kind": "crank",
+      "shaft_id": "shaft_main",
+      "shaft_end": "min",
+      "rpm": 18.0,
+      "direction": "ccw"
+    }
+  ],
+  "shafts": [
+    {
+      "id": "shaft_main",
+      "position": [0.0, 0.0, 26.0],
+      "axis": [1.0, 0.0, 0.0],
+      "span": [-84.0, 74.0],
+      "diameter": 6.0,
+      "material": "steel_rod",
+      "placement": "internal"
+    }
+  ],
+  "transmissions": [],
+  "mechanisms": [
+    {
+      "id": "cam_woodpecker",
+      "kind": "radial_cam",
+      "enabled": true,
+      "placement": "internal",
+      "shaft_id": "shaft_main",
+      "axial_position": 0.0,
+      "u_axis": [0.0, 1.0, 0.0],
+      "layer": 0,
+      "base_radius": 14.0,
+      "follower": {
+        "motion": "oscillating",
+        "contact": "roller",
+        "roller_radius": 3.0,
+        "pivot": [32.0, 0.0],
+        "arm_length": 32.0,
+        "assembly_branch": "open",
+        "return": "gravity"
+      },
+      "phases": [
+        { "from_deg": 0, "to_deg": 20, "law": "dwell", "to_lift": 0.0 },
+        { "from_deg": 20, "to_deg": 70, "law": "cycloidal", "to_lift": 3.5 },
+        { "from_deg": 70, "to_deg": 100, "law": "cycloidal", "to_lift": 1.5 },
+        { "from_deg": 100, "to_deg": 155, "law": "cycloidal", "to_lift": 5.5 },
+        { "from_deg": 155, "to_deg": 185, "law": "cycloidal", "to_lift": 2.5 },
+        { "from_deg": 185, "to_deg": 300, "law": "cycloidal", "to_lift": 10.5 },
+        { "from_deg": 300, "to_deg": 316, "law": "snap", "to_lift": 0.0 },
+        { "from_deg": 316, "to_deg": 360, "law": "dwell", "to_lift": 0.0 }
+      ]
+    }
+  ],
+  "motions": [
+    {
+      "id": "beak_peck_cycle",
+      "target": { "mechanism_id": "cam_woodpecker", "member": "follower" },
+      "kind": "oscillate",
+      "params": { "amplitude_deg": 10.5, "period_deg": 360.0 }
+    }
+  ],
+  "parts": [
+    {
+      "id": "part_woodpecker_head",
+      "placement": "external",
+      "attach": { "mechanism_id": "cam_woodpecker", "member": "follower" },
+      "joint_type": "fixed",
+      "proxy": {
+        "shape": "box",
+        "size": [34.0, 16.0, 18.0],
+        "anchor": "center",
+        "offset": [36.0, -52.0, 0.0]
+      },
+      "imported_mesh": null,
+      "fabrication": { "process": "fdm", "exports": ["stl", "blender"] },
+      "blender": { "split": true, "locked_manual_edits": false }
+    },
+    {
+      "id": "part_woodpecker_body",
+      "placement": "external",
+      "attach": { "mount": true },
+      "joint_type": "fixed",
+      "proxy": {
+        "shape": "box",
+        "size": [22.0, 26.0, 34.0],
+        "anchor": "center",
+        "offset": [0.0, 16.0, 82.0]
+      },
+      "imported_mesh": null,
+      "fabrication": { "process": "fdm", "exports": ["stl", "blender"] },
+      "blender": { "split": false, "locked_manual_edits": false }
+    },
+    {
+      "id": "part_tree_trunk",
+      "placement": "external",
+      "attach": { "mount": true },
+      "joint_type": "fixed",
+      "proxy": {
+        "shape": "cylinder",
+        "radius": 10.0,
+        "height": 74.0,
+        "axis": [0.0, 0.0, 1.0],
+        "anchor": "center",
+        "offset": [0.0, -26.0, 102.0]
+      },
+      "imported_mesh": null,
+      "fabrication": { "process": "fdm", "exports": ["stl", "blender"] },
+      "blender": { "split": false, "locked_manual_edits": false }
+    },
+    {
+      "id": "part_pedestal_shell",
+      "placement": "mount",
+      "attach": { "mount": true },
+      "joint_type": "fixed",
+      "proxy": {
+        "shape": "box",
+        "size": [140.0, 100.0, 65.0],
+        "anchor": "min_corner",
+        "offset": [-70.0, -50.0, 0.0]
+      },
+      "imported_mesh": null,
+      "fabrication": { "process": "laser_panels", "exports": ["dxf", "svg"] },
+      "blender": { "split": false, "locked_manual_edits": false }
+    }
+  ],
+  "simulation_overrides": {
+    "pressure_angle_warn_deg": 30.0,
+    "pressure_angle_critical_deg": 45.0,
+    "transmission_angle_min_deg": 40.0,
+    "gravity_margin": 0.5
+  }
+}

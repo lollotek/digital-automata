@@ -5,6 +5,7 @@
 import benchmarkDinoWalk from "../../../../fixtures/benchmark_dino_walk.automa.json?raw";
 import benchmarkHandCrankBird from "../../../../fixtures/benchmark_hand_crank_bird.automa.json?raw";
 import benchmarkKoiWave from "../../../../fixtures/benchmark_koi_wave.automa.json?raw";
+import benchmarkWoodpecker from "../../../../fixtures/benchmark_woodpecker.automa.json?raw";
 import pedestalHeadAndLeg from "../../../../fixtures/pedestal_head_and_leg.automa.json?raw";
 import wallBevelAndLinkages from "../../../../fixtures/wall_bevel_and_linkages.automa.json?raw";
 import woodpeckerCamWaveRack from "../../../../fixtures/woodpecker_cam_wave_rack.automa.json?raw";
@@ -28,8 +29,13 @@ export const EXAMPLE_PROJECTS: readonly ExampleProject[] = [
   },
   {
     id: "woodpecker_cam_wave_rack",
-    label: "Picchio (camma, onda, cremagliera)",
+    label: "Test M2 (camma, onda, cremagliera)",
     raw: woodpeckerCamWaveRack,
+  },
+  {
+    id: "benchmark_woodpecker",
+    label: "Benchmark · Picchio (camma snap)",
+    raw: benchmarkWoodpecker,
   },
   {
     id: "benchmark_koi_wave",
