@@ -3,16 +3,16 @@
   "meta": {
     "name": "benchmark_koi_wave",
     "created_at": "2026-12-07",
-    "notes": "Benchmark M3 (LEGO FORMA Koi 81000 semplificato): piedistallo, riduzione 18:36 e onda multi-fase a 5 eccentrici"
+    "notes": "Benchmark LEGO FORMA Koi (81000) semplificato: albero unico a manovella (Y=-25, Z=22), 3 stadi biella-manovella (slider_crank) sfasati di 75° con guida orizzontale sopra l'albero (Z=44, nessuna collisione con shaft_main) e 3 volumi esterni dritti (testa, corpo, coda) in traslazione laterale pura destra-sinistra"
   },
   "world": {
     "gravity": { "direction": [0.0, 0.0, -1.0], "magnitude_mm_s2": 9810.0 }
   },
   "mount": {
     "kind": "pedestal",
-    "size": [200.0, 110.0, 75.0],
+    "size": [140.0, 90.0, 65.0],
     "panels": { "thickness": 5.0, "finger_width": 12.0 },
-    "safe_zone": { "min": [-90.0, -48.0, 5.0], "max": [90.0, 48.0, 70.0] },
+    "safe_zone": { "min": [-62.0, -38.0, 5.0], "max": [62.0, 38.0, 60.0] },
     "forbidden_zones": [],
     "exit_ports": [
       {
@@ -21,15 +21,15 @@
         "shape": "cylinder",
         "radius": 5.0,
         "length": 12.0,
-        "position": [-100.0, -15.0, 22.0],
+        "position": [-70.0, -25.0, 22.0],
         "axis": [1.0, 0.0, 0.0]
       },
       {
         "id": "port_wave_slot",
         "mode": "translucent",
         "shape": "box",
-        "size": [80.0, 26.0, 12.0],
-        "position": [0.0, 18.75, 75.0],
+        "size": [92.0, 26.0, 12.0],
+        "position": [0.0, 0.0, 65.0],
         "axis": [0.0, 0.0, 1.0]
       }
     ]
@@ -66,94 +66,96 @@
   "shafts": [
     {
       "id": "shaft_main",
-      "position": [0.0, -15.0, 22.0],
+      "position": [0.0, -25.0, 22.0],
       "axis": [1.0, 0.0, 0.0],
-      "span": [-110.0, 95.0],
-      "diameter": 6.0,
-      "material": "steel_rod",
-      "placement": "internal"
-    },
-    {
-      "id": "shaft_wave",
-      "position": [0.0, 18.75, 22.0],
-      "axis": [1.0, 0.0, 0.0],
-      "span": [-80.0, 80.0],
+      "span": [-82.0, 74.0],
       "diameter": 6.0,
       "material": "steel_rod",
       "placement": "internal"
     }
   ],
-  "transmissions": [
-    {
-      "id": "gear_crank_to_wave",
-      "kind": "spur_pair",
-      "driver_shaft_id": "shaft_main",
-      "driven_shaft_id": "shaft_wave",
-      "axial_position": -65.0,
-      "design_mode": "from_teeth",
-      "module": 1.25,
-      "teeth_driver": 18,
-      "teeth_driven": 36,
-      "profile_shift_driver": 0.0,
-      "profile_shift_driven": 0.0,
-      "pressure_angle_deg": 20.0,
-      "face_width": 6.0
-    }
-  ],
+  "transmissions": [],
   "mechanisms": [
     {
-      "id": "koi_body_wave",
-      "kind": "multi_phase_wave",
+      "id": "koi_stage_head",
+      "kind": "slider_crank",
       "enabled": true,
-      "placement": "external",
-      "shaft_id": "shaft_wave",
+      "placement": "internal",
+      "shaft_id": "shaft_main",
       "axial_position": -32.0,
       "u_axis": [0.0, 1.0, 0.0],
-      "stage": {
-        "kind": "eccentric",
-        "eccentricity": 5.0,
-        "collar_radius": 10.0,
-        "direction": [0.0, 1.0]
-      },
-      "segment_count": 5,
-      "phase_step_deg": 45.0,
-      "pitch": 16.0
+      "layer": 0,
+      "crank": 7.0,
+      "rod": 34.0,
+      "guide_offset": 22.0,
+      "direction": [1.0, 0.0],
+      "phase_offset_deg": 0.0
+    },
+    {
+      "id": "koi_stage_body",
+      "kind": "slider_crank",
+      "enabled": true,
+      "placement": "internal",
+      "shaft_id": "shaft_main",
+      "axial_position": 0.0,
+      "u_axis": [0.0, 1.0, 0.0],
+      "layer": 0,
+      "crank": 7.0,
+      "rod": 34.0,
+      "guide_offset": 22.0,
+      "direction": [1.0, 0.0],
+      "phase_offset_deg": 75.0
+    },
+    {
+      "id": "koi_stage_tail",
+      "kind": "slider_crank",
+      "enabled": true,
+      "placement": "internal",
+      "shaft_id": "shaft_main",
+      "axial_position": 32.0,
+      "u_axis": [0.0, 1.0, 0.0],
+      "layer": 0,
+      "crank": 7.0,
+      "rod": 34.0,
+      "guide_offset": 22.0,
+      "direction": [1.0, 0.0],
+      "phase_offset_deg": 150.0
     }
   ],
   "motions": [
     {
       "id": "koi_head_sway",
-      "target": { "mechanism_id": "koi_body_wave", "member": "segment_0" },
+      "target": { "mechanism_id": "koi_stage_head", "member": "slider" },
       "kind": "translate",
-      "params": { "amplitude_mm": 10.0, "period_deg": 720.0 }
+      "params": { "amplitude_mm": 15.2, "period_deg": 360.0 }
     }
   ],
   "parts": [
     {
       "id": "part_koi_head",
       "placement": "external",
-      "attach": { "mechanism_id": "koi_body_wave", "member": "segment_0" },
+      "attach": { "mechanism_id": "koi_stage_head", "member": "slider" },
       "joint_type": "fixed",
       "proxy": {
         "shape": "box",
-        "size": [14.0, 26.0, 32.0],
+        "size": [22.0, 26.0, 26.0],
         "anchor": "center",
-        "offset": [0.0, 0.0, 56.0]
+        "offset": [0.0, 48.0, 0.0]
       },
       "imported_mesh": null,
       "fabrication": { "process": "fdm", "exports": ["stl", "blender"] },
       "blender": { "split": true, "locked_manual_edits": false }
     },
     {
-      "id": "part_koi_mid",
+      "id": "part_koi_body",
       "placement": "external",
-      "attach": { "mechanism_id": "koi_body_wave", "member": "segment_2" },
+      "attach": { "mechanism_id": "koi_stage_body", "member": "slider" },
       "joint_type": "fixed",
       "proxy": {
         "shape": "box",
-        "size": [14.0, 22.0, 28.0],
+        "size": [24.0, 28.0, 28.0],
         "anchor": "center",
-        "offset": [0.0, 0.0, 56.0]
+        "offset": [0.0, 48.0, 0.0]
       },
       "imported_mesh": null,
       "fabrication": { "process": "fdm", "exports": ["stl", "blender"] },
@@ -162,16 +164,67 @@
     {
       "id": "part_koi_tail",
       "placement": "external",
-      "attach": { "mechanism_id": "koi_body_wave", "member": "segment_4" },
+      "attach": { "mechanism_id": "koi_stage_tail", "member": "slider" },
       "joint_type": "fixed",
       "proxy": {
         "shape": "box",
-        "size": [12.0, 14.0, 26.0],
+        "size": [10.0, 26.0, 24.0],
         "anchor": "center",
-        "offset": [0.0, 0.0, 56.0]
+        "offset": [0.0, 48.0, 0.0]
       },
       "imported_mesh": null,
       "fabrication": { "process": "fdm", "exports": ["stl", "blender"] },
+      "blender": { "split": false, "locked_manual_edits": false }
+    },
+    {
+      "id": "part_koi_rod_head",
+      "placement": "external",
+      "attach": { "mechanism_id": "koi_stage_head", "member": "slider" },
+      "joint_type": "fixed",
+      "proxy": {
+        "shape": "cylinder",
+        "radius": 2.5,
+        "height": 42.0,
+        "axis": [0.0, 1.0, 0.0],
+        "anchor": "center",
+        "offset": [0.0, 24.0, 0.0]
+      },
+      "imported_mesh": null,
+      "fabrication": { "process": "fdm", "exports": ["stl", "step"] },
+      "blender": { "split": false, "locked_manual_edits": false }
+    },
+    {
+      "id": "part_koi_rod_body",
+      "placement": "external",
+      "attach": { "mechanism_id": "koi_stage_body", "member": "slider" },
+      "joint_type": "fixed",
+      "proxy": {
+        "shape": "cylinder",
+        "radius": 2.5,
+        "height": 42.0,
+        "axis": [0.0, 1.0, 0.0],
+        "anchor": "center",
+        "offset": [0.0, 24.0, 0.0]
+      },
+      "imported_mesh": null,
+      "fabrication": { "process": "fdm", "exports": ["stl", "step"] },
+      "blender": { "split": false, "locked_manual_edits": false }
+    },
+    {
+      "id": "part_koi_rod_tail",
+      "placement": "external",
+      "attach": { "mechanism_id": "koi_stage_tail", "member": "slider" },
+      "joint_type": "fixed",
+      "proxy": {
+        "shape": "cylinder",
+        "radius": 2.5,
+        "height": 42.0,
+        "axis": [0.0, 1.0, 0.0],
+        "anchor": "center",
+        "offset": [0.0, 24.0, 0.0]
+      },
+      "imported_mesh": null,
+      "fabrication": { "process": "fdm", "exports": ["stl", "step"] },
       "blender": { "split": false, "locked_manual_edits": false }
     },
     {
@@ -181,9 +234,9 @@
       "joint_type": "fixed",
       "proxy": {
         "shape": "box",
-        "size": [200.0, 110.0, 75.0],
+        "size": [140.0, 90.0, 65.0],
         "anchor": "min_corner",
-        "offset": [-100.0, -55.0, 0.0]
+        "offset": [-70.0, -45.0, 0.0]
       },
       "imported_mesh": null,
       "fabrication": { "process": "laser_panels", "exports": ["dxf", "svg"] },

@@ -486,12 +486,26 @@ export function buildScene3D(
         }
         if (m.follower.motion === "oscillating") {
           addLink3D(items, `mech:${m.id}:arm`, path, planeFrame, m.follower.pivot, pose.origin);
+          addGroundPivot3D(items, `mech:${m.id}:pivot`, path, planeFrame, m.follower.pivot);
         } else {
           const end2: V2 = [
             pose.origin[0] + pose.dir[0] * Math.max(m.base_radius * 0.8, 8),
             pose.origin[1] + pose.dir[1] * Math.max(m.base_radius * 0.8, 8),
           ];
           addLink3D(items, `mech:${m.id}:stem`, path, planeFrame, pose.origin, end2);
+          const maxLift = Math.max(0, ...m.phases.map((ph) => ph.to_lift));
+          const rr = m.follower.contact === "roller" ? (m.follower.roller_radius ?? 0) : 0;
+          const s0 = m.base_radius + rr;
+          addGuideRail3D(
+            items,
+            `mech:${m.id}:guide`,
+            path,
+            planeFrame,
+            m.follower.direction,
+            -(m.follower.offset ?? 0),
+            s0 - 3,
+            s0 + maxLift + Math.max(m.base_radius * 0.8, 8) + 3,
+          );
         }
       }
       return;
@@ -601,6 +615,54 @@ function addLink3D(
   });
 }
 
+/** Perno fisso a telaio (`ground_pivot` / `pivot`) come riferimento visivo secondario in 3D. */
+function addGroundPivot3D(
+  items: Omit<SceneItem3D, "geometryKey">[],
+  key: string,
+  path: Path,
+  plane: RigidFrame3D,
+  pt: V2,
+): void {
+  items.push({
+    key,
+    path,
+    category: "mechanism",
+    secondary: true,
+    frame: { ...plane, origin: frameToWorld(plane, [pt[0], pt[1], 0]) },
+    geometry: { type: "cylinder", radius: 2.2, height: LINK_DEPTH + 4 },
+  });
+}
+
+/** Guida rettilinea fissa (binario) lungo `dir2D` con offset perpendicolare `perpOffset` (`+v_dir`). */
+function addGuideRail3D(
+  items: Omit<SceneItem3D, "geometryKey">[],
+  key: string,
+  path: Path,
+  plane: RigidFrame3D,
+  dir2D: V2,
+  perpOffset: number,
+  sMin: number,
+  sMax: number,
+): void {
+  const len = sMax - sMin;
+  if (!Number.isFinite(len) || len < 1) return;
+  const dLen = Math.hypot(dir2D[0], dir2D[1]) || 1;
+  const du = dir2D[0] / dLen;
+  const dv = dir2D[1] / dLen;
+  const u = add(scale(plane.u, du), scale(plane.v, dv));
+  const v = cross(plane.w, u);
+  const sMid = (sMin + sMax) / 2;
+  const center2D: V2 = [du * sMid - dv * perpOffset, dv * sMid + du * perpOffset];
+  items.push({
+    key,
+    path,
+    category: "mechanism",
+    secondary: true,
+    frame: { origin: frameToWorld(plane, [center2D[0], center2D[1], 0]), u, v, w: plane.w },
+    geometry: { type: "box", size: [len, 2.2, 2.2], anchor: "center" },
+  });
+}
+
 function addPlanar3D(
   items: Omit<SceneItem3D, "geometryKey">[],
   prefix: string,
@@ -629,15 +691,48 @@ function addPlanar3D(
           geometry: { type: "cylinder", radius: m.collar_radius, height: LINK_DEPTH },
         });
       }
+      if (p.F) {
+        const dLen = Math.hypot(m.direction[0], m.direction[1]) || 1;
+        const du = m.direction[0] / dLen;
+        const dv = m.direction[1] / dLen;
+        const u = add(scale(plane.u, du), scale(plane.v, dv));
+        const v = cross(plane.w, u);
+        items.push({
+          key: `${prefix}:follower`,
+          path,
+          category: "mechanism",
+          frame: { origin: frameToWorld(plane, [p.F[0], p.F[1], 0]), u, v, w: plane.w },
+          geometry: {
+            type: "box",
+            size: [LINK_WIDTH, m.collar_radius * 1.4, LINK_DEPTH],
+            anchor: "center",
+          },
+        });
+      }
+      addGuideRail3D(
+        items,
+        `${prefix}:guide`,
+        path,
+        plane,
+        m.direction,
+        0,
+        -m.eccentricity - 5,
+        m.eccentricity + 5,
+      );
       break;
     case "scotch_yoke":
       addLink3D(items, `${prefix}:crank`, path, plane, O, p.A);
       if (p.F) {
+        const dLen = Math.hypot(m.direction[0], m.direction[1]) || 1;
+        const du = m.direction[0] / dLen;
+        const dv = m.direction[1] / dLen;
+        const u = add(scale(plane.u, du), scale(plane.v, dv));
+        const v = cross(plane.w, u);
         items.push({
           key: `${prefix}:yoke`,
           path,
           category: "mechanism",
-          frame: { ...plane, origin: frameToWorld(plane, [p.F[0], p.F[1], 0]) },
+          frame: { origin: frameToWorld(plane, [p.F[0], p.F[1], 0]), u, v, w: plane.w },
           geometry: {
             type: "box",
             size: [LINK_WIDTH, m.crank_radius * 2.2, LINK_DEPTH],
@@ -645,6 +740,16 @@ function addPlanar3D(
           },
         });
       }
+      addGuideRail3D(
+        items,
+        `${prefix}:guide`,
+        path,
+        plane,
+        m.direction,
+        0,
+        -m.crank_radius - 5,
+        m.crank_radius + 5,
+      );
       break;
     case "slider_crank":
       addLink3D(items, `${prefix}:crank`, path, plane, O, p.A);
@@ -662,15 +767,35 @@ function addPlanar3D(
           },
         });
       }
+      {
+        const sMin = Math.sqrt(
+          Math.max(0, (m.rod - m.crank) ** 2 - m.guide_offset * m.guide_offset),
+        );
+        const sMax = Math.sqrt(
+          Math.max(0, (m.rod + m.crank) ** 2 - m.guide_offset * m.guide_offset),
+        );
+        addGuideRail3D(
+          items,
+          `${prefix}:guide`,
+          path,
+          plane,
+          m.direction,
+          m.guide_offset,
+          sMin - 4,
+          sMax + 4,
+        );
+      }
       break;
     case "slotted_lever":
       addLink3D(items, `${prefix}:crank`, path, plane, O, p.A);
       addLink3D(items, `${prefix}:lever`, path, plane, p.P, p.L);
+      addGroundPivot3D(items, `${prefix}:pivot`, path, plane, m.lever_pivot);
       break;
     case "four_bar":
       addLink3D(items, `${prefix}:crank`, path, plane, O, p.A);
       addLink3D(items, `${prefix}:coupler`, path, plane, p.A, p.B);
       addLink3D(items, `${prefix}:rocker`, path, plane, p.G, p.B);
+      addGroundPivot3D(items, `${prefix}:pivot`, path, plane, m.ground_pivot);
       if (p.P) addLink3D(items, `${prefix}:cpoint`, path, plane, p.A, p.P);
       break;
   }

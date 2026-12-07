@@ -182,8 +182,14 @@ export function defaultFor(s: Schema, key?: string): unknown {
       return enumValues(schema)[0];
     case "literal":
       return literalValue(schema);
-    case "tuple":
-      return itemsOf(schema).map((item) => defaultFor(item));
+    case "tuple": {
+      const items = itemsOf(schema);
+      // Versori non nulli per evitare vettori zero [0,0] / [0,0,0] che producono geometrie degeneri.
+      if (items.length === 2 && key === "direction") return [0, 1];
+      if (items.length === 3 && (key === "u_axis" || key === "rack_direction")) return [0, 1, 0];
+      if (items.length === 3 && (key === "axis" || key === "normal")) return [0, 0, 1];
+      return items.map((item) => defaultFor(item));
+    }
     case "array": {
       const min = checksOf(schema).find((c) => c.check === "min_length")?.minimum ?? 0;
       return Array.from({ length: min }, () => defaultFor(elementOf(schema)));
@@ -193,6 +199,10 @@ export function defaultFor(s: Schema, key?: string): unknown {
       for (const [k, v] of Object.entries(shapeOf(schema))) {
         const value = defaultFor(v, k);
         if (value !== undefined) out[k] = value;
+      }
+      if (out.kind === "radial_cam") {
+        out.base_radius = 12;
+        out.phases = [{ from_deg: 0, to_deg: 360, law: "dwell", to_lift: 0 }];
       }
       return out;
     }

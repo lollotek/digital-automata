@@ -161,7 +161,7 @@ test.describe("viewport 3D e layout affiancato 2D + 3D (M3)", () => {
     await expect(vp.locator("canvas")).toBeVisible();
     await waitRendered(vp);
     await expect(page.getByTestId("validity")).toHaveAttribute("data-valid", "true");
-    await expect(page.getByTestId("period")).toHaveAttribute("data-period", "720");
+    await expect(page.getByTestId("period")).toHaveAttribute("data-period", "360");
   });
 
   test("riproduzione continua misura i render WebGL effettivi senza blocchi", async ({

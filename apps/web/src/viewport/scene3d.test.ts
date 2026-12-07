@@ -33,11 +33,14 @@ describe("scene3d (scene graph 3D puro + D017)", () => {
     }
   });
 
-  it("benchmark_koi_wave costruisce 5 stadi eccentrici e le parti del pesce", () => {
+  it("benchmark_koi_wave costruisce 3 stadi slider_crank e le 3 parti del pesce", () => {
     const koi = analyzeProject(loadFixture("benchmark_koi_wave.automa.json"));
     const items = buildScene3D(koi, 45);
-    expect(items.filter((i) => i.key.startsWith("mech:koi_body_wave:s"))).toHaveLength(5);
+    expect(items.some((i) => i.key === "mech:koi_stage_head:slider")).toBe(true);
+    expect(items.some((i) => i.key === "mech:koi_stage_body:slider")).toBe(true);
+    expect(items.some((i) => i.key === "mech:koi_stage_tail:slider")).toBe(true);
     expect(items.some((i) => i.key === "part:part_koi_head")).toBe(true);
+    expect(items.some((i) => i.key === "part:part_koi_body")).toBe(true);
     expect(items.some((i) => i.key === "part:part_koi_tail")).toBe(true);
   });
 
@@ -49,7 +52,8 @@ describe("scene3d (scene graph 3D puro + D017)", () => {
 
     const wp = analyzeProject(loadFixture("woodpecker_cam_wave_rack.automa.json"));
     const wpItems = buildScene3D(wp, 45);
-    expect(wpItems.filter((i) => i.key.startsWith("mech:crest_wave:s"))).toHaveLength(8); // 4 stadi × (crank + yoke)
+    expect(wpItems.filter((i) => i.key.startsWith("mech:crest_wave:s"))).toHaveLength(12); // 4 stadi × (crank + yoke + guide)
+    expect(wpItems.some((i) => i.key === "mech:cam_beak:pivot")).toBe(true);
     expect(wpItems.some((i) => i.key === "tx:rack_slide:rack")).toBe(true);
     expect(wpItems.some((i) => i.key === "tx:rack_slide:pinion")).toBe(true);
   });
