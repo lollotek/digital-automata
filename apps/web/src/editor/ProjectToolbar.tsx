@@ -6,7 +6,8 @@ import { FilePlus2, FolderOpen, Redo2, Save, Undo2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useStore } from "zustand";
 import { Button } from "@/components/ui/button";
-import exampleText from "../../../../fixtures/pedestal_head_and_leg.automa.json?raw";
+import { Select, SelectContent, SelectItem, SelectTrigger } from "@/components/ui/select";
+import { DEFAULT_EXAMPLE_ID, EXAMPLE_PROJECTS } from "../project/examples";
 import { openProjectFile, saveProjectFile } from "../project/files";
 import { parseProjectText } from "../project/io";
 import { isDirty, useProject } from "../project/store";
@@ -42,14 +43,21 @@ export function ProjectToolbar() {
     [],
   );
 
-  const openExample = useCallback(() => {
-    if (!confirmDiscard()) return;
-    const parsed = parseProjectText(exampleText);
-    if (parsed.ok) {
-      load(parsed.doc, null, parsed.migratedFrom);
-      setMessage(null);
-    }
-  }, [confirmDiscard, load]);
+  const openExampleById = useCallback(
+    (id: string) => {
+      const example = EXAMPLE_PROJECTS.find((e) => e.id === id);
+      if (!example) return;
+      if (!confirmDiscard()) return;
+      const parsed = parseProjectText(example.raw);
+      if (parsed.ok) {
+        load(parsed.doc, null, parsed.migratedFrom);
+        setMessage(null);
+      }
+    },
+    [confirmDiscard, load],
+  );
+
+  const openExample = useCallback(() => openExampleById(DEFAULT_EXAMPLE_ID), [openExampleById]);
 
   const open = useCallback(async () => {
     if (!confirmDiscard()) return;
@@ -116,10 +124,34 @@ export function ProjectToolbar() {
 
   return (
     <div className="flex min-w-0 items-center gap-1">
-      <Button variant="ghost" size="sm" onClick={openExample} data-testid="open-example">
-        <FilePlus2 />
-        Esempio
-      </Button>
+      <div className="flex items-center">
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={openExample}
+          title="Apri l'esempio di riferimento"
+          data-testid="open-example"
+        >
+          <FilePlus2 />
+          Esempio
+        </Button>
+        <Select value="" onValueChange={openExampleById}>
+          <SelectTrigger
+            size="sm"
+            className="h-7 w-6 justify-center border-0 px-0.5 shadow-none hover:bg-muted"
+            aria-label="Scegli un progetto di esempio o benchmark"
+            title="Scegli un progetto di esempio o benchmark"
+            data-testid="examples-menu"
+          />
+          <SelectContent position="popper" align="start">
+            {EXAMPLE_PROJECTS.map((ex) => (
+              <SelectItem key={ex.id} value={ex.id} data-testid={`example-${ex.id}`}>
+                {ex.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
       <Button
         variant="ghost"
         size="sm"

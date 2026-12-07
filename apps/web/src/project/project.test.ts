@@ -4,6 +4,7 @@ import { analyzeProject } from "@da/core";
 import { Automa, CamFollower, Mechanism, Motion, Part, Transmission } from "@da/schema";
 import { beforeEach, describe, expect, it } from "vitest";
 import { formatNumber, parseNumberText } from "../lib/number";
+import { EXAMPLE_PROJECTS } from "./examples";
 import { parseProjectText, serializeProject, suggestedFileName } from "./io";
 import { formatPath, getIn, insertAfter, parsePath, removeAt, setIn } from "./paths";
 import {
@@ -235,5 +236,18 @@ describe("store del progetto: modifiche, undo/redo, salvataggio", () => {
     state().markSaved({ name: "b.automa.json", handle: null });
     expect(isDirty(state().doc, state().savedText)).toBe(false);
     expect(state().file?.name).toBe("b.automa.json");
+  });
+
+  it("tutti i progetti nel catalogo Esempi si aprono senza errori né avvisi", () => {
+    expect(EXAMPLE_PROJECTS).toHaveLength(6);
+    for (const ex of EXAMPLE_PROJECTS) {
+      const parsed = parseProjectText(ex.raw);
+      expect(parsed.ok, ex.id).toBe(true);
+      if (parsed.ok) {
+        const report = analyzeProject(parsed.doc);
+        expect(report.valid, ex.id).toBe(true);
+        expect(report.issues, ex.id).toEqual([]);
+      }
+    }
   });
 });
