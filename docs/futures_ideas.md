@@ -35,6 +35,7 @@ Funzionalità **escluse dall'MVP** (`spec.md` / `roadmap.md` v0.5), tracciate pe
 
 Nell'MVP il grafo cinematico resta a un solo livello (`drive → alberi a rotazione continua → meccanismi fissi al telaio → parti`) per completare rapidamente il ciclo fino a fabbricazione e Blender (M3–M8), protetto dai vincoli di compatibilità di **D017** (API unica di posa 3D nel core). Per coprire in modo pieno i riferimenti di `spec.md` §4.1 servirà estendere il grafo con:
 
+* **Alberi a gomiti (`crankshaft` / filo metallico piegato):** albero sagomato con manovelle integrate a sbalzo (come negli automata in filo metallico o legno), che elimina il tondino passante centrale dove si trovano bielle o glifi di Scott.
 * **Alberi oscillanti (`shaft` pilotato da un membro rotante):** consente sia di azionare `rack_pinion` con moto alternato avanti/indietro, sia di comandare più bracci o leve solidali allo stesso asse a partire da una camma o un 4-bar.
 * **Catene di meccanismi e gerarchia mobile (`parent_attach`):** meccanismi montati sul frame mobile di un altro membro (es. gambe multi-giunto a 3 camme come il Brachiosauro, spina dorsale articolata in serie tipo LEGO FORMA, rinvii `camma → leva → leveraggio`).
 * **Si riprende quando:** l'MVP è chiuso almeno fino a M5 (fabbricazione verificata fisicamente) e il modello 3D/collisioni (M3–M4) è stabile.
