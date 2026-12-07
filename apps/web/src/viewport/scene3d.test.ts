@@ -33,11 +33,12 @@ describe("scene3d (scene graph 3D puro + D017)", () => {
     }
   });
 
-  it("benchmark_koi_wave costruisce 5 stadi eccentrici e le parti del pesce", () => {
+  it("benchmark_koi_wave costruisce 3 stadi eccentrici e le 3 parti del pesce", () => {
     const koi = analyzeProject(loadFixture("benchmark_koi_wave.automa.json"));
     const items = buildScene3D(koi, 45);
-    expect(items.filter((i) => i.key.startsWith("mech:koi_body_wave:s"))).toHaveLength(5);
+    expect(items.filter((i) => i.key.startsWith("mech:koi_body_wave:s"))).toHaveLength(3);
     expect(items.some((i) => i.key === "part:part_koi_head")).toBe(true);
+    expect(items.some((i) => i.key === "part:part_koi_body")).toBe(true);
     expect(items.some((i) => i.key === "part:part_koi_tail")).toBe(true);
   });
 

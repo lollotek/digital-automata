@@ -250,4 +250,18 @@ describe("store del progetto: modifiche, undo/redo, salvataggio", () => {
       }
     }
   });
+
+  it("cambiare un meccanismo in radial_cam genera default non degeneri", () => {
+    const mech = Mechanism as unknown as Schema;
+    const rc = unionOptions(mech).find((o) => o.label === "radial_cam");
+    expect(rc).toBeDefined();
+    if (!rc) return;
+    const switched = switchVariant(
+      { id: "m1", kind: "crank_direct", shaft_id: "shaft_main", u_axis: [0, 1, 0] },
+      rc.schema,
+    ) as { base_radius: number; follower: { direction?: number[] }; phases: { to_deg: number }[] };
+    expect(switched.base_radius).toBeGreaterThan(1);
+    expect(switched.follower.direction).toEqual([0, 1]);
+    expect(switched.phases[0]?.to_deg).toBe(360);
+  });
 });

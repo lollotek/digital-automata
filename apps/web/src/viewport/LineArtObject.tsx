@@ -39,12 +39,29 @@ function buildBufferGeometry(g: ItemGeometry3D): THREE.BufferGeometry {
       return geo;
     }
     case "extrude": {
+      if (g.profile.length < 3) return new THREE.BoxGeometry(0.1, 0.1, 0.1);
+      let minX = Infinity;
+      let maxX = -Infinity;
+      let minY = Infinity;
+      let maxY = -Infinity;
+      for (const pt of g.profile) {
+        if (!Number.isFinite(pt[0]) || !Number.isFinite(pt[1])) {
+          return new THREE.BoxGeometry(0.1, 0.1, 0.1);
+        }
+        if (pt[0] < minX) minX = pt[0];
+        if (pt[0] > maxX) maxX = pt[0];
+        if (pt[1] < minY) minY = pt[1];
+        if (pt[1] > maxY) maxY = pt[1];
+      }
+      if (maxX - minX < 1e-4 || maxY - minY < 1e-4) {
+        return new THREE.BoxGeometry(0.1, 0.1, 0.1);
+      }
       const shape = new THREE.Shape();
       g.profile.forEach((pt, idx) => {
         if (idx === 0) shape.moveTo(pt[0], pt[1]);
         else shape.lineTo(pt[0], pt[1]);
       });
-      if (g.profile.length > 0) shape.closePath();
+      shape.closePath();
       const geo = new THREE.ExtrudeGeometry(shape, { depth: g.depth, bevelEnabled: false });
       geo.translate(0, 0, -g.depth / 2);
       return geo;
