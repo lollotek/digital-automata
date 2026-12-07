@@ -52,7 +52,8 @@ describe("scene3d (scene graph 3D puro + D017)", () => {
 
     const wp = analyzeProject(loadFixture("woodpecker_cam_wave_rack.automa.json"));
     const wpItems = buildScene3D(wp, 45);
-    expect(wpItems.filter((i) => i.key.startsWith("mech:crest_wave:s"))).toHaveLength(8); // 4 stadi × (crank + yoke)
+    expect(wpItems.filter((i) => i.key.startsWith("mech:crest_wave:s"))).toHaveLength(12); // 4 stadi × (crank + yoke + guide)
+    expect(wpItems.some((i) => i.key === "mech:cam_beak:pivot")).toBe(true);
     expect(wpItems.some((i) => i.key === "tx:rack_slide:rack")).toBe(true);
     expect(wpItems.some((i) => i.key === "tx:rack_slide:pinion")).toBe(true);
   });
