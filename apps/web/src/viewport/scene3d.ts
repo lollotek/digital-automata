@@ -1,0 +1,642 @@
+/**
+ * Scene graph 3D puro (senza WebGL, testabile in Vitest) costruito a partire dal core:
+ * - le `parts[]` sono collocate **solo** tramite `partWorldFrame` (D017);
+ * - tutti i profili 2D estruse (ingranaggi, cremagliere, camme) vengono dal core (D008);
+ * - gestisce livelli `layer`, ruote coniche tronco-coniche (`bevel_pair_90`) ed esploso `0..1`.
+ */
+import {
+  add,
+  bevelLayout,
+  camProfile2D,
+  crankAngleDeg,
+  cross,
+  DEFAULT_LAYER_STEP_MM,
+  dot,
+  frameToWorld,
+  mechanismPlane,
+  norm,
+  orthonormalBasisFromW,
+  type PlanarMechanism,
+  type PlanarPose,
+  type ProjectReport,
+  partWorldFrame,
+  type RigidFrame3D,
+  rackDisplacement,
+  rackProfile2D,
+  resolveAttachFrame,
+  scale,
+  solvePlanar,
+  solveRadialCam,
+  solveWave,
+  spurGearProfile,
+  spurPairPlane,
+  sub,
+  toNumber,
+  unit,
+  type V2,
+  type V3,
+  waveStageAsPlanar,
+} from "@da/core";
+import type { Path } from "../project/paths";
+
+export type ItemGeometry3D =
+  | { type: "box"; size: readonly [number, number, number]; anchor?: "center" | "min_corner" }
+  | { type: "cylinder"; radius: number; height: number }
+  | { type: "frustum"; radiusBottom: number; radiusTop: number; height: number }
+  | { type: "extrude"; profile: readonly V2[]; depth: number }
+  | { type: "plane"; size: readonly [number, number] };
+
+export type ItemCategory3D = "mount" | "zone" | "shaft" | "transmission" | "mechanism" | "part";
+
+export interface SceneItem3D {
+  key: string;
+  /** Indirizzo in `automa.json` per selezione bidirezionale e allarmi. */
+  path: Path;
+  category: ItemCategory3D;
+  /** Stile attenuato (es. safe_zone, forbidden_zones, exit_ports). */
+  secondary?: boolean;
+  frame: RigidFrame3D;
+  geometry: ItemGeometry3D;
+}
+
+export interface Scene3DOptions {
+  /** Fattore di vista esplosa `0..1`. */
+  explode?: number;
+  /** Mostra volumi secondari (`safe_zone`, `forbidden_zones`, `exit_ports`). */
+  showZones?: boolean;
+  /** Spaziatura assiale tra livelli `layer` (mm). */
+  layerStepMm?: number;
+}
+
+export interface Bounds3D {
+  min: V3;
+  max: V3;
+  center: V3;
+  radius: number;
+}
+
+const DEG2RAD = Math.PI / 180;
+const LINK_DEPTH = 3;
+const LINK_WIDTH = 4;
+const CAM_DEPTH = 5;
+const EXPLODE_AXIAL_MM = 28;
+const EXPLODE_PART_MM = 36;
+
+const IDENTITY_FRAME: RigidFrame3D = {
+  origin: [0, 0, 0],
+  u: [1, 0, 0],
+  v: [0, 1, 0],
+  w: [0, 0, 1],
+};
+
+function rotateFrameAroundW(frame: RigidFrame3D, angleDeg: number): RigidFrame3D {
+  const rad = angleDeg * DEG2RAD;
+  const c = Math.cos(rad);
+  const s = Math.sin(rad);
+  const u = add(scale(frame.u, c), scale(frame.v, s));
+  const v = cross(frame.w, u);
+  return { origin: frame.origin, u, v, w: frame.w };
+}
+
+function shiftOrigin(frame: RigidFrame3D, delta: V3): RigidFrame3D {
+  return { ...frame, origin: add(frame.origin, delta) };
+}
+
+function frameWithLocalW(base: RigidFrame3D, localAxis: V3): RigidFrame3D {
+  const worldW =
+    unit(
+      add(
+        scale(base.u, localAxis[0]),
+        add(scale(base.v, localAxis[1]), scale(base.w, localAxis[2])),
+      ),
+    ) ?? base.w;
+  const basis = orthonormalBasisFromW(worldW);
+  return { origin: base.origin, ...basis };
+}
+
+/**
+ * Costruisce tutti gli oggetti 3D del progetto all'angolo `thetaDeg` (gradi).
+ */
+export function buildScene3D(
+  report: ProjectReport,
+  thetaDeg: number,
+  options: Scene3DOptions = {},
+): SceneItem3D[] {
+  const doc = report.data;
+  const graph = report.graph;
+  if (!doc || !graph) return [];
+
+  const explode = Math.max(0, Math.min(1, options.explode ?? 0));
+  const showZones = options.showZones ?? true;
+  const layerStep = options.layerStepMm ?? DEFAULT_LAYER_STEP_MM;
+  const items: SceneItem3D[] = [];
+
+  // 1. Zone del supporto (safe_zone, forbidden_zones, exit_ports)
+  if (showZones) {
+    const sz = doc.mount.safe_zone;
+    items.push({
+      key: "zone:safe",
+      path: ["mount", "safe_zone"],
+      category: "zone",
+      secondary: true,
+      frame: { origin: sz.min, u: [1, 0, 0], v: [0, 1, 0], w: [0, 0, 1] },
+      geometry: {
+        type: "box",
+        anchor: "min_corner",
+        size: [sz.max[0] - sz.min[0], sz.max[1] - sz.min[1], sz.max[2] - sz.min[2]],
+      },
+    });
+    doc.mount.forbidden_zones.forEach((fz, i) => {
+      items.push({
+        key: `zone:forbidden:${fz.id}`,
+        path: ["mount", "forbidden_zones", i],
+        category: "zone",
+        secondary: true,
+        frame: { origin: fz.box.min, u: [1, 0, 0], v: [0, 1, 0], w: [0, 0, 1] },
+        geometry: {
+          type: "box",
+          anchor: "min_corner",
+          size: [
+            fz.box.max[0] - fz.box.min[0],
+            fz.box.max[1] - fz.box.min[1],
+            fz.box.max[2] - fz.box.min[2],
+          ],
+        },
+      });
+    });
+    doc.mount.exit_ports.forEach((ep, i) => {
+      const w = unit(ep.axis) ?? ([0, 0, 1] as V3);
+      const basis = orthonormalBasisFromW(w);
+      items.push({
+        key: `zone:port:${ep.id}`,
+        path: ["mount", "exit_ports", i],
+        category: "zone",
+        secondary: true,
+        frame: { origin: ep.position, ...basis },
+        geometry:
+          ep.shape === "cylinder"
+            ? { type: "cylinder", radius: ep.radius, height: ep.length }
+            : { type: "box", size: ep.size, anchor: "center" },
+      });
+    });
+  }
+
+  // 2. Alberi
+  doc.shafts.forEach((s, i) => {
+    const base = resolveAttachFrame(doc, graph, { shaft_id: s.id }, thetaDeg);
+    if (!base) return;
+    const mid = (s.span[0] + s.span[1]) / 2;
+    const height = Math.max(0.5, s.span[1] - s.span[0]);
+    items.push({
+      key: `shaft:${s.id}`,
+      path: ["shafts", i],
+      category: "shaft",
+      frame: shiftOrigin(base, scale(base.w, mid)),
+      geometry: { type: "cylinder", radius: s.diameter / 2, height },
+    });
+  });
+
+  // 3. Trasmissioni (spur_pair, bevel_pair_90, rack_pinion)
+  doc.transmissions.forEach((t, i) => {
+    const path: Path = ["transmissions", i];
+    const driver = doc.shafts.find((s) => s.id === t.driver_shaft_id);
+    if (!driver) return;
+    const driverNode = graph.shafts.get(driver.id);
+    const driverRatio = driverNode ? toNumber(driverNode.ratio) : 0;
+    const driverAngle = driverRatio * thetaDeg;
+
+    if (t.kind === "spur_pair") {
+      const driven = doc.shafts.find((s) => s.id === t.driven_shaft_id);
+      const geom = report.transmissions?.spur.get(t.id);
+      const plane = driven ? spurPairPlane(t, driver, driven) : null;
+      if (!driven || !geom || !plane) return;
+      const derived = report.derived?.transmissions.find(
+        (d) => d.id === t.id && d.kind === "spur_pair",
+      );
+      const backlash = derived && derived.kind === "spur_pair" ? derived.backlash_circular : 0;
+      const drivenNode = graph.shafts.get(driven.id);
+      const drivenAngle =
+        (drivenNode ? toNumber(drivenNode.ratio) : 0) * thetaDeg * plane.drivenSense;
+      const rest2 = 180 + 180 / geom.gears[1].teeth;
+
+      const baseFrame: RigidFrame3D = {
+        origin: add(plane.origin, scale(plane.axis, explode * EXPLODE_AXIAL_MM * 0.5)),
+        u: plane.u,
+        v: plane.v,
+        w: plane.axis,
+      };
+      const c2 = add(baseFrame.origin, scale(plane.u, plane.shaftDistance));
+      try {
+        const p1 = spurGearProfile(geom.gears[0], { backlash: backlash / 2 });
+        const p2 = spurGearProfile(geom.gears[1], { backlash: backlash / 2 });
+        items.push(
+          {
+            key: `tx:${t.id}:driver`,
+            path,
+            category: "transmission",
+            frame: rotateFrameAroundW(baseFrame, driverAngle),
+            geometry: { type: "extrude", profile: p1, depth: t.face_width },
+          },
+          {
+            key: `tx:${t.id}:driven`,
+            path,
+            category: "transmission",
+            frame: rotateFrameAroundW({ ...baseFrame, origin: c2 }, drivenAngle + rest2),
+            geometry: { type: "extrude", profile: p2, depth: t.face_width },
+          },
+        );
+      } catch {
+        // Profilo non generabile: fallback a cilindri di testa
+        items.push(
+          {
+            key: `tx:${t.id}:driver`,
+            path,
+            category: "transmission",
+            frame: baseFrame,
+            geometry: { type: "cylinder", radius: geom.gears[0].tipRadius, height: t.face_width },
+          },
+          {
+            key: `tx:${t.id}:driven`,
+            path,
+            category: "transmission",
+            frame: { ...baseFrame, origin: c2 },
+            geometry: { type: "cylinder", radius: geom.gears[1].tipRadius, height: t.face_width },
+          },
+        );
+      }
+      return;
+    }
+
+    if (t.kind === "bevel_pair_90") {
+      const driven = doc.shafts.find((s) => s.id === t.driven_shaft_id);
+      const geom = report.transmissions?.bevel.get(t.id);
+      const layout = driven ? bevelLayout(t, driver, driven) : null;
+      const a1 = unit(driver.axis);
+      const a2 = driven ? unit(driven.axis) : null;
+      if (!driven || !geom || !layout?.ok || !a1 || !a2) return;
+      const [g1, g2] = geom.gears;
+      const scaleTop = Math.max(0.15, 1 - t.face_width / Math.max(geom.coneDistance, 1e-6));
+      const drivenNode = graph.shafts.get(driven.id);
+      const drivenAngle = (drivenNode ? toNumber(drivenNode.ratio) : 0) * thetaDeg;
+      const apex = add(driver.position, scale(a1, layout.apexOnDriver));
+      const driverFromApex = scale(a1, layout.driverSide);
+      const drivenFromApex = scale(a2, layout.drivenSide);
+
+      // Il tronco di cono si estende dal tallone verso il vertice (−fromApex).
+      const addCone = (
+        key: string,
+        fromApex: V3,
+        heelDist: number,
+        tipR: number,
+        pitchAngleDeg: number,
+        angle: number,
+      ) => {
+        const towardApex = scale(fromApex, -1);
+        const coneH = Math.max(1, t.face_width * Math.cos(pitchAngleDeg * DEG2RAD));
+        const centerDist = heelDist - coneH / 2 + explode * EXPLODE_AXIAL_MM * 0.6;
+        const origin = add(apex, scale(fromApex, centerDist));
+        const basis = orthonormalBasisFromW(towardApex);
+        items.push({
+          key,
+          path,
+          category: "transmission",
+          frame: rotateFrameAroundW({ origin, ...basis }, angle),
+          geometry: {
+            type: "frustum",
+            radiusBottom: tipR,
+            radiusTop: tipR * scaleTop,
+            height: coneH,
+          },
+        });
+      };
+
+      addCone(
+        `tx:${t.id}:driver`,
+        driverFromApex,
+        g1.heelDistance,
+        g1.tipRadius,
+        g1.pitchAngleDeg,
+        driverAngle,
+      );
+      addCone(
+        `tx:${t.id}:driven`,
+        drivenFromApex,
+        g2.heelDistance,
+        g2.tipRadius,
+        g2.pitchAngleDeg,
+        drivenAngle,
+      );
+      return;
+    }
+
+    if (t.kind === "rack_pinion") {
+      const geom = report.transmissions?.rack.get(t.id);
+      if (!geom) return;
+      const w = unit(driver.axis);
+      const uRaw = unit(t.rack_direction);
+      if (!w || !uRaw) return;
+      const u = unit(sub(uRaw, scale(w, dot(uRaw, w))));
+      if (!u) return;
+      const v = cross(w, u);
+      const derived = report.derived?.transmissions.find(
+        (d) => d.id === t.id && d.kind === "rack_pinion",
+      );
+      const backlash = derived && derived.kind === "rack_pinion" ? derived.backlash_circular : 0;
+      const period = graph.machinePeriodDeg ?? 360;
+      const totalDisp = driverNode ? rackDisplacement(t, driverRatio, period) : 0;
+      const disp = driverNode ? rackDisplacement(t, driverRatio, thetaDeg) : 0;
+      const origin = add(
+        add(driver.position, scale(w, t.axial_position)),
+        scale(w, explode * EXPLODE_AXIAL_MM * 0.5),
+      );
+      const baseFrame: RigidFrame3D = { origin, u, v, w };
+      try {
+        const pinionProf = spurGearProfile(geom.pinion, { backlash: backlash / 2 });
+        const rackProf = rackProfile2D(geom, { backlash: backlash / 2, uCenter: -totalDisp / 2 });
+        items.push(
+          {
+            key: `tx:${t.id}:pinion`,
+            path,
+            category: "transmission",
+            frame: rotateFrameAroundW(baseFrame, driverAngle),
+            geometry: { type: "extrude", profile: pinionProf, depth: t.face_width },
+          },
+          {
+            key: `tx:${t.id}:rack`,
+            path,
+            category: "transmission",
+            frame: shiftOrigin(
+              baseFrame,
+              add(scale(u, disp), scale(v, -explode * EXPLODE_AXIAL_MM * 0.4)),
+            ),
+            geometry: { type: "extrude", profile: rackProf, depth: t.face_width },
+          },
+        );
+      } catch {
+        // Ignora se il profilo non è generabile (già segnalato dalla diagnostica)
+      }
+    }
+  });
+
+  // 4. Meccanismi (tutti gli 8 tipi, con livelli `layer` lungo l'albero)
+  doc.mechanisms.forEach((m, i) => {
+    if (!m.enabled) return;
+    const path: Path = ["mechanisms", i];
+    const plane = mechanismPlane(doc, m);
+    const phi = crankAngleDeg(graph, m, thetaDeg);
+    if (!plane || phi === null) return;
+
+    const layer = m.layer ?? 0;
+    const layerShift = layer * layerStep + explode * (layer + 1) * EXPLODE_AXIAL_MM * 0.4;
+    const planeFrame: RigidFrame3D = {
+      origin: add(plane.origin, scale(plane.axis, layerShift)),
+      u: plane.u,
+      v: plane.v,
+      w: plane.axis,
+    };
+
+    if (m.kind === "radial_cam") {
+      const { profile } = camProfile2D(m, 180);
+      const pose = solveRadialCam(m, phi);
+      items.push({
+        key: `mech:${m.id}:cam`,
+        path,
+        category: "mechanism",
+        frame: rotateFrameAroundW(planeFrame, phi),
+        geometry: { type: "extrude", profile, depth: CAM_DEPTH },
+      });
+      if (pose.valid) {
+        const fOrigin = frameToWorld(planeFrame, [pose.origin[0], pose.origin[1], 0]);
+        if (m.follower.contact === "roller" && m.follower.roller_radius) {
+          items.push({
+            key: `mech:${m.id}:roller`,
+            path,
+            category: "mechanism",
+            frame: { ...planeFrame, origin: fOrigin },
+            geometry: { type: "cylinder", radius: m.follower.roller_radius, height: CAM_DEPTH },
+          });
+        }
+        if (m.follower.motion === "oscillating") {
+          addLink3D(items, `mech:${m.id}:arm`, path, planeFrame, m.follower.pivot, pose.origin);
+        } else {
+          const end2: V2 = [
+            pose.origin[0] + pose.dir[0] * Math.max(m.base_radius * 0.8, 8),
+            pose.origin[1] + pose.dir[1] * Math.max(m.base_radius * 0.8, 8),
+          ];
+          addLink3D(items, `mech:${m.id}:stem`, path, planeFrame, pose.origin, end2);
+        }
+      }
+      return;
+    }
+
+    if (m.kind === "multi_phase_wave") {
+      const wp = solveWave(m, phi);
+      const stagePlanar = waveStageAsPlanar(m);
+      for (const seg of wp.segments) {
+        const segFrame = shiftOrigin(
+          planeFrame,
+          scale(planeFrame.w, seg.axialOffset * (1 + explode * 0.5)),
+        );
+        addPlanar3D(items, `mech:${m.id}:s${seg.index}`, path, stagePlanar, seg.pose, segFrame);
+      }
+      return;
+    }
+
+    const pose = solvePlanar(m, phi);
+    addPlanar3D(items, `mech:${m.id}`, path, m, pose, planeFrame);
+  });
+
+  // 5. Parti (proxy collocati ESCLUSIVAMENTE tramite partWorldFrame — D017!)
+  doc.parts.forEach((p, i) => {
+    const baseFrame = partWorldFrame(doc, graph, p, thetaDeg, { layerStepMm: layerStep });
+    if (!baseFrame) return;
+    const isMount = "mount" in p.attach;
+    const explodeDelta: V3 = isMount
+      ? [0, 0, -explode * EXPLODE_PART_MM * 0.5]
+      : scale(baseFrame.w, explode * EXPLODE_PART_MM);
+    const frame = shiftOrigin(baseFrame, explodeDelta);
+
+    let finalFrame = frame;
+    let geometry: ItemGeometry3D;
+    if (p.proxy.shape === "box") {
+      geometry = { type: "box", size: p.proxy.size, anchor: p.proxy.anchor };
+    } else if (p.proxy.shape === "cylinder") {
+      finalFrame = frameWithLocalW(frame, p.proxy.axis);
+      geometry = { type: "cylinder", radius: p.proxy.radius, height: p.proxy.height };
+    } else {
+      finalFrame = frameWithLocalW(frame, p.proxy.normal);
+      geometry = { type: "plane", size: p.proxy.size };
+    }
+
+    items.push({
+      key: `part:${p.id}`,
+      path: ["parts", i],
+      category: isMount ? "mount" : "part",
+      secondary: isMount,
+      frame: finalFrame,
+      geometry,
+    });
+  });
+
+  return items;
+}
+
+function addLink3D(
+  items: SceneItem3D[],
+  key: string,
+  path: Path,
+  plane: RigidFrame3D,
+  a: V2 | undefined,
+  b: V2 | undefined,
+): void {
+  if (!a || !b) return;
+  const dx = b[0] - a[0];
+  const dy = b[1] - a[1];
+  const len = Math.hypot(dx, dy);
+  if (len < 1e-6) return;
+  const mid: V2 = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+  const u2: V2 = [dx / len, dy / len];
+  const u = add(scale(plane.u, u2[0]), scale(plane.v, u2[1]));
+  const v = cross(plane.w, u);
+  items.push({
+    key,
+    path,
+    category: "mechanism",
+    frame: { origin: frameToWorld(plane, [mid[0], mid[1], 0]), u, v, w: plane.w },
+    geometry: {
+      type: "box",
+      size: [len + LINK_WIDTH * 0.6, LINK_WIDTH, LINK_DEPTH],
+      anchor: "center",
+    },
+  });
+}
+
+function addPlanar3D(
+  items: SceneItem3D[],
+  prefix: string,
+  path: Path,
+  m: PlanarMechanism,
+  pose: PlanarPose,
+  plane: RigidFrame3D,
+): void {
+  const O: V2 = [0, 0];
+  const p = pose.points;
+  if (!pose.closed) {
+    addLink3D(items, `${prefix}:crank`, path, plane, O, p.A);
+    return;
+  }
+  switch (m.kind) {
+    case "crank_direct":
+      addLink3D(items, `${prefix}:crank`, path, plane, O, p.A);
+      break;
+    case "eccentric":
+      if (p.A) {
+        items.push({
+          key: `${prefix}:collar`,
+          path,
+          category: "mechanism",
+          frame: { ...plane, origin: frameToWorld(plane, [p.A[0], p.A[1], 0]) },
+          geometry: { type: "cylinder", radius: m.collar_radius, height: LINK_DEPTH },
+        });
+      }
+      break;
+    case "scotch_yoke":
+      addLink3D(items, `${prefix}:crank`, path, plane, O, p.A);
+      if (p.F) {
+        items.push({
+          key: `${prefix}:yoke`,
+          path,
+          category: "mechanism",
+          frame: { ...plane, origin: frameToWorld(plane, [p.F[0], p.F[1], 0]) },
+          geometry: {
+            type: "box",
+            size: [LINK_WIDTH, m.crank_radius * 2.2, LINK_DEPTH],
+            anchor: "center",
+          },
+        });
+      }
+      break;
+    case "slider_crank":
+      addLink3D(items, `${prefix}:crank`, path, plane, O, p.A);
+      addLink3D(items, `${prefix}:rod`, path, plane, p.A, p.B);
+      if (p.B) {
+        items.push({
+          key: `${prefix}:slider`,
+          path,
+          category: "mechanism",
+          frame: { ...plane, origin: frameToWorld(plane, [p.B[0], p.B[1], 0]) },
+          geometry: {
+            type: "box",
+            size: [Math.max(m.crank * 0.8, 4), Math.max(m.crank * 0.5, 4), LINK_DEPTH + 1],
+            anchor: "center",
+          },
+        });
+      }
+      break;
+    case "slotted_lever":
+      addLink3D(items, `${prefix}:crank`, path, plane, O, p.A);
+      addLink3D(items, `${prefix}:lever`, path, plane, p.P, p.L);
+      break;
+    case "four_bar":
+      addLink3D(items, `${prefix}:crank`, path, plane, O, p.A);
+      addLink3D(items, `${prefix}:coupler`, path, plane, p.A, p.B);
+      addLink3D(items, `${prefix}:rocker`, path, plane, p.G, p.B);
+      if (p.P) addLink3D(items, `${prefix}:cpoint`, path, plane, p.A, p.P);
+      break;
+  }
+}
+
+/** Calcola l'ingombro 3D complessivo di una lista di oggetti (per inquadratura Home). */
+export function sceneBounds3D(items: readonly SceneItem3D[]): Bounds3D {
+  let minX = Infinity;
+  let minY = Infinity;
+  let minZ = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  let maxZ = -Infinity;
+
+  const grow = (pt: V3, r = 0) => {
+    minX = Math.min(minX, pt[0] - r);
+    minY = Math.min(minY, pt[1] - r);
+    minZ = Math.min(minZ, pt[2] - r);
+    maxX = Math.max(maxX, pt[0] + r);
+    maxY = Math.max(maxY, pt[1] + r);
+    maxZ = Math.max(maxZ, pt[2] + r);
+  };
+
+  for (const item of items) {
+    const g = item.geometry;
+    if (g.type === "box") {
+      const [sx, sy, sz] = g.size;
+      const xs = g.anchor === "min_corner" ? [0, sx] : [-sx / 2, sx / 2];
+      const ys = g.anchor === "min_corner" ? [0, sy] : [-sy / 2, sy / 2];
+      const zs = g.anchor === "min_corner" ? [0, sz] : [-sz / 2, sz / 2];
+      for (const x of xs)
+        for (const y of ys) for (const z of zs) grow(frameToWorld(item.frame, [x, y, z]));
+    } else if (g.type === "cylinder") {
+      const r = Math.hypot(g.radius, g.height / 2);
+      grow(item.frame.origin, r);
+    } else if (g.type === "frustum") {
+      const r = Math.hypot(Math.max(g.radiusBottom, g.radiusTop), g.height / 2);
+      grow(item.frame.origin, r);
+    } else if (g.type === "extrude") {
+      const halfD = g.depth / 2;
+      for (const pt of g.profile) {
+        grow(frameToWorld(item.frame, [pt[0], pt[1], -halfD]));
+        grow(frameToWorld(item.frame, [pt[0], pt[1], halfD]));
+      }
+    } else {
+      const r = Math.hypot(g.size[0], g.size[1]) / 2;
+      grow(item.frame.origin, r);
+    }
+  }
+
+  if (!Number.isFinite(minX)) {
+    return { min: [-50, -50, -50], max: [50, 50, 50], center: [0, 0, 0], radius: 80 };
+  }
+  const center: V3 = [(minX + maxX) / 2, (minY + maxY) / 2, (minZ + maxZ) / 2];
+  const radius = Math.max(10, norm([maxX - minX, maxY - minY, maxZ - minZ]) / 2);
+  return { min: [minX, minY, minZ], max: [maxX, maxY, maxZ], center, radius };
+}
+
+export { IDENTITY_FRAME };
