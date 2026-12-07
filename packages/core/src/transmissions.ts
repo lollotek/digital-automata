@@ -17,6 +17,7 @@ import {
 import {
   type RackPinion,
   type RackPinionGeometry,
+  rackEngagementMargin,
   rackPinionGeometry,
   rackTotalTravel,
 } from "./gears/rack";
@@ -276,10 +277,12 @@ function checkRackPinion(
   const period = graph?.machinePeriodDeg ?? null;
   const totalTravel =
     shaft && period !== null ? rackTotalTravel(t, toNumber(shaft.ratio), period) : null;
-  if (totalTravel !== null && totalTravel > t.rack_length + 1e-6) {
+  const margin = rackEngagementMargin(g);
+  const usableLength = Math.max(0, t.rack_length - 2 * margin);
+  if (totalTravel !== null && totalTravel > usableLength + 1e-6) {
     warning(
       "rack_travel_exceeds_length",
-      `"${t.id}": corsa sul periodo (${fmt(totalTravel)} mm) superiore a rack_length (${fmt(t.rack_length)} mm)`,
+      `"${t.id}": corsa sul periodo (${fmt(totalTravel)} mm) superiore alla corsa utile (${fmt(usableLength)} mm su rack_length ${fmt(t.rack_length)} mm, margine ${fmt(margin)} mm per capo)`,
     );
   }
 

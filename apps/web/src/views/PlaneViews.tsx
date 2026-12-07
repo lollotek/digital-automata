@@ -9,6 +9,7 @@ import {
   type ProjectReport,
   type RackPinionDerived,
   rackDisplacement,
+  rackEngagementMargin,
   rackProfile2D,
   type SpurDerived,
   solvePlanar,
@@ -453,18 +454,23 @@ function RackPlane({
   );
   const driver = data.shafts.find((s) => s.id === t?.driver_shaft_id);
   const backlash = derived?.backlash_circular ?? 0;
+  const shaft = driver ? graph.shafts.get(driver.id) : undefined;
+  const ratio = shaft ? toNumber(shaft.ratio) : 0;
+  const period = graph.machinePeriodDeg ?? 360;
+  const totalDisp = t && shaft ? rackDisplacement(t, ratio, period) : 0;
+  const uCenter = -totalDisp / 2;
 
   const profiles = useMemo(() => {
     if (!geometry) return null;
     try {
       return {
         pinion: spurGearProfile(geometry.pinion, { backlash: backlash / 2 }),
-        rack: rackProfile2D(geometry, { backlash: backlash / 2 }),
+        rack: rackProfile2D(geometry, { backlash: backlash / 2, uCenter }),
       };
     } catch {
       return null;
     }
-  }, [geometry, backlash]);
+  }, [geometry, backlash, uCenter]);
 
   if (!t || !geometry || !driver) {
     return (
@@ -473,15 +479,13 @@ function RackPlane({
       </p>
     );
   }
-  const shaft = graph.shafts.get(driver.id);
-  const ratio = shaft ? toNumber(shaft.ratio) : 0;
   const angle = ratio * theta;
   const disp = rackDisplacement(t, ratio, theta);
-  // Mantiene la dentatura visibile attorno al pignone anche su corse lunghe (modulo un passo per il ciclo).
   const halfLen = t.rack_length / 2;
   const p = geometry.pinion;
   const vBottom = -geometry.pitchLineDistance - 2.75 * geometry.module;
-  const uSpan = Math.max(halfLen, p.tipRadius * 1.5);
+  const uSpan = Math.max(halfLen + Math.abs(totalDisp) / 2, p.tipRadius * 1.5);
+  const usableLength = Math.max(0, t.rack_length - 2 * rackEngagementMargin(geometry));
   const box = viewBox([-uSpan, vBottom, uSpan, p.tipRadius]);
   const { colors, line_width: lw } = viewport;
 
@@ -553,9 +557,15 @@ function RackPlane({
         <span>ε = {fmt(geometry.contactRatio, 2)}</span>
         <span data-testid="rack-disp">corsa s = {fmt(disp, 2)} mm</span>
         {derived?.total_travel !== null && derived?.total_travel !== undefined && (
-          <span className={derived.total_travel > t.rack_length ? "text-alarm" : "text-ink-soft"}>
-            totale {fmt(derived.total_travel, 1)} / {fmt(t.rack_length, 0)} mm
+          <span
+            className={derived.total_travel > usableLength + 1e-6 ? "text-alarm" : "text-ink-soft"}
+          >
+            totale {fmt(derived.total_travel, 1)} / utile {fmt(usableLength, 1)} mm (barra{" "}
+            {fmt(t.rack_length, 0)} mm)
           </span>
+        )}
+        {Math.abs(totalDisp) > 1e-6 && (
+          <span className="text-ink-soft">corsa unidirezionale sul periodo</span>
         )}
       </div>
     </>
