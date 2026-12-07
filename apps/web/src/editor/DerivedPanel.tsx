@@ -193,6 +193,39 @@ export function DerivedPanel({
           );
         }
       }
+      if (m.radial_cam) {
+        rows.push(
+          <Item key="pa" label="Angolo di pressione max">
+            {fmt(m.radial_cam.max_pressure_angle_deg)}°
+            {m.radial_cam.max_pressure_angle_theta_deg !== null
+              ? ` a θ = ${fmt(m.radial_cam.max_pressure_angle_theta_deg, 1)}°`
+              : ""}
+          </Item>,
+        );
+        if (m.radial_cam.min_curvature_radius !== null) {
+          rows.push(
+            <Item key="rho" label="Raggio di curvatura min">
+              {fmt(m.radial_cam.min_curvature_radius)} mm
+            </Item>,
+          );
+        }
+      }
+      const grav = d.gravity.find((g) => g.mechanism_id === id);
+      if (grav) {
+        rows.push(
+          <Item key="geff" label="Gravità utile">
+            {fmt(grav.effective_gravity_mm_s2, 0)} mm/s²
+          </Item>,
+          <Item key="gacc" label="Accelerazione richiesta">
+            {fmt(grav.required_accel_mm_s2, 1)} mm/s²
+          </Item>,
+          <Item key="grpm" label="Regime max manovella">
+            {grav.max_rpm_crank === null
+              ? "illimitato"
+              : `${fmt(grav.max_rpm_crank, 1)} rpm (${fmt(grav.max_rpm_crank_with_margin ?? 0, 1)} con margine)`}
+          </Item>,
+        );
+      }
       for (const [name, r] of Object.entries(m.members)) {
         rows.push(
           <Item key={name} label={`Escursione ${name}`}>

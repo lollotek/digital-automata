@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { analyzeProject, solvePlanar } from "@da/core";
+import { analyzeProject, camProfile2D, solvePlanar } from "@da/core";
 import { type Automa, Mechanism } from "@da/schema";
 import { beforeEach, describe, expect, it } from "vitest";
 import { defaultFor, type Schema, unionOptions } from "../project/schemaForm";
@@ -8,34 +8,63 @@ import { useProject } from "../project/store";
 import { motionTracks, timelineMarkers } from "../timeline/markers";
 import { clampTheta, degreesPerSecond, useTimeline, wrapTheta } from "../timeline/store";
 import {
+  camShapes,
   couplerTrace,
   type DrawableMechanism,
-  isDrawable,
+  isPlanarMechanism,
   listPlanes,
   mechanismBounds,
   mechanismShapes,
+  type PlanarDrawable,
   planeForPath,
   shapeBounds,
+  waveShapes,
 } from "./scene";
 
 const fixturePath = "../../../../fixtures/pedestal_head_and_leg.automa.json";
+const m2FixturePath = "../../../../fixtures/woodpecker_cam_wave_rack.automa.json";
 const example = (): Automa =>
   JSON.parse(readFileSync(fileURLToPath(new URL(fixturePath, import.meta.url)), "utf8"));
+const m2Example = (): Automa =>
+  JSON.parse(readFileSync(fileURLToPath(new URL(m2FixturePath, import.meta.url)), "utf8"));
 
 describe("piani del progetto", () => {
-  it("esempio: 4-bar e coppia cilindrica disegnabili, camma e onda con una nota", () => {
+  it("esempio: camma, 4-bar e coppia cilindrica disegnabili, onda disattivata con nota", () => {
     const planes = listPlanes(example());
     expect(planes.map((p) => [p.key, p.kind])).toEqual([
-      ["m:cam_head", "unavailable"],
+      ["m:cam_head", "mechanisms"],
       ["m:leg_4bar", "mechanisms"],
       ["m:tail_wave", "unavailable"],
       ["t:gear_main_to_cam", "spur_pair"],
     ]);
-    expect(planes[0]?.note).toMatch(/M2/);
     expect(planes[2]?.note).toMatch(/disattivato/);
+    expect(planeForPath(planes, ["mechanisms", 0])?.key).toBe("m:cam_head");
     expect(planeForPath(planes, ["mechanisms", 1, "crank"])?.key).toBe("m:leg_4bar");
     expect(planeForPath(planes, ["transmissions", 0])?.key).toBe("t:gear_main_to_cam");
     expect(planeForPath(planes, ["meta"])).toBeNull();
+  });
+
+  it("fixture M2: camma oscillante, onda multi-fase e cremagliera tutte disegnabili", () => {
+    const doc = m2Example();
+    const planes = listPlanes(doc);
+    expect(planes.map((p) => [p.key, p.kind])).toEqual([
+      ["m:cam_beak", "mechanisms"],
+      ["m:crest_wave", "mechanisms"],
+      ["t:rack_slide", "rack_pinion"],
+    ]);
+    const cam = doc.mechanisms[0];
+    if (cam?.kind === "radial_cam") {
+      const prof = camProfile2D(cam, 180).profile;
+      const shapes = camShapes(cam, 90, prof, 3);
+      expect(shapes.length).toBeGreaterThan(5);
+      const b = mechanismBounds(cam, 3, 15, prof);
+      expect(b.every(Number.isFinite)).toBe(true);
+    }
+    const wave = doc.mechanisms[1];
+    if (wave?.kind === "multi_phase_wave") {
+      const shapes = waveShapes(wave, 45, 3);
+      expect(shapes.length).toBeGreaterThan(10);
+    }
   });
 
   it("meccanismi sullo stesso albero, quota e asse u condividono il piano", () => {
@@ -44,8 +73,8 @@ describe("piani del progetto", () => {
     doc.mechanisms.push({ ...leg, id: "leg_bis", phase_offset_deg: 180, layer: 1 });
     doc.mechanisms.push({ ...leg, id: "leg_other", axial_position: 80 });
     const planes = listPlanes(doc).filter((p) => p.kind === "mechanisms");
-    expect(planes.map((p) => p.label)).toEqual(["leg_4bar + leg_bis", "leg_other"]);
-    expect(planes[0]?.paths).toEqual([
+    expect(planes.map((p) => p.label)).toEqual(["cam_head", "leg_4bar + leg_bis", "leg_other"]);
+    expect(planes[1]?.paths).toEqual([
       ["mechanisms", 1],
       ["mechanisms", 3],
     ]);
@@ -55,7 +84,7 @@ describe("piani del progetto", () => {
 describe("forme dei meccanismi", () => {
   const drawable = unionOptions(Mechanism as unknown as Schema)
     .map((o) => defaultFor(o.schema) as DrawableMechanism)
-    .filter((m) => isDrawable(m));
+    .filter((m): m is PlanarDrawable => isPlanarMechanism(m));
 
   it("ogni tipo planare dà forme finite a ogni angolo, dentro l'ingombro del giro", () => {
     expect(drawable.map((m) => m.kind).sort()).toEqual(
@@ -80,7 +109,7 @@ describe("forme dei meccanismi", () => {
   });
 
   it("4-bar dell'esempio: membri, giunti, perni e traiettoria del punto di biella", () => {
-    const leg = example().mechanisms[1] as DrawableMechanism;
+    const leg = example().mechanisms[1] as PlanarDrawable;
     const shapes = mechanismShapes(leg, solvePlanar(leg, 0), 4);
     const links = shapes.filter((s) => s.kind === "line" && s.role === "link");
     expect(links).toHaveLength(3);
@@ -93,7 +122,7 @@ describe("forme dei meccanismi", () => {
   });
 
   it("posa che non si chiude: manovella in allarme, nessun membro", () => {
-    const leg = { ...(example().mechanisms[1] as DrawableMechanism), crank: 35 };
+    const leg = { ...(example().mechanisms[1] as PlanarDrawable), crank: 35 };
     const pose = solvePlanar(leg, 0);
     expect(pose.closed).toBe(false);
     const shapes = mechanismShapes(leg, pose, 4);

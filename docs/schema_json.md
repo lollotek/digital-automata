@@ -361,7 +361,7 @@ Piedistallo con manovella a sinistra. L'albero principale porta un pignone e, al
 | 4-bar: angolo di trasmissione | min ≈ **44,4°**, max ≈ 85,3° | ≥ 40° ✓ |
 | Camma: angolo di pressione in salita | max ≈ **17,7°** (offset nel verso favorevole) | < 30° ✓ |
 | Camma: rullo nel punto più alto | Z ≈ 40,25 + 14,87 + 6 + 3 = 64,1 | dentro `safe_zone` ✓, l'asta prosegue in `port_follower_rod` |
-| Gravità sulla caduta (6 mm in 30°) | accelerazione richiesta ≈ 54 mm/s² a 12 rpm | ≪ 0,5 g ✓; limite di distacco ≈ 160 rpm di manovella senza margine, ≈ 114 rpm con margine 0,5 |
+| Gravità sulla caduta (6 mm in 30°) | accelerazione richiesta ≈ 54 mm/s² a 12 rpm | ≪ 0,5 g ✓; limite di distacco ≈ 161 rpm di manovella senza margine, ≈ 114 rpm con margine 0,5 |
 
 ---
 
