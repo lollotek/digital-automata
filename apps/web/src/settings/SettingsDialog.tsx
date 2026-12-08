@@ -183,6 +183,37 @@ export function SettingsDialog() {
                 }
               />
             </Row>
+            <Row label="Soglia angolo spigoli (°)" htmlFor={`${id}-threshold`}>
+              <NumberField
+                id={`${id}-threshold`}
+                value={vp.edge_threshold_deg}
+                isValid={(n) => n >= 1 && n <= 90}
+                onCommit={(n) =>
+                  update((s) => {
+                    s.viewport.edge_threshold_deg = n;
+                  })
+                }
+                data-testid="setting-edge_threshold_deg"
+              />
+            </Row>
+            <Row
+              label={`Esploso predefinito (${Math.round(vp.explode_default * 100)}%)`}
+              htmlFor={`${id}-explode`}
+            >
+              <Slider
+                id={`${id}-explode`}
+                min={0}
+                max={1}
+                step={0.05}
+                value={[vp.explode_default]}
+                onValueChange={([v]) =>
+                  update((s) => {
+                    s.viewport.explode_default = v ?? 0;
+                  })
+                }
+                data-testid="setting-explode_default"
+              />
+            </Row>
             {(Object.keys(COLOR_LABELS) as (keyof typeof COLOR_LABELS)[]).map((key) => (
               <Row
                 key={key}

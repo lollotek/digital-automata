@@ -217,7 +217,7 @@ export function Viewport3D({ report }: { report: ProjectReport }) {
           </Button>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
           <div className="flex items-center gap-2 text-ink-soft">
             <span>Esploso</span>
             <Slider

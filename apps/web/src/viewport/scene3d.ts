@@ -853,3 +853,64 @@ export function sceneBounds3D(items: readonly SceneItem3D[]): Bounds3D {
   const radius = Math.max(10, norm([maxX - minX, maxY - minY, maxZ - minZ]) / 2);
   return { min: [minX, minY, minZ], max: [maxX, maxY, maxZ], center, radius };
 }
+
+/**
+ * Calcola le due generatrici di silhouette in coordinate locali (asse Z = asse del solido)
+ * per cilindri e tronchi di cono in proiezione ortografica (docs/architecture.md §4).
+ * Restituisce un array piatto di 12 coordinate `[x1a,y1a,z1a, x1b,y1b,z1b, x2a,...]`
+ * oppure `[]` se la vista è coassiale o interna al cono.
+ */
+export function curvedSilhouetteLocalSegments(
+  geometry: ItemGeometry3D,
+  frame: RigidFrame3D,
+  viewDirWorld: V3,
+): number[] {
+  let rBottom: number;
+  let rTop: number;
+  let height: number;
+  if (geometry.type === "cylinder") {
+    rBottom = geometry.radius;
+    rTop = geometry.radius;
+    height = geometry.height;
+  } else if (geometry.type === "frustum") {
+    rBottom = geometry.radiusBottom;
+    rTop = geometry.radiusTop;
+    height = geometry.height;
+  } else {
+    return [];
+  }
+  if (height <= 1e-6) return [];
+
+  const dx = dot(viewDirWorld, frame.u);
+  const dy = dot(viewDirWorld, frame.v);
+  const dz = dot(viewDirWorld, frame.w);
+  const rho = Math.hypot(dx, dy);
+  if (rho < 1e-5) return [];
+
+  const vx = dx / rho;
+  const vy = dy / rho;
+  const c = (-dz * (rBottom - rTop)) / (height * rho);
+  if (Math.abs(c) >= 1 - 1e-6) return [];
+
+  const s = Math.sqrt(1 - c * c);
+  const nx1 = vx * c - vy * s;
+  const ny1 = vy * c + vx * s;
+  const nx2 = vx * c + vy * s;
+  const ny2 = vy * c - vx * s;
+  const hz = height / 2;
+
+  return [
+    nx1 * rBottom,
+    ny1 * rBottom,
+    -hz,
+    nx1 * rTop,
+    ny1 * rTop,
+    hz,
+    nx2 * rBottom,
+    ny2 * rBottom,
+    -hz,
+    nx2 * rTop,
+    ny2 * rTop,
+    hz,
+  ];
+}

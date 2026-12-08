@@ -2,7 +2,9 @@ import { readFileSync } from "node:fs";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 
 const FIXTURES_DIR = new URL("../../../fixtures/", import.meta.url);
-const SNAPSHOT_OPTS = { animations: "disabled" as const, maxDiffPixelRatio: 0.02 };
+// Soglia stretta (0.4%) sul solo canvas WebGL: evita falsi negativi quando il modello
+// occupa una piccola area su sfondo bianco, senza dipendere dal rendering dei font HTML.
+const SNAPSHOT_OPTS = { animations: "disabled" as const, maxDiffPixelRatio: 0.004 };
 
 async function withoutFilePickers(page: Page) {
   await page.addInitScript(() => {
@@ -96,11 +98,15 @@ test.describe("viewport 3D e layout affiancato 2D + 3D (M3)", () => {
       }
       await expect(vp).toHaveAttribute("data-hidden-edges", style);
       await expect(page.getByTestId("viewport-hidden-style")).toHaveText(label);
-      await expect.soft(vp).toHaveScreenshot(`viewport3d-${style}.png`, SNAPSHOT_OPTS);
+      await expect
+        .soft(vp.locator("canvas"))
+        .toHaveScreenshot(`viewport3d-${style}.png`, SNAPSHOT_OPTS);
     }
 
-    // Ripristina lo stile di default per il resto del test
+    // Ripristina lo stile di default e verifica che soglia spigoli ed esploso predefinito siano esposti
     await page.getByTestId("open-settings").click();
+    await expect(page.getByTestId("setting-edge_threshold_deg")).toBeVisible();
+    await expect(page.getByTestId("setting-explode_default")).toBeVisible();
     await page.getByTestId("hidden-edges").click();
     await page.getByTestId("hidden-edges-dashed_translucent").click();
     await page.keyboard.press("Escape");
@@ -121,14 +127,16 @@ test.describe("viewport 3D e layout affiancato 2D + 3D (M3)", () => {
     }
     const explodeVal = Number((await vp.getAttribute("data-explode")) ?? "0");
     expect(explodeVal).toBeGreaterThan(0);
-    await expect.soft(vp).toHaveScreenshot("viewport3d-exploded.png", SNAPSHOT_OPTS);
+    await expect
+      .soft(vp.locator("canvas"))
+      .toHaveScreenshot("viewport3d-exploded.png", SNAPSHOT_OPTS);
 
     // Pulsante Home isometrica
     await page.getByTestId("viewport-home").click();
     await expect(vp.locator("canvas")).toBeVisible();
   });
 
-  test("baseline visive di coniche e dei 3 benchmark M3 in 3D senza errori", async ({ page }) => {
+  test("baseline visive di coniche e dei 4 benchmark M3 in 3D senza errori", async ({ page }) => {
     const errors: string[] = [];
     page.on("pageerror", (err) => errors.push(err.message));
 
@@ -137,6 +145,7 @@ test.describe("viewport 3D e layout affiancato 2D + 3D (M3)", () => {
 
     const files = [
       "wall_bevel_and_linkages.automa.json",
+      "benchmark_woodpecker.automa.json",
       "benchmark_koi_wave.automa.json",
       "benchmark_dino_walk.automa.json",
       "benchmark_hand_crank_bird.automa.json",
@@ -146,7 +155,9 @@ test.describe("viewport 3D e layout affiancato 2D + 3D (M3)", () => {
       await openFixture(page, file);
       const vp = page.getByTestId("viewport-3d");
       const base = file.replace(".automa.json", "");
-      await expect.soft(vp).toHaveScreenshot(`viewport3d-${base}.png`, SNAPSHOT_OPTS);
+      await expect
+        .soft(vp.locator("canvas"))
+        .toHaveScreenshot(`viewport3d-${base}.png`, SNAPSHOT_OPTS);
     }
 
     expect(errors).toEqual([]);
