@@ -86,7 +86,7 @@ Campi comuni: `id`, `kind`, `axial_position`, `module`, `pressure_angle_deg`, `f
 
 ### 3.3 Altri campi ed enum
 
-* **`mount.exit_ports[]`:** `id`, `shape` (`cylinder` con `radius` e `length`, oppure `box` con `size`), `mode` (`boolean_subtract` = foro reale nel supporto, `translucent` = solo anteprima), `position`, `axis`.
+* **`mount.exit_ports[]`:** `id`, `shape` (`cylinder` con `radius` e `length`, oppure `box` con `size`), `mode` (`boolean_subtract` = foro reale nel supporto, `translucent` = solo anteprima), `position`, `axis`. Il corridoio è centrato in `position`; il cilindro ha l'asse lungo `axis`, il box ha `size` nella terna locale `(u, v, w)` con `w = axis` (`size[2]` è la profondità lungo l'asse) e `u`, `v` dati da `orthonormalBasisFromW` (`u` = proiezione di `X` sul piano normale, oppure di `Y` se `axis` è quasi parallelo a `X`; `v = w × u`). Il corridoio deve coprire tutto lo spessore di materiale attraversato (vedi regola 6).
 * **`drives[]`:** `kind` (`crank` / `motor`), `shaft_id`, `shaft_end` (`min` / `max`, estremità di `span` su cui agisce), `rpm`, `direction` (`cw` / `ccw`).
 * **`shafts[].material`:** `printed`, `steel_rod`, `brass_rod`, `wood_dowel`.
 * **`placement`:** `internal`, `external`, `mount`. **`joint_type`:** `running_fit`, `sliding_fit`, `press_fit`, `gear_mesh`, `fixed`.
@@ -390,8 +390,10 @@ Piedistallo con manovella a sinistra. L'albero principale porta un pignone e, al
 6. **Volumi (`packages/core/src/collisions/`, M4):** verifica su inviluppi semplificati 3D (OBB e cilindri orientati; parti collocate tramite `partWorldFrame` D017; ingranaggi = cilindro di testa con coppie in presa escluse tra loro) campionati in modo adattivo sul periodo macchina a partire da `timeline.base_step_deg` (infittimento dove lo spostamento supera `2,5 mm` o sulle fasi `drop`/`snap` delle camme, tetto `MAX_COLLISION_SAMPLES = 7200` con avviso `collision_sampling_capped`):
    * `safe_zone_violation`: componente con `placement: "internal"` che esce da `safe_zone` (salvo bracci di meccanismi interni che attraversano le pareti esclusivamente dentro un `exit_port`); parti con `placement: "mount"` escluse;
    * `forbidden_zone_violation`: qualsiasi componente non-`mount` che interseca una `forbidden_zones[i].box`;
-   * `mount_collision`: componente con `placement: "external"` che urta il guscio del supporto (`mountBox \ safe_zone`) senza attraversare un `exit_port` oppure resta intrappolato dentro il supporto;
-   * `exit_port_violation`: asta/albero/membro che attraversa una parete del supporto fuori dal corridoio di un `exit_port`;
+   * `mount_collision`: componente con `placement: "external"` che urta il guscio del supporto (`mountBox \ safe_zone`) senza attraversare un `exit_port` oppure resta intrappolato dentro il supporto; la penetrazione è la profondità dentro `mountBox`;
+   * `exit_port_violation`: asta/albero/membro che attraversa una parete del supporto fuori dal corridoio di un `exit_port`; la penetrazione è la sporgenza (mm) fuori dal corridoio;
+   * verifica dei corridoi: la porzione dell'inviluppo dentro lo **strato di materiale** della parete (spesso `mount.panels.thickness` sul lato esterno se i pannelli sono definiti, altrimenti l'intera lastra `mountBox \ safe_zone`) è calcolata esattamente (intersezione di poliedri convessi; i cilindri sono approssimati per eccesso con un prisma circoscritto a 32 lati) e deve stare tutta in un unico `exit_port` (tolleranza `0,05 mm`); l'intercapedine tra pannello e `safe_zone` è vuota e non richiede corridoi;
+   * per ogni evento il report riporta `theta_deg` (picco di penetrazione) e la finestra `first_theta_deg`…`last_theta_deg`: l'arco più stretto del periodo macchina, letto in modo circolare, che contiene tutti i campioni in violazione (`first_theta_deg > last_theta_deg` se attraversa `θ = 0`);
    * `part_collision`: interferenza tra due inviluppi distinti (esclusi coppia di ingranaggi in presa, stesso meccanismo, albero + elemento montato, parte + proprio meccanismo/trasmissione, due parti solidali sullo stesso `attach`).
 7. **Raccordi:** `d_shaft` e `circlip` solo su alberi con `material: "printed"`.
 8. **Tolleranze:** valore effettivo = override per `target_id` (+ `joint_type`) se presente, altrimenti globale.
