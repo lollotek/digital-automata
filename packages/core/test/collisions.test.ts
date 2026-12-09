@@ -6,10 +6,13 @@ import {
   add,
   analyzeProject,
   buildReportJson,
+  circularWindow,
   cylVsCyl,
   cylVsObb,
   envelopeContainedInAabb,
   envelopeProtrusionOutsideAabb,
+  envelopeSlabCoveredByPorts,
+  envelopeSlabPortExcess,
   envelopesIntersect,
   makeCylinder,
   makeObb,
@@ -154,50 +157,143 @@ describe("fixture validi (esempio v0.6 + benchmark M3–M4)", () => {
   });
 });
 
+function collisionEvent(relPath: string, code: string, path: string) {
+  const report = analyzeProject(loadJson(relPath));
+  expect(report.valid).toBe(false);
+  const issue = report.issues.find((i) => i.code === code && i.path === path);
+  expect(issue).toBeDefined();
+  const event = report.derived?.collisions.events.find((e) => e.code === code && e.path === path);
+  expect(event).toBeDefined();
+  return { issue, event };
+}
+
 describe("fixture negativi M4 (errori di volume, aperture e collisioni all'angolo θ atteso)", () => {
-  it("ruota fuori dalla safe_zone → safe_zone_violation su transmissions[0]", () => {
-    const report = analyzeProject(loadJson("invalid/gear_outside_safe_zone.automa.json"));
-    expect(report.valid).toBe(false);
-    const issue = report.issues.find((i) => i.code === "safe_zone_violation");
-    expect(issue).toBeDefined();
-    expect(issue?.path).toBe("transmissions[0]");
-  });
-
-  it("parte in zona vietata → forbidden_zone_violation su parts[0] attorno a θ = 0°", () => {
-    const report = analyzeProject(loadJson("invalid/part_in_forbidden_zone.automa.json"));
-    expect(report.valid).toBe(false);
-    const issue = report.issues.find(
-      (i) => i.code === "forbidden_zone_violation" && i.path === "parts[0]",
+  it("ruota fuori dalla safe_zone → safe_zone_violation statica su transmissions[0]", () => {
+    const { issue, event } = collisionEvent(
+      "invalid/gear_outside_safe_zone.automa.json",
+      "safe_zone_violation",
+      "transmissions[0]",
     );
-    expect(issue).toBeDefined();
-    expect(issue?.theta_deg).toBeCloseTo(0, 1);
+    expect(issue?.theta_deg).toBeUndefined();
+    expect(event?.first_theta_deg).toBeNull();
+    expect(event?.max_penetration_mm).toBeCloseTo(16, 3);
   });
 
-  it("leva esterna che urta il guscio → mount_collision su parts[0] all'angolo θ critico", () => {
-    const report = analyzeProject(loadJson("invalid/lever_hits_mount.automa.json"));
-    expect(report.valid).toBe(false);
-    const issue = report.issues.find((i) => i.code === "mount_collision" && i.path === "parts[0]");
-    expect(issue).toBeDefined();
-    expect(issue?.theta_deg).toBeDefined();
-    expect(issue?.theta_deg ?? -1).toBeGreaterThanOrEqual(0);
-  });
-
-  it("asta fuori dall'apertura → exit_port_violation su parts[0] attorno a θ = 0°", () => {
-    const report = analyzeProject(loadJson("invalid/rod_outside_exit_port.automa.json"));
-    expect(report.valid).toBe(false);
-    const issue = report.issues.find(
-      (i) => i.code === "exit_port_violation" && i.path === "parts[0]",
+  it("parte in zona vietata → forbidden_zone_violation con picco a θ = 180° e finestra 120°–240°", () => {
+    const { issue, event } = collisionEvent(
+      "invalid/part_in_forbidden_zone.automa.json",
+      "forbidden_zone_violation",
+      "parts[0]",
     );
-    expect(issue).toBeDefined();
-    expect(issue?.theta_deg).toBeCloseTo(0, 1);
+    // y = 18·cos θ ± 6 entra nella zona y ≤ −15 per cos θ < −0,5; picco 18 − 9 = 9 mm a θ = 180°.
+    expect(issue?.theta_deg).toBe(180);
+    expect(event?.max_penetration_mm).toBeCloseTo(9, 3);
+    expect(event?.first_theta_deg).toBe(122);
+    expect(event?.last_theta_deg).toBe(238);
+  });
+
+  it("leva esterna che affonda nel guscio → mount_collision con picco a θ ≈ 255° e finestra limitata", () => {
+    const { issue, event } = collisionEvent(
+      "invalid/lever_hits_mount.automa.json",
+      "mount_collision",
+      "parts[0]",
+    );
+    // Profondità sotto il coperchio: 30·|sin θ| + 8·|cos θ| − 23, massima a 270° − atan(8/30).
+    const peak = 270 - (Math.atan(8 / 30) * 180) / Math.PI;
+    expect(Math.abs((issue?.theta_deg ?? 0) - peak)).toBeLessThanOrEqual(2);
+    expect(event?.max_penetration_mm).toBeCloseTo(Math.hypot(30, 8) - 23, 1);
+    expect(event?.first_theta_deg).toBeGreaterThan(200);
+    expect(event?.last_theta_deg).toBeLessThan(320);
+    expect(event?.first_theta_deg ?? 0).toBeLessThan(event?.last_theta_deg ?? 0);
+  });
+
+  it("asta fuori dall'apertura → exit_port_violation con picco a θ = 180° e finestra 120°–240°", () => {
+    const { issue, event } = collisionEvent(
+      "invalid/rod_outside_exit_port.automa.json",
+      "exit_port_violation",
+      "parts[0]",
+    );
+    // Asta y = 18·cos θ ± 3 nel corridoio y ∈ [−12, 24]: esce per cos θ < −0,5, picco 9 mm.
+    expect(issue?.theta_deg).toBe(180);
+    expect(event?.max_penetration_mm).toBeCloseTo(9, 3);
+    expect(event?.first_theta_deg).toBe(122);
+    expect(event?.last_theta_deg).toBe(238);
   });
 
   it("collisione tra due parti mobili → part_collision attorno a θ = 90°", () => {
-    const report = analyzeProject(loadJson("invalid/moving_parts_collision.automa.json"));
-    expect(report.valid).toBe(false);
-    const issue = report.issues.find((i) => i.code === "part_collision" && i.path === "parts[0]");
-    expect(issue).toBeDefined();
+    const { issue, event } = collisionEvent(
+      "invalid/moving_parts_collision.automa.json",
+      "part_collision",
+      "parts[0]",
+    );
     expect(issue?.theta_deg).toBeCloseTo(90, 1);
+    // La finestra attraversa θ = 0 (first > last) e contiene il picco.
+    expect(event?.first_theta_deg ?? 0).toBeGreaterThan(event?.last_theta_deg ?? 0);
+    expect(event?.last_theta_deg ?? 0).toBeGreaterThanOrEqual(90);
+  });
+});
+
+describe("corridoi exit_ports: verifica analitica della porzione dentro la parete", () => {
+  // Parete superiore z ∈ [60, 65]; corridoio box largo 14 mm in X centrato nell'origine.
+  const slab = { min: [-70, -50, 60] as V3, max: [70, 50, 65] as V3 };
+  const port = makeObb(
+    [0, 0, 65],
+    [
+      [1, 0, 0],
+      [0, 1, 0],
+      [0, 0, 1],
+    ],
+    [7, 8, 6],
+  );
+
+  it("un'asta lunga che sfiora il bordo del corridoio entrando nella parete piena è segnalata", () => {
+    // Asse a x = 6, raggio 3: la superficie arriva a x = 9, 2 mm dentro la parete piena.
+    // Le stazioni assiali di un campionamento discreto (11 mm) non cadono nella lastra da 5 mm.
+    const rod = makeCylinder([6, 0, 62.5], [0, 0, 1], 3, 50);
+    expect(envelopeSlabCoveredByPorts(rod, slab, [port])).toBe(false);
+    expect(envelopeSlabPortExcess(rod, slab, [port])).toBeGreaterThan(1.9);
+    expect(envelopeSlabPortExcess(rod, slab, [port])).toBeLessThan(2.1);
+  });
+
+  it("un'asta interamente nel corridoio è ammessa, senza corridoi è sempre fuori", () => {
+    const rod = makeCylinder([2, 0, 62.5], [0, 0, 1], 3, 50);
+    expect(envelopeSlabPortExcess(rod, slab, [port])).toBe(0);
+    expect(envelopeSlabPortExcess(rod, slab, [])).toBe(Number.POSITIVE_INFINITY);
+  });
+
+  it("un box inclinato è contenuto solo se tutti i vertici della porzione stanno nel corridoio", () => {
+    const tilt = (20 * Math.PI) / 180;
+    const axes: [V3, V3, V3] = [
+      [Math.cos(tilt), 0, -Math.sin(tilt)],
+      [0, 1, 0],
+      [Math.sin(tilt), 0, Math.cos(tilt)],
+    ];
+    const thin = makeObb([0, 0, 62.5], axes, [1, 2, 30]);
+    expect(envelopeSlabPortExcess(thin, slab, [port])).toBe(0);
+    const wide = makeObb([0, 0, 62.5], axes, [7, 2, 30]);
+    expect(envelopeSlabPortExcess(wide, slab, [port])).toBeGreaterThan(0);
+  });
+});
+
+describe("circularWindow (finestra θ sul periodo macchina letto in modo circolare)", () => {
+  const thetas = Array.from({ length: 36 }, (_, i) => i * 10);
+  it("finestra senza attraversare θ = 0", () => {
+    expect(circularWindow([12, 13, 14], thetas, 360)).toEqual({ first: 120, last: 140 });
+  });
+  it("finestra che attraversa θ = 0 (first > last)", () => {
+    expect(circularWindow([0, 1, 34, 35], thetas, 360)).toEqual({ first: 340, last: 10 });
+  });
+  it("due finestre: sceglie l'arco più stretto che le contiene", () => {
+    expect(circularWindow([2, 3, 30, 31], thetas, 360)).toEqual({ first: 300, last: 30 });
+  });
+  it("violazione su tutto il ciclo", () => {
+    expect(
+      circularWindow(
+        thetas.map((_, i) => i),
+        thetas,
+        360,
+      ),
+    ).toEqual({ first: 0, last: 350 });
   });
 });
 

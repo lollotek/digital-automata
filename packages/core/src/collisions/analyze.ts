@@ -16,6 +16,7 @@ import {
   CONTACT_EPS,
   envelopeProtrusionOutsideAabb,
   envelopeSlabCoveredByPorts,
+  envelopeSlabPortExcess,
   envelopesIntersect,
   obbFromAabb,
 } from "./primitives";
@@ -42,6 +43,11 @@ export interface CollisionEventDerived {
   other_id: string | null;
   /** Angolo θ (gradi) del picco di penetrazione, oppure `null` per violazioni puramente statiche. */
   theta_deg: number | null;
+  /**
+   * Finestra più stretta, sul periodo macchina letto in modo circolare, che contiene tutti i
+   * campioni in violazione: da `first_theta_deg` a `last_theta_deg` in verso crescente. Se
+   * `first_theta_deg > last_theta_deg` la finestra attraversa `θ = 0`.
+   */
   first_theta_deg: number | null;
   last_theta_deg: number | null;
   max_penetration_mm: number;
@@ -77,8 +83,8 @@ interface EventAccumulator {
   otherId: string | null;
   isStatic: boolean;
   worstTheta: number;
-  firstTheta: number;
-  lastTheta: number;
+  /** Indici (crescenti) dei campioni in cui la violazione è presente. */
+  sampleIndices: number[];
   maxPenetration: number;
   message: string;
 }
@@ -107,7 +113,11 @@ export function analyzeCollisions(
   const portEnvs = mount.exitPorts.map((p) => p.envelope);
   const mountObb = obbFromAabb(mount.mountBox);
   const forbiddenObbs = mount.forbiddenZones.map((fz) => ({ fz, obb: obbFromAabb(fz.box) }));
-  const wallSlabObbs = mount.wallSlabs.map((slab) => ({ slab, obb: obbFromAabb(slab) }));
+  const wallSlabObbs = mount.wallSlabs.map((slab, i) => ({
+    slab,
+    skin: mount.wallSkins[i] ?? slab,
+    obb: obbFromAabb(slab),
+  }));
 
   // Mappa dei meccanismi interni: serve a distinguere un'asta esterna che attraversa il guscio
   // (collegata a un meccanismo/trasmissione interna → `exit_port_violation`) da una leva esterna
@@ -123,6 +133,7 @@ export function analyzeCollisions(
   );
 
   const events = new Map<string, EventAccumulator>();
+  let currentSample = 0;
 
   const record = (
     code: CollisionCode,
@@ -144,15 +155,15 @@ export function analyzeCollisions(
         otherId,
         isStatic,
         worstTheta: thetaDeg,
-        firstTheta: thetaDeg,
-        lastTheta: thetaDeg,
+        sampleIndices: [currentSample],
         maxPenetration: penetration,
         message,
       });
       return;
     }
-    if (thetaDeg < existing.firstTheta) existing.firstTheta = thetaDeg;
-    if (thetaDeg > existing.lastTheta) existing.lastTheta = thetaDeg;
+    if (existing.sampleIndices[existing.sampleIndices.length - 1] !== currentSample) {
+      existing.sampleIndices.push(currentSample);
+    }
     if (penetration > existing.maxPenetration + 1e-6) {
       existing.maxPenetration = penetration;
       existing.worstTheta = thetaDeg;
@@ -165,6 +176,7 @@ export function analyzeCollisions(
     if (!sample) continue;
     const { thetaDeg, bodies } = sample;
     const isFirstSample = sIdx === 0;
+    currentSample = sIdx;
 
     // 1. Verifiche per singolo corpo (safe_zone, forbidden_zones, guscio + exit_ports)
     for (const body of bodies) {
@@ -192,7 +204,7 @@ export function analyzeCollisions(
       if (body.category === "shaft") {
         const outMount = envelopeProtrusionOutsideAabb(body.envelope, mount.mountBox, CONTACT_EPS);
         if (outMount > 0) {
-          for (const { slab, obb } of wallSlabObbs) {
+          for (const { slab, skin, obb } of wallSlabObbs) {
             const pen = envelopesIntersect(body.envelope, obb, CONTACT_EPS);
             if (pen <= 0) continue;
             // Verifica solo le lastre effettivamente attraversate verso l'esterno (dove l'albero sporge)
@@ -210,7 +222,8 @@ export function analyzeCollisions(
               (slab.max[2] >= mount.mountBox.max[2] - CONTACT_EPS &&
                 body.envelope.aabb.max[2] > mount.mountBox.max[2] + CONTACT_EPS);
             if (!slabCrossesOuter) continue;
-            if (!envelopeSlabCoveredByPorts(body.envelope, slab, portEnvs, CONTACT_EPS)) {
+            const excess = envelopeSlabPortExcess(body.envelope, skin, portEnvs, CONTACT_EPS);
+            if (excess > 0) {
               record(
                 "exit_port_violation",
                 body.path,
@@ -218,7 +231,7 @@ export function analyzeCollisions(
                 "mount",
                 body.isStatic,
                 thetaDeg,
-                outMount,
+                Number.isFinite(excess) ? excess : outMount,
                 `l'albero ${body.id} esce dal supporto senza passare da un'apertura (exit_port)`,
               );
             }
@@ -237,8 +250,8 @@ export function analyzeCollisions(
             body.category === "mechanism" &&
             portEnvs.length > 0 &&
             portEnvs.some((pe) => envelopesIntersect(body.envelope, pe, CONTACT_EPS) > 0) &&
-            wallSlabObbs.every(({ slab }) =>
-              envelopeSlabCoveredByPorts(body.envelope, slab, portEnvs, CONTACT_EPS),
+            wallSlabObbs.every(({ skin }) =>
+              envelopeSlabCoveredByPorts(body.envelope, skin, portEnvs, CONTACT_EPS),
             );
           if (!passesThroughPort) {
             record(
@@ -309,14 +322,21 @@ export function analyzeCollisions(
     else volumeViolations++;
 
     const theta = ev.isStatic ? null : ev.worstTheta;
+    const window = ev.isStatic
+      ? null
+      : circularWindow(
+          ev.sampleIndices,
+          sampling.samples.map((smp) => smp.thetaDeg),
+          sampling.periodDeg,
+        );
     eventList.push({
       code: ev.code,
       path: ev.path,
       target_id: ev.targetId,
       other_id: ev.otherId,
       theta_deg: theta,
-      first_theta_deg: ev.isStatic ? null : ev.firstTheta,
-      last_theta_deg: ev.isStatic ? null : ev.lastTheta,
+      first_theta_deg: window ? window.first : null,
+      last_theta_deg: window ? window.last : null,
       max_penetration_mm: Math.round(ev.maxPenetration * 1000) / 1000,
     });
 
@@ -350,6 +370,7 @@ function checkExternalAgainstMount(
   mountObb: ReturnType<typeof obbFromAabb>,
   wallSlabObbs: readonly {
     slab: MountGeometry["wallSlabs"][number];
+    skin: MountGeometry["wallSkins"][number];
     obb: ReturnType<typeof obbFromAabb>;
   }[],
   portEnvs: readonly MountGeometry["exitPorts"][number]["envelope"][],
@@ -376,15 +397,21 @@ function checkExternalAgainstMount(
 
   let hitWall = false;
   let worstWallPen = 0;
+  // Sporgenza massima (mm) fuori dal corridoio nelle pareti attraversate: misura che cresce
+  // quanto più il componente esce dall'apertura, a differenza della penetrazione nella lastra
+  // (limitata dallo spessore della parete).
+  let worstExcess = 0;
   let uncoveredWall = false;
 
-  for (const { slab, obb } of wallSlabObbs) {
+  for (const { skin, obb } of wallSlabObbs) {
     const pen = envelopesIntersect(body.envelope, obb, CONTACT_EPS);
     if (pen <= 0) continue;
     hitWall = true;
-    if (!envelopeSlabCoveredByPorts(body.envelope, slab, portEnvs, CONTACT_EPS)) {
+    const excess = envelopeSlabPortExcess(body.envelope, skin, portEnvs, CONTACT_EPS);
+    if (excess > 0) {
       uncoveredWall = true;
       if (pen > worstWallPen) worstWallPen = pen;
+      if (Number.isFinite(excess) && excess > worstExcess) worstExcess = excess;
     }
   }
 
@@ -400,7 +427,7 @@ function checkExternalAgainstMount(
         "mount",
         body.isStatic,
         thetaDeg,
-        worstWallPen,
+        worstExcess > 0 ? worstExcess : worstWallPen,
         `${body.id} attraversa la parete del supporto fuori dal corridoio di un'apertura (exit_port)`,
       );
     } else {
@@ -411,8 +438,8 @@ function checkExternalAgainstMount(
         "mount",
         body.isStatic,
         thetaDeg,
-        worstWallPen,
-        `${body.id} (esterno) urta il guscio del supporto (penetrazione ${r1(worstWallPen)} mm)`,
+        penMount,
+        `${body.id} (esterno) urta il guscio del supporto (penetrazione ${r1(penMount)} mm)`,
       );
     }
     return;
@@ -432,4 +459,38 @@ function checkExternalAgainstMount(
       `${body.id} è dichiarato esterno ma si trova interamente dentro il supporto`,
     );
   }
+}
+
+/**
+ * Finestra circolare più stretta che contiene tutti i campioni in violazione (`indices`, crescenti,
+ * su `count` campioni ordinati del periodo macchina). Il complemento è l'arco più lungo di
+ * campioni consecutivi **senza** violazione; se non ce ne sono la violazione copre tutto il ciclo.
+ */
+export function circularWindow(
+  indices: readonly number[],
+  thetas: readonly number[],
+  periodDeg: number,
+): { first: number; last: number } | null {
+  const n = indices.length;
+  const count = thetas.length;
+  if (n === 0) return null;
+  const at = (i: number) => thetas[i] as number;
+  if (n === count) return { first: at(0), last: at(count - 1) };
+  let bestGap = -1;
+  let first = indices[0] as number;
+  let last = indices[n - 1] as number;
+  for (let k = 0; k < n; k++) {
+    const a = indices[k] as number;
+    const b = indices[(k + 1) % n] as number;
+    const wraps = k + 1 === n;
+    const consecutive = wraps ? a === count - 1 && b === 0 : b === a + 1;
+    if (consecutive) continue;
+    const gap = wraps ? at(b) + periodDeg - at(a) : at(b) - at(a);
+    if (gap > bestGap) {
+      bestGap = gap;
+      first = b;
+      last = a;
+    }
+  }
+  return { first: at(first), last: at(last) };
 }

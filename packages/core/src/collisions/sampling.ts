@@ -28,6 +28,8 @@ export interface CollisionSample {
 
 export interface AdaptiveSamplingResult {
   readonly samples: readonly CollisionSample[];
+  /** Periodo macchina (gradi) su cui i campioni sono distribuiti in `[0, periodDeg)`. */
+  readonly periodDeg: number;
   readonly baseStepDeg: number;
   readonly minStepDeg: number;
   readonly maxStepDeg: number;
@@ -155,6 +157,7 @@ export function buildAdaptiveSamples(
 
   return {
     samples,
+    periodDeg: period,
     baseStepDeg: requestedBase,
     minStepDeg: minStep,
     maxStepDeg: maxStep,

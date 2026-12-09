@@ -3,7 +3,7 @@
   "meta": {
     "name": "negative_part_in_forbidden_zone",
     "created_at": "2026-12-09",
-    "notes": "Fixture negativo M4: parte su glifo di Scott che entra nella zona vietata attorno a θ = 0°"
+    "notes": "Fixture negativo M4: parte su glifo di Scott che entra nella zona vietata attorno a θ = 180° (finestra circa 120°–240°)"
   },
   "world": {
     "gravity": { "direction": [0.0, 0.0, -1.0], "magnitude_mm_s2": 9810.0 }
@@ -15,7 +15,7 @@
     "forbidden_zones": [
       {
         "id": "keepout_front",
-        "box": { "min": [-15.0, 15.0, 20.0], "max": [15.0, 40.0, 45.0] }
+        "box": { "min": [-15.0, -40.0, 20.0], "max": [15.0, -15.0, 45.0] }
       }
     ],
     "exit_ports": []

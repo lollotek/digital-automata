@@ -3,7 +3,7 @@
   "meta": {
     "name": "negative_lever_hits_mount",
     "created_at": "2026-12-09",
-    "notes": "Fixture negativo M4: leva esterna su manovella che urta il guscio del piedistallo (libera verso θ = 90°, in collisione a θ = 0°)"
+    "notes": "Fixture negativo M4: albero esterno sopra il piedistallo (z = 88) con leva asimmetrica su manovella: libera per gran parte del giro, scendendo affonda nel coperchio del guscio (finestra circa 214°–308°) con picco a θ ≈ 255° (atan(8/30) prima della verticale)"
   },
   "world": {
     "gravity": { "direction": [0.0, 0.0, -1.0], "magnitude_mm_s2": 9810.0 }
@@ -13,17 +13,7 @@
     "size": [140.0, 100.0, 65.0],
     "safe_zone": { "min": [-62.0, -42.0, 5.0], "max": [62.0, 42.0, 60.0] },
     "forbidden_zones": [],
-    "exit_ports": [
-      {
-        "id": "port_shaft_right",
-        "mode": "boolean_subtract",
-        "shape": "cylinder",
-        "radius": 5.0,
-        "length": 12.0,
-        "position": [70.0, 0.0, 50.0],
-        "axis": [1.0, 0.0, 0.0]
-      }
-    ]
+    "exit_ports": []
   },
   "timeline": {
     "master_shaft_id": "shaft_main",
@@ -55,12 +45,12 @@
   "shafts": [
     {
       "id": "shaft_main",
-      "position": [0.0, 0.0, 50.0],
+      "position": [0.0, 0.0, 88.0],
       "axis": [1.0, 0.0, 0.0],
-      "span": [-50.0, 82.0],
+      "span": [-50.0, 50.0],
       "diameter": 6.0,
       "material": "steel_rod",
-      "placement": "internal"
+      "placement": "external"
     }
   ],
   "transmissions": [],
@@ -71,7 +61,7 @@
       "enabled": true,
       "placement": "external",
       "shaft_id": "shaft_main",
-      "axial_position": 78.0,
+      "axial_position": 0.0,
       "u_axis": [0.0, 1.0, 0.0],
       "layer": 0,
       "radius": 18.0
@@ -86,9 +76,9 @@
       "joint_type": "fixed",
       "proxy": {
         "shape": "box",
-        "size": [14.0, 8.0, 10.0],
+        "size": [30.0, 8.0, 20.0],
         "anchor": "center",
-        "offset": [26.0, 0.0, -10.0]
+        "offset": [15.0, 4.0, 0.0]
       },
       "imported_mesh": null,
       "fabrication": { "process": "fdm", "exports": ["stl"] },

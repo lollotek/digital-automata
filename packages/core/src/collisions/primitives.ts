@@ -3,6 +3,12 @@
  * in `packages/core` (TS puro, zero dipendenze da DOM o Three.js — D008).
  */
 import { add, cross, dot, norm, scale, sub, unit, type V3 } from "../vec";
+import {
+  aabbPolytope,
+  envelopePolytope,
+  intersectionVertices,
+  pointExcessOutside,
+} from "./polytope";
 
 /** Tolleranza di contatto (mm): superfici a sfioro (penetrazione ≤ 1 µm) non collidono. */
 export const CONTACT_EPS = 1e-3;
@@ -460,11 +466,46 @@ export function envelopesIntersect(a: Envelope3D, b: Envelope3D, eps = CONTACT_E
   return cylVsCyl(a as Cyl3D, b as Cyl3D, eps);
 }
 
+/** Tolleranza (mm) con cui la porzione di un inviluppo dentro una parete può sfiorare il corridoio. */
+export const PORT_TOLERANCE_MM = 0.05;
+
 /**
- * Verifica se la porzione di `env` che interseca una parete `slab` del supporto
- * è interamente contenuta nei corridoi `ports` (unione di `exit_ports`).
- * Restituisce `true` se `env` non interseca `slab` oppure se l'intersezione passa
- * interamente dentro i corridoi consentiti.
+ * Di quanto (mm) la porzione di `env` dentro la parete `slab` sporge fuori dal corridoio
+ * `exit_port` che la contiene meglio. `0` se `env` non interseca `slab` oppure se la porzione
+ * sta interamente in un corridoio; `Infinity` se interseca la parete e non ci sono corridoi.
+ *
+ * Verifica analitica: `env ∩ slab` è un poliedro convesso (i cilindri sono sostituiti dal prisma
+ * circoscritto, quindi la stima è conservativa) e un corridoio è convesso, perciò basta che tutti
+ * i vertici di `env ∩ slab` stiano nel corridoio. La porzione deve stare in un **unico** corridoio
+ * (corridoi adiacenti non si sommano: scelta conservativa).
+ */
+export function envelopeSlabPortExcess(
+  env: Envelope3D,
+  slab: Aabb3D,
+  ports: readonly Envelope3D[],
+  eps = CONTACT_EPS,
+): number {
+  const slabObb = obbFromAabb(slab);
+  if (envelopesIntersect(env, slabObb, eps) <= 0) return 0;
+  const vertices = intersectionVertices(envelopePolytope(env), aabbPolytope(slab));
+  if (vertices.length === 0) return 0;
+  if (ports.length === 0) return Infinity;
+  let best = Infinity;
+  for (const port of ports) {
+    let worst = 0;
+    for (const p of vertices) {
+      const ex = pointExcessOutside(p, port);
+      if (ex > worst) worst = ex;
+      if (worst >= best) break;
+    }
+    if (worst < best) best = worst;
+  }
+  return best > PORT_TOLERANCE_MM ? best : 0;
+}
+
+/**
+ * Verifica se la porzione di `env` che interseca una parete `slab` del supporto è interamente
+ * contenuta in un corridoio `exit_ports` (vedi `envelopeSlabPortExcess`).
  */
 export function envelopeSlabCoveredByPorts(
   env: Envelope3D,
@@ -472,84 +513,5 @@ export function envelopeSlabCoveredByPorts(
   ports: readonly Envelope3D[],
   eps = CONTACT_EPS,
 ): boolean {
-  const slabObb = obbFromAabb(slab);
-  if (envelopesIntersect(env, slabObb, eps) <= 0) return true;
-  if (ports.length === 0) return false;
-
-  const portTol = 0.05;
-  const inAnyPort = (p: V3) => ports.some((port) => pointInEnvelope(p, port, portTol));
-
-  // Piccolo margine interno per campionare punti strettamente dentro la parete.
-  const innerSlab: Aabb3D = {
-    min: [slab.min[0] + eps, slab.min[1] + eps, slab.min[2] + eps],
-    max: [slab.max[0] - eps, slab.max[1] - eps, slab.max[2] - eps],
-  };
-  const useSlab =
-    innerSlab.min[0] < innerSlab.max[0] &&
-    innerSlab.min[1] < innerSlab.max[1] &&
-    innerSlab.min[2] < innerSlab.max[2]
-      ? innerSlab
-      : slab;
-
-  let tested = 0;
-  if (env.kind === "cylinder") {
-    // Base ortonormale per gli anelli radiali del cilindro
-    const ax = env.axis;
-    const ref: V3 = Math.abs(dot(ax, [1, 0, 0])) > 0.9 ? [0, 1, 0] : [1, 0, 0];
-    const r1 = unit(sub(ref, scale(ax, dot(ref, ax)))) ?? ([0, 0, 1] as V3);
-    const r2 = cross(ax, r1);
-    const stepsAxial = 9;
-    const stepsAngle = 8;
-    for (let ia = 0; ia <= stepsAxial; ia++) {
-      const t = -env.halfHeight + (2 * env.halfHeight * ia) / stepsAxial;
-      const basePt = add(env.center, scale(ax, t));
-      if (pointInAabb(basePt, useSlab, 0)) {
-        tested++;
-        if (!inAnyPort(basePt)) return false;
-      }
-      for (let ir = 0; ir < stepsAngle; ir++) {
-        const ang = (2 * Math.PI * ir) / stepsAngle;
-        const pt = add(
-          basePt,
-          add(scale(r1, env.radius * Math.cos(ang)), scale(r2, env.radius * Math.sin(ang))),
-        );
-        if (pointInAabb(pt, useSlab, 0)) {
-          tested++;
-          if (!inAnyPort(pt)) return false;
-        }
-      }
-    }
-  } else {
-    const [u, v, w] = env.axes;
-    const [hx, hy, hz] = env.halfExtents;
-    const grid = [-1, -0.5, 0, 0.5, 1];
-    for (const sx of grid) {
-      for (const sy of grid) {
-        for (const sz of grid) {
-          const pt = add(
-            env.center,
-            add(scale(u, sx * hx), add(scale(v, sy * hy), scale(w, sz * hz))),
-          );
-          if (pointInAabb(pt, useSlab, 0)) {
-            tested++;
-            if (!inAnyPort(pt)) return false;
-          }
-        }
-      }
-    }
-  }
-
-  // Se l'inviluppo interseca lo slab ma la griglia discreta non ha centrato punti interni
-  // (es. intersezione molto sottile su uno spigolo), verifica il centro dell'intersezione AABB.
-  if (tested === 0) {
-    const inter = aabbIntersection(env.aabb, slab);
-    if (!inter) return true;
-    const mid: V3 = [
-      (inter.min[0] + inter.max[0]) / 2,
-      (inter.min[1] + inter.max[1]) / 2,
-      (inter.min[2] + inter.max[2]) / 2,
-    ];
-    return inAnyPort(mid);
-  }
-  return true;
+  return envelopeSlabPortExcess(env, slab, ports, eps) === 0;
 }

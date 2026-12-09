@@ -50,6 +50,13 @@ export interface MountGeometry {
   readonly safeZone: Aabb3D;
   /** Decomposizione di `mountBox \ safeZone` in fino a 6 lastre AABB. */
   readonly wallSlabs: readonly Aabb3D[];
+  /**
+   * Per ogni lastra di `wallSlabs` (stesso indice), lo strato esterno di materiale che un
+   * componente può attraversare solo dentro un `exit_port`: spesso `mount.panels.thickness`
+   * se i pannelli sono definiti, altrimenti l'intera lastra. L'intercapedine tra pannello e
+   * `safe_zone` è spazio vuoto e non richiede corridoi.
+   */
+  readonly wallSkins: readonly Aabb3D[];
   readonly exitPorts: readonly ExitPortEnvelope[];
   readonly forbiddenZones: readonly ForbiddenZoneBox[];
 }
@@ -101,9 +108,17 @@ export function buildMountGeometry(doc: Automa): MountGeometry {
 
   // Decomposizione esatta di mountBox \ safeZone in 6 lastre AABB disgiunte (spessore > 1e-6).
   const wallSlabs: Aabb3D[] = [];
-  const pushSlab = (min: V3, max: V3) => {
+  const wallSkins: Aabb3D[] = [];
+  const skinThickness = doc.mount.panels?.thickness ?? Infinity;
+  /** `axis` e `side` indicano la faccia esterna della lastra (normale uscente). */
+  const pushSlab = (min: V3, max: V3, axis: 0 | 1 | 2, side: -1 | 1) => {
     if (max[0] - min[0] > 1e-6 && max[1] - min[1] > 1e-6 && max[2] - min[2] > 1e-6) {
       wallSlabs.push({ min, max });
+      const skinMin: [number, number, number] = [min[0], min[1], min[2]];
+      const skinMax: [number, number, number] = [max[0], max[1], max[2]];
+      if (side < 0) skinMax[axis] = Math.min(max[axis], min[axis] + skinThickness);
+      else skinMin[axis] = Math.max(min[axis], max[axis] - skinThickness);
+      wallSkins.push({ min: skinMin, max: skinMax });
     }
   };
   const mMin = mountBox.min;
@@ -119,14 +134,14 @@ export function buildMountGeometry(doc: Automa): MountGeometry {
     Math.min(mMax[2], safeZone.max[2]),
   ];
   // Pareti -X e +X (coprono tutta Y e Z)
-  pushSlab([mMin[0], mMin[1], mMin[2]], [sMin[0], mMax[1], mMax[2]]);
-  pushSlab([sMax[0], mMin[1], mMin[2]], [mMax[0], mMax[1], mMax[2]]);
+  pushSlab([mMin[0], mMin[1], mMin[2]], [sMin[0], mMax[1], mMax[2]], 0, -1);
+  pushSlab([sMax[0], mMin[1], mMin[2]], [mMax[0], mMax[1], mMax[2]], 0, 1);
   // Pareti -Y e +Y (tra sMin.x e sMax.x, coprono tutta Z)
-  pushSlab([sMin[0], mMin[1], mMin[2]], [sMax[0], sMin[1], mMax[2]]);
-  pushSlab([sMin[0], sMax[1], mMin[2]], [sMax[0], mMax[1], mMax[2]]);
+  pushSlab([sMin[0], mMin[1], mMin[2]], [sMax[0], sMin[1], mMax[2]], 1, -1);
+  pushSlab([sMin[0], sMax[1], mMin[2]], [sMax[0], mMax[1], mMax[2]], 1, 1);
   // Pareti -Z e +Z (tra sMin.xy e sMax.xy)
-  pushSlab([sMin[0], sMin[1], mMin[2]], [sMax[0], sMax[1], sMin[2]]);
-  pushSlab([sMin[0], sMin[1], sMax[2]], [sMax[0], sMax[1], mMax[2]]);
+  pushSlab([sMin[0], sMin[1], mMin[2]], [sMax[0], sMax[1], sMin[2]], 2, -1);
+  pushSlab([sMin[0], sMin[1], sMax[2]], [sMax[0], sMax[1], mMax[2]], 2, 1);
 
   const exitPorts: ExitPortEnvelope[] = doc.mount.exit_ports.map((ep, index) => {
     const w = unit(ep.axis) ?? ([0, 0, 1] as V3);
@@ -148,7 +163,7 @@ export function buildMountGeometry(doc: Automa): MountGeometry {
     box: { min: [...fz.box.min], max: [...fz.box.max] },
   }));
 
-  return { mountBox, safeZone, wallSlabs, exitPorts, forbiddenZones };
+  return { mountBox, safeZone, wallSlabs, wallSkins, exitPorts, forbiddenZones };
 }
 
 function frameWithLocalW(base: RigidFrame3D, localAxis: V3): RigidFrame3D {
