@@ -5,6 +5,9 @@ const FIXTURES_DIR = new URL("../../../fixtures/", import.meta.url);
 // Soglia stretta (0.4%) sul solo canvas WebGL: evita falsi negativi quando il modello
 // occupa una piccola area su sfondo bianco, senza dipendere dal rendering dei font HTML.
 const SNAPSHOT_OPTS = { animations: "disabled" as const, maxDiffPixelRatio: 0.004 };
+// Finestra più grande per le baseline: con la sola viewport 3D il canvas resta abbastanza ampio
+// da far vedere silhouette, tratteggi e denti delle ruote.
+const BASELINE_VIEWPORT = { width: 1600, height: 1000 };
 
 async function withoutFilePickers(page: Page) {
   await page.addInitScript(() => {
@@ -18,6 +21,22 @@ async function waitRendered(vp: Locator) {
   await expect
     .poll(async () => Number((await vp.getAttribute("data-render-frames")) ?? "0"))
     .toBeGreaterThan(0);
+}
+
+/**
+ * Nasconde la vista 2D così la viewport 3D occupa tutta la larghezza, e attende che il canvas
+ * ridimensionato sia stato ridisegnato. Idempotente: se la 2D è già nascosta non fa nulla.
+ */
+async function show3DOnly(page: Page) {
+  const toggle2D = page.getByTestId("toggle-2d");
+  if ((await toggle2D.getAttribute("aria-pressed")) !== "true") return;
+  const vp = page.getByTestId("viewport-3d");
+  const framesBefore = Number((await vp.getAttribute("data-render-frames")) ?? "0");
+  await toggle2D.click();
+  await expect(page.getByTestId("plane-view")).toBeHidden();
+  await expect
+    .poll(async () => Number((await vp.getAttribute("data-render-frames")) ?? "0"))
+    .toBeGreaterThan(framesBefore);
 }
 
 async function openExample(page: Page) {
@@ -76,7 +95,9 @@ test.describe("viewport 3D e layout affiancato 2D + 3D (M3)", () => {
   test("baseline visive dei 4 stili spigoli nascosti (D010), Home, Zone ed Esploso", async ({
     page,
   }) => {
+    await page.setViewportSize(BASELINE_VIEWPORT);
     await openExample(page);
+    await show3DOnly(page);
     const vp = page.getByTestId("viewport-3d");
     await expect(vp).toHaveAttribute("data-hidden-edges", "dashed_translucent");
     await expect(vp).toHaveAttribute("data-explode", "0.00");
@@ -141,6 +162,7 @@ test.describe("viewport 3D e layout affiancato 2D + 3D (M3)", () => {
     page.on("pageerror", (err) => errors.push(err.message));
 
     await withoutFilePickers(page);
+    await page.setViewportSize(BASELINE_VIEWPORT);
     await page.goto("/");
 
     const files = [
@@ -153,6 +175,7 @@ test.describe("viewport 3D e layout affiancato 2D + 3D (M3)", () => {
 
     for (const file of files) {
       await openFixture(page, file);
+      await show3DOnly(page);
       const vp = page.getByTestId("viewport-3d");
       const base = file.replace(".automa.json", "");
       await expect
