@@ -26,53 +26,82 @@ import { HIDDEN_EDGE_LABELS } from "../settings/SettingsDialog";
 import { useSettings } from "../settings/store";
 import { useTimeline } from "../timeline/store";
 import { LineArtObject } from "./LineArtObject";
-import { type Bounds3D, buildScene3D, createScene3DCache, sceneBounds3D } from "./scene3d";
+import {
+  buildScene3D,
+  createScene3DCache,
+  fitView,
+  fitZoom,
+  type SceneItem3D,
+  sceneBounds3D,
+} from "./scene3d";
 
 /** Versore isometrico (azimut 45°, elevazione ≈ 35,26°): vista da (+X, −Y, +Z) con Z in alto. */
 const ISO_DIR = new THREE.Vector3(1, -1, 1).normalize();
 
+/**
+ * Camera ortografica con vista Home isometrica che inquadra esattamente la scena
+ * (`fitView`, margine `HOME_FIT_MARGIN` per lato). Finché l'utente non ruota, sposta o
+ * zooma, l'inquadratura si ricalcola anche quando il canvas cambia dimensione
+ * (toggle 2D/3D, finestra); dopo un'interazione resta ferma fino al prossimo Home.
+ */
 function CameraRig({
-  bounds,
+  homeItems,
   projectKey,
   homeTrigger,
+  hostRef,
 }: {
-  bounds: Bounds3D;
+  homeItems: readonly SceneItem3D[];
   projectKey: string;
   homeTrigger: number;
+  hostRef: RefObject<HTMLElement | null>;
 }) {
   const { camera, size, invalidate } = useThree();
   const controlsRef = useRef<ComponentRef<typeof OrbitControls>>(null);
-  const boundsRef = useRef(bounds);
+  const itemsRef = useRef(homeItems);
   const sizeRef = useRef(size);
-  boundsRef.current = bounds;
+  /** `true` dopo che l'utente ha mosso la camera: il resize non reinquadra più. */
+  const manualRef = useRef(false);
+  itemsRef.current = homeItems;
   sizeRef.current = size;
 
   const applyHome = useCallback(() => {
-    const b = boundsRef.current;
+    const items = itemsRef.current;
     const s = sizeRef.current;
     const ortho = camera as THREE.OrthographicCamera;
-    const dist = Math.max(b.radius * 4, 200);
-    const target = new THREE.Vector3(b.center[0], b.center[1], b.center[2]);
+    const fit = fitView(items, [-ISO_DIR.x, -ISO_DIR.y, -ISO_DIR.z], [0, 0, 1]);
+    const r = sceneBounds3D(items).radius;
+    const dist = Math.max(r * 4, 200);
+    const target = new THREE.Vector3(fit.target[0], fit.target[1], fit.target[2]);
     ortho.up.set(0, 0, 1);
     ortho.position.copy(target).addScaledVector(ISO_DIR, dist);
     ortho.near = -dist * 4;
     ortho.far = dist * 8;
-    const fit = Math.min(s.width, s.height) / Math.max(b.radius * 2.6, 1);
-    ortho.zoom = Math.max(0.2, fit);
+    ortho.zoom = fitZoom(fit, Math.max(1, s.width), Math.max(1, s.height));
     ortho.lookAt(target);
     ortho.updateProjectionMatrix();
     if (controlsRef.current) {
       controlsRef.current.target.copy(target);
       controlsRef.current.update();
     }
+    manualRef.current = false;
+    const host = hostRef.current;
+    if (host) {
+      host.dataset.cameraFit = "home";
+      host.dataset.cameraZoom = ortho.zoom.toFixed(3);
+    }
     invalidate();
-  }, [camera, invalidate]);
+  }, [camera, invalidate, hostRef]);
 
-  // Torna in Home solo al cambio di progetto o al clic esplicito sul pulsante Home
-  // (mai durante modifiche dei parametri o ridimensionamenti).
+  // Home al cambio di progetto o al clic esplicito sul pulsante Home
+  // (mai durante modifiche dei parametri, scrub o esploso).
   useEffect(() => {
     if (projectKey.length >= 0 && homeTrigger >= 0) applyHome();
   }, [applyHome, projectKey, homeTrigger]);
+
+  // Resize del canvas: reinquadra solo se la camera è ancora quella di Home.
+  useEffect(() => {
+    if (size.width > 0 && size.height > 0 && !manualRef.current) applyHome();
+  }, [applyHome, size.width, size.height]);
 
   return (
     <OrbitControls
@@ -81,6 +110,11 @@ function CameraRig({
       enableDamping
       dampingFactor={0.08}
       screenSpacePanning
+      onStart={() => {
+        manualRef.current = true;
+        const host = hostRef.current;
+        if (host) host.dataset.cameraFit = "manual";
+      }}
     />
   );
 }
@@ -124,10 +158,11 @@ function SceneContent({
     [report, theta, explode, showZones, cache],
   );
 
-  // Ingombro calcolato a θ = 0 senza esploso così Home non dipende dall'angolo corrente.
-  const homeBounds = useMemo(
-    () => sceneBounds3D(buildScene3D(report, 0, { explode: 0, showZones: true }, cache)),
-    [report, cache],
+  // Scena inquadrata da Home: a θ = 0 (non dipende dall'angolo corrente), con esploso
+  // e zone come sono mostrati, così Home fa stare nel canvas quello che si vede.
+  const homeItems = useMemo(
+    () => buildScene3D(report, 0, { explode, showZones }, cache),
+    [report, explode, showZones, cache],
   );
 
   const issuePaths = useMemo(
@@ -143,7 +178,12 @@ function SceneContent({
     <>
       <color attach="background" args={[viewport.colors.background]} />
       <RenderFrameTracker hostRef={hostRef} />
-      <CameraRig bounds={homeBounds} projectKey={projectKey} homeTrigger={homeTrigger} />
+      <CameraRig
+        homeItems={homeItems}
+        projectKey={projectKey}
+        homeTrigger={homeTrigger}
+        hostRef={hostRef}
+      />
       {items.map((item) => (
         <LineArtObject
           key={item.key}

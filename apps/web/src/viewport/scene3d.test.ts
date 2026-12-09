@@ -8,6 +8,10 @@ import {
   buildScene3D,
   createScene3DCache,
   curvedSilhouetteLocalSegments,
+  fitView,
+  fitZoom,
+  HOME_FIT_MARGIN,
+  type SceneItem3D,
   sceneBounds3D,
 } from "./scene3d";
 
@@ -164,6 +168,97 @@ describe("scene3d (scene graph 3D puro + D017)", () => {
     expect(
       curvedSilhouetteLocalSegments({ type: "box", size: [10, 10, 10] }, idFrame, [1, 0, 0]),
     ).toEqual([]);
+  });
+});
+
+describe("fitView / fitZoom (inquadratura Home)", () => {
+  const ID = {
+    origin: [0, 0, 0] as const,
+    u: [1, 0, 0] as const,
+    v: [0, 1, 0] as const,
+    w: [0, 0, 1] as const,
+  };
+  const item = (
+    geometry: SceneItem3D["geometry"],
+    frame: SceneItem3D["frame"] = ID,
+  ): SceneItem3D => ({
+    key: "k",
+    geometryKey: "g",
+    path: [],
+    category: "part",
+    frame,
+    geometry,
+  });
+  // Camera che guarda verso −Z con +Y in alto: asse orizzontale = +X, verticale = +Y.
+  const DOWN = [0, 0, -1] as const;
+  const UP_Y = [0, 1, 0] as const;
+
+  it("usa l'ingombro esatto di box (centrati e ancorati al vertice) e cilindri", () => {
+    const box = fitView([item({ type: "box", size: [10, 20, 30] })], DOWN, UP_Y);
+    expect(box.width).toBeCloseTo(10, 9);
+    expect(box.height).toBeCloseTo(20, 9);
+    expect(box.target[0]).toBeCloseTo(0, 9);
+    expect(box.target[1]).toBeCloseTo(0, 9);
+
+    const corner = fitView(
+      [item({ type: "box", size: [10, 10, 10], anchor: "min_corner" })],
+      DOWN,
+      UP_Y,
+    );
+    expect(corner.target[0]).toBeCloseTo(5, 9);
+    expect(corner.target[1]).toBeCloseTo(5, 9);
+
+    // Albero lungo X (asse w = +X): 100 mm di lunghezza ma solo 10 mm di diametro,
+    // mentre la sfera circoscritta darebbe ~100 mm anche in verticale.
+    const shaft = fitView(
+      [
+        item(
+          { type: "cylinder", radius: 5, height: 100 },
+          { origin: [0, 0, 0], u: [0, 1, 0], v: [0, 0, 1], w: [1, 0, 0] },
+        ),
+      ],
+      DOWN,
+      UP_Y,
+    );
+    expect(shaft.width).toBeCloseTo(100, 9);
+    expect(shaft.height).toBeCloseTo(10, 9);
+  });
+
+  it("tiene conto dei due raggi del tronco di cono", () => {
+    // Vista lungo −X con Z in alto: orizzontale = +Y, verticale = +Z.
+    const f = fitView(
+      [item({ type: "frustum", radiusBottom: 12, radiusTop: 4, height: 10 })],
+      [-1, 0, 0],
+      [0, 0, 1],
+    );
+    expect(f.width).toBeCloseTo(24, 9);
+    expect(f.height).toBeCloseTo(10, 9);
+  });
+
+  it("lo zoom rispetta il margine sul lato più vincolante", () => {
+    const fit = { target: [0, 0, 0] as const, width: 200, height: 50 };
+    const z = fitZoom(fit, 1000, 800);
+    expect(fit.width * z).toBeCloseTo(1000 * (1 - 2 * HOME_FIT_MARGIN), 6);
+    expect(fit.height * z).toBeLessThan(800 * (1 - 2 * HOME_FIT_MARGIN));
+  });
+
+  it("in isometrico i fixture stanno nel canvas e lo riempiono più della sfera circoscritta", () => {
+    const iso = [-1, 1, -1].map((c) => c / Math.sqrt(3)) as unknown as readonly [
+      number,
+      number,
+      number,
+    ];
+    for (const file of [
+      "wall_bevel_and_linkages.automa.json",
+      "benchmark_woodpecker.automa.json",
+    ]) {
+      const items = buildScene3D(analyzeProject(loadFixture(file)), 0);
+      const fit = fitView(items, iso, [0, 0, 1]);
+      const bounds = sceneBounds3D(items);
+      expect(fit.width, file).toBeLessThan(bounds.radius * 2);
+      expect(fit.height, file).toBeLessThan(bounds.radius * 2);
+      expect(fit.target.every(Number.isFinite), file).toBe(true);
+    }
   });
 });
 

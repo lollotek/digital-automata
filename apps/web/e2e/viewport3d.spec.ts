@@ -39,6 +39,57 @@ async function show3DOnly(page: Page) {
     .toBeGreaterThan(framesBefore);
 }
 
+/**
+ * Frazione di larghezza e altezza del canvas occupata dal disegno: riquadro dei pixel che
+ * differiscono dallo sfondo (il pixel in alto a sinistra). Richiede `preserveDrawingBuffer`.
+ */
+async function canvasFill(page: Page): Promise<{ x: number; y: number }> {
+  return page.evaluate(async () => {
+    const src = document.querySelector<HTMLCanvasElement>('[data-testid="viewport-3d"] canvas');
+    if (!src) throw new Error("canvas 3D assente");
+    const img = new Image();
+    img.src = src.toDataURL("image/png");
+    await img.decode();
+    const c = document.createElement("canvas");
+    c.width = img.width;
+    c.height = img.height;
+    const ctx = c.getContext("2d");
+    if (!ctx) throw new Error("contesto 2D assente");
+    ctx.drawImage(img, 0, 0);
+    const { data, width, height } = ctx.getImageData(0, 0, c.width, c.height);
+    const bg = [data[0] ?? 0, data[1] ?? 0, data[2] ?? 0];
+    let minX = width;
+    let minY = height;
+    let maxX = -1;
+    let maxY = -1;
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const i = (y * width + x) * 4;
+        const diff =
+          Math.abs((data[i] ?? 0) - (bg[0] ?? 0)) +
+          Math.abs((data[i + 1] ?? 0) - (bg[1] ?? 0)) +
+          Math.abs((data[i + 2] ?? 0) - (bg[2] ?? 0));
+        if (diff > 24) {
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+        }
+      }
+    }
+    if (maxX < 0) return { x: 0, y: 0 };
+    return { x: (maxX - minX + 1) / width, y: (maxY - minY + 1) / height };
+  });
+}
+
+/** Il disegno riempie il canvas sul lato più vincolante senza toccare i bordi (margine Home). */
+async function expectHomeFill(page: Page) {
+  const fill = await canvasFill(page);
+  expect(Math.max(fill.x, fill.y)).toBeGreaterThan(0.75);
+  expect(fill.x).toBeLessThan(0.95);
+  expect(fill.y).toBeLessThan(0.95);
+}
+
 async function openExample(page: Page) {
   await page.goto("/");
   await page.getByTestId("open-example").click();
@@ -148,6 +199,9 @@ test.describe("viewport 3D e layout affiancato 2D + 3D (M3)", () => {
     }
     const explodeVal = Number((await vp.getAttribute("data-explode")) ?? "0");
     expect(explodeVal).toBeGreaterThan(0);
+    // Home inquadra la scena esplosa così come è mostrata
+    await page.getByTestId("viewport-home").click();
+    await expect(vp).toHaveAttribute("data-camera-fit", "home");
     await expect
       .soft(vp.locator("canvas"))
       .toHaveScreenshot("viewport3d-exploded.png", SNAPSHOT_OPTS);
@@ -225,6 +279,43 @@ test.describe("viewport 3D e layout affiancato 2D + 3D (M3)", () => {
     await openExample(page);
     await expect(vp).toHaveAttribute("data-edge-threshold", "45");
     await expect(vp).toHaveAttribute("data-explode", "0.10");
+  });
+
+  test("Home riempie il canvas e si riadatta al resize finché la camera non viene mossa", async ({
+    page,
+  }) => {
+    await openExample(page);
+    const vp = page.getByTestId("viewport-3d");
+    const canvas = vp.locator("canvas");
+    await expect(vp).toHaveAttribute("data-camera-fit", "home");
+    await expectHomeFill(page);
+    const zoomSplit = await vp.getAttribute("data-camera-zoom");
+
+    // Canvas più largo (solo 3D): la camera non è stata toccata, quindi reinquadra da sola
+    await show3DOnly(page);
+    await expect(vp).not.toHaveAttribute("data-camera-zoom", zoomSplit ?? "");
+    await expect(vp).toHaveAttribute("data-camera-fit", "home");
+    await expectHomeFill(page);
+
+    // Orbita con il mouse: da qui in poi il resize non cambia più la vista
+    const box = await canvas.boundingBox();
+    if (!box) throw new Error("canvas senza dimensioni");
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2 + 80, box.y + box.height / 2 + 20, { steps: 5 });
+    await page.mouse.up();
+    await expect(vp).toHaveAttribute("data-camera-fit", "manual");
+    const zoomManual = await vp.getAttribute("data-camera-zoom");
+    await page.getByTestId("toggle-2d").click();
+    await expect(page.getByTestId("plane-view")).toBeVisible();
+    await expect(vp).toHaveAttribute("data-camera-fit", "manual");
+    await expect(vp).toHaveAttribute("data-camera-zoom", zoomManual ?? "");
+
+    // Home riporta l'inquadratura esatta sul canvas attuale
+    await page.getByTestId("viewport-home").click();
+    await expect(vp).toHaveAttribute("data-camera-fit", "home");
+    await expect(vp).toHaveAttribute("data-camera-zoom", zoomSplit ?? "");
+    await expectHomeFill(page);
   });
 
   test("menu a tendina Esempi apre direttamente un benchmark in 3D", async ({ page }) => {
