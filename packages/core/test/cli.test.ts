@@ -59,6 +59,19 @@ describe("CLI `pnpm validate`", () => {
     }
   });
 
+  it("rifiuta una destinazione del report che è un progetto automa.json (exit 2)", () => {
+    const target = "fixtures/wall_bevel_and_linkages.automa.json";
+    const before = readFileSync(join(root, target), "utf8");
+    const res = runCli(["fixtures/pedestal_head_and_leg.automa.json", "--report", target]);
+    expect(res.status).toBe(2);
+    expect(readFileSync(join(root, target), "utf8")).toBe(before);
+    const self = runCli([
+      "fixtures/pedestal_head_and_leg.automa.json",
+      "--report=fixtures/pedestal_head_and_leg.automa.json",
+    ]);
+    expect(self.status).toBe(2);
+  });
+
   it("scrive automa.report.json con --report e segnala i fixture negativi con exit 1", () => {
     const dir = mkdtempSync(join(tmpdir(), "da-cli-report-"));
     try {

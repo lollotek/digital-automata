@@ -5,8 +5,12 @@ import { describe, expect, it } from "vitest";
 import {
   add,
   analyzeProject,
+  analyzeTransmissions,
+  buildKinematicGraph,
   buildReportJson,
+  type CollisionBody,
   circularWindow,
+  collectEnvelopesAt,
   cylVsCyl,
   cylVsObb,
   envelopeContainedInAabb,
@@ -21,9 +25,11 @@ import {
   orthonormalBasisFromW,
   PENDING_RULES,
   REPORT_VERSION,
+  shouldSkipPair,
   unit,
   type V3,
 } from "../src/index";
+import { example } from "./helpers";
 
 const FIXTURES_DIR = resolve(import.meta.dirname, "../../../fixtures");
 
@@ -311,5 +317,74 @@ describe("buildReportJson (`automa.report.json`)", () => {
     // Round-trip JSON pulito
     const roundTrip = JSON.parse(JSON.stringify(json));
     expect(roundTrip.summary).toEqual(json.summary);
+  });
+});
+
+describe("esclusione delle coppie: solo corpi collegati direttamente", () => {
+  function bodiesOf(doc: ReturnType<typeof example>, thetaDeg = 0): Map<string, CollisionBody> {
+    const graph = buildKinematicGraph(doc);
+    const tx = analyzeTransmissions(doc, graph);
+    return new Map(collectEnvelopesAt(doc, graph, tx, thetaDeg).map((b) => [b.key, b]));
+  }
+  const pair = (bodies: Map<string, CollisionBody>, a: string, b: string) => {
+    const ba = bodies.get(a);
+    const bb = bodies.get(b);
+    expect(ba, a).toBeDefined();
+    expect(bb, b).toBeDefined();
+    return shouldSkipPair(ba as CollisionBody, bb as CollisionBody);
+  };
+
+  it("4-bar: esclusi i membri con un perno in comune, controllati quelli non adiacenti", () => {
+    const bodies = bodiesOf(example());
+    expect(pair(bodies, "mech:leg_4bar:crank", "mech:leg_4bar:coupler")).toBe(true);
+    expect(pair(bodies, "mech:leg_4bar:coupler", "mech:leg_4bar:rocker")).toBe(true);
+    expect(pair(bodies, "mech:leg_4bar:crank", "mech:leg_4bar:rocker")).toBe(false);
+    // Parte sulla biella: esclusa dalla biella e dai membri adiacenti, non da altri meccanismi.
+    expect(pair(bodies, "part:part_leg", "mech:leg_4bar:coupler")).toBe(true);
+    expect(pair(bodies, "part:part_leg", "mech:leg_4bar:rocker")).toBe(true);
+    expect(pair(bodies, "part:part_leg", "mech:cam_head:cam")).toBe(false);
+    // Convenzione manovella a sbalzo: i membri non si controllano contro l'albero che li aziona…
+    expect(pair(bodies, "mech:leg_4bar:coupler", "shaft:shaft_main")).toBe(true);
+    // …ma sì contro gli altri alberi.
+    expect(pair(bodies, "mech:leg_4bar:coupler", "shaft:shaft_cam")).toBe(false);
+  });
+
+  it("camma: cedente escluso dalla camma, ingranaggi in presa esclusi tra loro", () => {
+    const bodies = bodiesOf(example());
+    expect(pair(bodies, "part:part_head", "mech:cam_head:cam")).toBe(true);
+    expect(pair(bodies, "tx:gear_main_to_cam:driver", "tx:gear_main_to_cam:driven")).toBe(true);
+    expect(pair(bodies, "tx:gear_main_to_cam:driven", "mech:leg_4bar:crank")).toBe(false);
+  });
+
+  it("onda multi-fase: stadi diversi controllati tra loro", () => {
+    const doc = JSON.parse(
+      readFileSync(resolve(FIXTURES_DIR, "woodpecker_cam_wave_rack.automa.json"), "utf8"),
+    );
+    const bodies = bodiesOf(doc);
+    expect(pair(bodies, "mech:crest_wave:s0:crank", "mech:crest_wave:s0:yoke")).toBe(true);
+    expect(pair(bodies, "mech:crest_wave:s0:crank", "mech:crest_wave:s1:crank")).toBe(false);
+    expect(pair(bodies, "mech:crest_wave:s0:yoke", "mech:crest_wave:s1:yoke")).toBe(false);
+  });
+
+  it("una parte sul bilanciere che invade la manovella dello stesso 4-bar è segnalata", () => {
+    const doc = example();
+    doc.parts.push({
+      id: "part_rocker_block",
+      placement: "external",
+      attach: { mechanism_id: "leg_4bar", member: "rocker" },
+      joint_type: "fixed",
+      proxy: { shape: "box", size: [400, 400, 4], anchor: "center", offset: [0, 0, 0] },
+      imported_mesh: null,
+      fabrication: { process: "fdm", exports: ["stl"] },
+      blender: { split: false, locked_manual_edits: false },
+    });
+    const report = analyzeProject(doc);
+    const hit = report.derived?.collisions.events.find(
+      (e) =>
+        e.code === "part_collision" &&
+        ((e.target_id === "part_rocker_block" && e.other_id === "leg_4bar") ||
+          (e.target_id === "leg_4bar" && e.other_id === "part_rocker_block")),
+    );
+    expect(hit).toBeDefined();
   });
 });

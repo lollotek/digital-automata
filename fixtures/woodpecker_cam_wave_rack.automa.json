@@ -164,7 +164,7 @@
         "shape": "box",
         "size": [10.0, 8.0, 8.0],
         "anchor": "center",
-        "offset": [0.0, 0.0, 0.0]
+        "offset": [0.0, -6.5, 0.0]
       },
       "imported_mesh": null,
       "fabrication": { "process": "fdm", "exports": ["stl"] },

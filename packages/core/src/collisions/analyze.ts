@@ -349,13 +349,17 @@ export function analyzeCollisions(
     });
   }
 
+  const steps = stepRange(
+    sampling.samples.map((smp) => smp.thetaDeg),
+    sampling.periodDeg,
+  );
   return {
     diagnostics,
     derived: {
       samples_evaluated: sampling.samples.length,
       base_step_deg: sampling.baseStepDeg,
-      min_step_deg: Math.round(sampling.minStepDeg * 1000) / 1000,
-      max_step_deg: Math.round(sampling.maxStepDeg * 1000) / 1000,
+      min_step_deg: steps.min,
+      max_step_deg: steps.max,
       adaptive_refinements: sampling.adaptiveRefinements,
       volume_violations: volumeViolations,
       part_collisions: partCollisions,
@@ -493,4 +497,27 @@ export function circularWindow(
     }
   }
   return { first: at(first), last: at(last) };
+}
+
+/**
+ * Passo minimo e massimo (gradi, arrotondati al millesimo) tra campioni consecutivi ordinati,
+ * chiudendo il periodo. Calcolato qui dai θ effettivi invece di leggere i valori accumulati
+ * dal campionamento: con Node 24.12 l'ottimizzatore di V8 restituiva in modo intermittente il
+ * passo di un'altra analisi (vedi il test sul campionamento adattivo).
+ */
+export function stepRange(
+  thetas: readonly number[],
+  periodDeg: number,
+): { min: number; max: number } {
+  let min = Number.POSITIVE_INFINITY;
+  let max = 0;
+  for (let i = 0; i < thetas.length; i++) {
+    const t0 = thetas[i] as number;
+    const t1 = i + 1 < thetas.length ? (thetas[i + 1] as number) : periodDeg;
+    const dt = t1 - t0;
+    if (dt < min) min = dt;
+    if (dt > max) max = dt;
+  }
+  if (!Number.isFinite(min)) min = periodDeg;
+  return { min: Math.round(min * 1000) / 1000, max: Math.round(max * 1000) / 1000 };
 }
