@@ -92,19 +92,28 @@ export function LineArtObject({
   selected,
   alarmed,
   onSelect,
+  customGeometry,
+  customGeometryKey,
 }: {
   item: SceneItem3D;
   viewport: ViewportSettings;
   selected: boolean;
   alarmed: boolean;
   onSelect: (path: Path) => void;
+  /** Geometria personalizzata (es. mesh STL/OBJ importata e scalata sul proxy). */
+  customGeometry?: THREE.BufferGeometry;
+  customGeometryKey?: string;
 }) {
   const { size, invalidate } = useThree();
   const geomRef = useRef(item.geometry);
   geomRef.current = item.geometry;
+  const customGeomRef = useRef(customGeometry);
+  customGeomRef.current = customGeometry;
   const frameRef = useRef(item.frame);
   frameRef.current = item.frame;
-  const isCurved = item.geometry.type === "cylinder" || item.geometry.type === "frustum";
+  const effectiveKey = customGeometryKey ?? item.geometryKey;
+  const isCurved =
+    !customGeometry && (item.geometry.type === "cylinder" || item.geometry.type === "frustum");
   const viewDirVec = useMemo(() => new THREE.Vector3(), []);
   const lastViewRef = useRef<{ dx: number; dy: number; dz: number; key: string } | null>(null);
 
@@ -120,9 +129,10 @@ export function LineArtObject({
 
   // Memoizzato sulla sola chiave strutturale: invariato durante scrub e riproduzione.
   const geometry = useMemo(() => {
-    void item.geometryKey;
+    void effectiveKey;
+    if (customGeomRef.current) return customGeomRef.current.clone();
     return buildBufferGeometry(geomRef.current);
-  }, [item.geometryKey]);
+  }, [effectiveKey]);
   useEffect(() => () => geometry.dispose(), [geometry]);
 
   const lineColor = alarmed

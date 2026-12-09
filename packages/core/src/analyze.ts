@@ -5,6 +5,13 @@
  * Il risultato è un report calcolato: non fa parte di `automa.json`.
  */
 import { type Automa, CHECKED_RULES as SCHEMA_RULES, validateAutoma } from "@da/schema";
+import {
+  analyzeCollisions,
+  COLLISION_RULES,
+  type CollisionOptions,
+  type CollisionsAnalysis,
+  type CollisionsDerived,
+} from "./collisions/analyze";
 import { type Diagnostic, hasErrors } from "./diagnostics";
 import { buildKinematicGraph, type GraphOptions, type KinematicGraph } from "./graph";
 import {
@@ -48,10 +55,11 @@ export const CHECKED_RULES = [
   ...MECHANISM_RULES,
   ...MOTION_RULES,
   ...GRAVITY_RULES,
+  ...COLLISION_RULES,
 ] as const;
 
-/** Regole di schema_json.md §5 non ancora implementate nel core. */
-export const PENDING_RULES = ["volumi, zone vietate, aperture e collisioni (M4)"] as const;
+/** Regole di schema_json.md §5 non ancora implementate nel core (tutte coperte da M4). */
+export const PENDING_RULES = [] as const;
 
 export interface DerivedValues {
   master_shaft_id: string;
@@ -62,6 +70,7 @@ export interface DerivedValues {
   mechanisms: MechanismDerived[];
   motions: MotionDerived[];
   gravity: GravityCamDerived[];
+  collisions: CollisionsDerived;
 }
 
 export interface ProjectReport {
@@ -80,9 +89,10 @@ export interface ProjectReport {
   mechanisms: MechanismsAnalysis | null;
   motions: MotionsAnalysis | null;
   gravity: GravityAnalysis | null;
+  collisions: CollisionsAnalysis | null;
 }
 
-export type AnalyzeOptions = GraphOptions & MechanismOptions & GravityOptions;
+export type AnalyzeOptions = GraphOptions & MechanismOptions & GravityOptions & CollisionOptions;
 
 export function analyzeProject(input: unknown, options: AnalyzeOptions = {}): ProjectReport {
   const base = validateAutoma(input);
@@ -105,6 +115,7 @@ export function analyzeProject(input: unknown, options: AnalyzeOptions = {}): Pr
       mechanisms: null,
       motions: null,
       gravity: null,
+      collisions: null,
     };
   }
 
@@ -113,24 +124,27 @@ export function analyzeProject(input: unknown, options: AnalyzeOptions = {}): Pr
   const mechanisms = analyzeMechanisms(base.data, graph, options);
   const motions = analyzeMotions(base.data, graph);
   const gravity = analyzeGravity(base.data, graph, options);
+  const collisions = analyzeCollisions(base.data, graph, transmissions, options);
   issues.push(
     ...graph.diagnostics,
     ...transmissions.diagnostics,
     ...mechanisms.diagnostics,
     ...motions.diagnostics,
     ...gravity.diagnostics,
+    ...collisions.diagnostics,
   );
   return {
     ...common,
     valid: !hasErrors(issues),
     issues,
-    derived: deriveValues(graph, transmissions, mechanisms, motions, gravity),
+    derived: deriveValues(graph, transmissions, mechanisms, motions, gravity, collisions),
     data: base.data,
     graph,
     transmissions,
     mechanisms,
     motions,
     gravity,
+    collisions,
   };
 }
 
@@ -140,6 +154,7 @@ function deriveValues(
   mechanisms: MechanismsAnalysis,
   motions: MotionsAnalysis,
   gravity: GravityAnalysis,
+  collisions: CollisionsAnalysis,
 ): DerivedValues {
   return {
     master_shaft_id: graph.masterShaftId,
@@ -156,5 +171,6 @@ function deriveValues(
     mechanisms: mechanisms.derived,
     motions: motions.derived,
     gravity: gravity.derived,
+    collisions: collisions.derived,
   };
 }

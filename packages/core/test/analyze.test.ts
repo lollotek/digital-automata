@@ -55,6 +55,7 @@ describe("analyzeProject", () => {
     doc.shafts.push({
       ...structuredClone(doc.shafts[1] as (typeof doc.shafts)[number]),
       id: "loose",
+      position: [0, -25, 45],
     });
     doc.fasteners.printable_retainers.push({
       id: "clip_loose",
@@ -76,8 +77,8 @@ describe("analyzeProject", () => {
     expect(report.valid).toBe(true);
   });
 
-  it("dichiara le regole non ancora verificate", () => {
+  it("dichiara le regole non ancora verificate (tutte coperte da M4)", () => {
     expect(analyzeProject(example()).notYetChecked).toBe(PENDING_RULES);
-    expect(PENDING_RULES.some((r) => r.startsWith("grafo"))).toBe(false);
+    expect(PENDING_RULES).toEqual([]);
   });
 });

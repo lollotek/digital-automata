@@ -1,0 +1,118 @@
+{
+  "schema_version": "0.6.0",
+  "meta": {
+    "name": "negative_moving_parts_collision",
+    "created_at": "2026-12-09",
+    "notes": "Fixture negativo M4: due parti mobili su glifi di Scott sfasati di 180° che collidono attorno a θ = 0° e 180°"
+  },
+  "world": {
+    "gravity": { "direction": [0.0, 0.0, -1.0], "magnitude_mm_s2": 9810.0 }
+  },
+  "mount": {
+    "kind": "pedestal",
+    "size": [140.0, 100.0, 65.0],
+    "safe_zone": { "min": [-62.0, -42.0, 5.0], "max": [62.0, 42.0, 60.0] },
+    "forbidden_zones": [],
+    "exit_ports": []
+  },
+  "timeline": {
+    "master_shaft_id": "shaft_main",
+    "base_step_deg": 2.0
+  },
+  "tolerances": {
+    "global": {
+      "running_clearance_radial": 0.2,
+      "running_clearance_axial": 0.3,
+      "sliding_clearance_radial": 0.15,
+      "press_fit_radial": -0.1,
+      "panel_slot_clearance": 0.12,
+      "gear_backlash_circular": 0.15
+    },
+    "overrides": []
+  },
+  "fasteners": { "printable_retainers": [] },
+  "calibration_tests": [],
+  "drives": [
+    {
+      "id": "drive_motor",
+      "kind": "motor",
+      "shaft_id": "shaft_main",
+      "shaft_end": "min",
+      "rpm": 12.0,
+      "direction": "ccw"
+    }
+  ],
+  "shafts": [
+    {
+      "id": "shaft_main",
+      "position": [0.0, 0.0, 32.0],
+      "axis": [1.0, 0.0, 0.0],
+      "span": [-50.0, 50.0],
+      "diameter": 6.0,
+      "material": "steel_rod",
+      "placement": "internal"
+    }
+  ],
+  "transmissions": [],
+  "mechanisms": [
+    {
+      "id": "yoke_left",
+      "kind": "scotch_yoke",
+      "enabled": true,
+      "placement": "internal",
+      "shaft_id": "shaft_main",
+      "axial_position": -12.0,
+      "u_axis": [0.0, 1.0, 0.0],
+      "layer": 0,
+      "crank_radius": 14.0,
+      "direction": [1.0, 0.0],
+      "phase_offset_deg": 0.0
+    },
+    {
+      "id": "yoke_right",
+      "kind": "scotch_yoke",
+      "enabled": true,
+      "placement": "internal",
+      "shaft_id": "shaft_main",
+      "axial_position": 12.0,
+      "u_axis": [0.0, 1.0, 0.0],
+      "layer": 0,
+      "crank_radius": 14.0,
+      "direction": [1.0, 0.0],
+      "phase_offset_deg": 180.0
+    }
+  ],
+  "motions": [],
+  "parts": [
+    {
+      "id": "part_left_arm",
+      "placement": "internal",
+      "attach": { "mechanism_id": "yoke_left", "member": "slider" },
+      "joint_type": "fixed",
+      "proxy": {
+        "shape": "box",
+        "size": [10.0, 10.0, 30.0],
+        "anchor": "center",
+        "offset": [0.0, 0.0, 10.0]
+      },
+      "imported_mesh": null,
+      "fabrication": { "process": "fdm", "exports": ["stl"] },
+      "blender": { "split": false, "locked_manual_edits": false }
+    },
+    {
+      "id": "part_right_arm",
+      "placement": "internal",
+      "attach": { "mechanism_id": "yoke_right", "member": "slider" },
+      "joint_type": "fixed",
+      "proxy": {
+        "shape": "box",
+        "size": [10.0, 10.0, 30.0],
+        "anchor": "center",
+        "offset": [0.0, 0.0, -10.0]
+      },
+      "imported_mesh": null,
+      "fabrication": { "process": "fdm", "exports": ["stl"] },
+      "blender": { "split": false, "locked_manual_edits": false }
+    }
+  ]
+}

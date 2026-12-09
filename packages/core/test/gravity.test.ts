@@ -13,7 +13,7 @@ describe("gravità sull'esempio completo (docs/schema_json.md §4.1)", () => {
   it("caduta 6 mm in 30°: richiesti ≈ 54 mm/s² a 12 rpm, limite distacco ≈ 161 rpm (≈ 114 rpm con margine 0,5)", () => {
     expect(report.valid).toBe(true);
     expect(report.issues).toEqual([]);
-    expect(report.notYetChecked).toEqual(["volumi, zone vietate, aperture e collisioni (M4)"]);
+    expect(report.notYetChecked).toEqual([]);
 
     const g = report.derived?.gravity.find((x) => x.mechanism_id === "cam_head");
     expect(g).toBeDefined();
@@ -102,6 +102,7 @@ describe("distacco del cedente (warning vs error) e ritorno impossibile", () => 
         return: "gravity",
       };
     }
+    doc.parts = [];
     doc.motions[0] = {
       id: "head_osc",
       target: { mechanism_id: "cam_head", member: "follower" },
@@ -139,6 +140,7 @@ describe("distacco del cedente (warning vs error) e ritorno impossibile", () => 
         return: "gravity",
       };
     }
+    doc.parts = [];
     doc.motions[0] = {
       id: "head_osc",
       target: { mechanism_id: "cam_head", member: "follower" },
@@ -170,6 +172,7 @@ describe("distacco del cedente (warning vs error) e ritorno impossibile", () => 
         return: "gravity",
       };
     }
+    doc.parts = [];
     doc.motions[0] = {
       id: "head_osc",
       target: { mechanism_id: "cam_head", member: "follower" },

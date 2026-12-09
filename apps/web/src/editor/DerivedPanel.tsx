@@ -57,6 +57,32 @@ export function DerivedPanel({
       <Item key="period" label="Periodo macchina">
         {d.machine_period_deg === null ? "non calcolabile" : `${d.machine_period_deg}°`}
       </Item>,
+      <Item key="samples" label="Campioni collisioni">
+        {d.collisions.samples_evaluated} ({fmt(d.collisions.min_step_deg, 2)}°–
+        {fmt(d.collisions.max_step_deg, 2)}°)
+      </Item>,
+    );
+  }
+  if (section === "mount" && d) {
+    const c = d.collisions;
+    rows.push(
+      <Item key="c-samples" label="Campioni valutati">
+        {c.samples_evaluated} ({c.adaptive_refinements} raffinamenti)
+      </Item>,
+      <Item key="c-vol" label="Violazioni volume">
+        {c.volume_violations}
+      </Item>,
+      <Item key="c-part" label="Collisioni parti">
+        {c.part_collisions}
+      </Item>,
+    );
+  }
+  if (section === "parts" && d && id) {
+    const evs = d.collisions.events.filter((e) => e.target_id === id || e.other_id === id);
+    rows.push(
+      <Item key="p-coll" label="Stato volumi/collisioni">
+        {evs.length === 0 ? "nessuna interferenza" : `${evs.length} segnalazioni`}
+      </Item>,
     );
   }
   if (section === "shafts" && d && id) {

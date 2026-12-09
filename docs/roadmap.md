@@ -73,6 +73,7 @@ flowchart LR
 
 * **Deliverable:** proxy (box, cilindro, piano), mesh di riferimento importata e scalata, `safe_zone`, `forbidden_zones`, `exit_ports` come corridoi, inviluppi semplificati, campionamento adattivo, report con `θ` critico, `automa.report.json`.
 * **Fatto quando:** fixture costruiti apposta per sbagliare (ruota che esce dalla `safe_zone`, leva che urta il guscio, asta fuori dall'apertura) vengono segnalati all'angolo giusto, e l'esempio v0.5 insieme ai fixture benchmark (`spec.md` §4.1) risultano validi.
+* **Stato:** completata — motore analitico 3D puro in `packages/core/src/collisions/` (OBB con SAT 15 assi, cilindri orientati, lastre del guscio + corridoi `exit_ports`, inviluppi via `partWorldFrame` D017, campionamento adattivo su `base_step_deg`), generatore `automa.report.json` (`report.ts`, CLI `--report`, export PWA), importazione e scalatura mesh STL/OBJ nella PWA (`meshLoader.ts`, `meshStore.ts`, `MeshImportField.tsx`), 5 fixture negativi in `fixtures/invalid/`, tutti i 7 fixture di riferimento (esempio + 4 benchmark) validi, `PENDING_RULES` vuoto, test unitari/`fast-check`/CLI/E2E (`collisions.test.ts`, `meshLoader.test.ts`, `collisions.spec.ts`).
 
 ### M5 — Calibrazione, raccordi ed export dalla PWA
 

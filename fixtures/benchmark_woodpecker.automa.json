@@ -68,7 +68,7 @@
       "id": "shaft_main",
       "position": [0.0, 0.0, 26.0],
       "axis": [1.0, 0.0, 0.0],
-      "span": [-84.0, 74.0],
+      "span": [-84.0, 68.0],
       "diameter": 6.0,
       "material": "steel_rod",
       "placement": "internal"
@@ -155,9 +155,9 @@
       "joint_type": "fixed",
       "proxy": {
         "shape": "box",
-        "size": [22.0, 26.0, 34.0],
+        "size": [22.0, 20.0, 34.0],
         "anchor": "center",
-        "offset": [0.0, 16.0, 82.0]
+        "offset": [0.0, 40.0, 82.0]
       },
       "imported_mesh": null,
       "fabrication": { "process": "fdm", "exports": ["stl", "blender"] },
@@ -174,7 +174,7 @@
         "height": 74.0,
         "axis": [0.0, 0.0, 1.0],
         "anchor": "center",
-        "offset": [0.0, -26.0, 102.0]
+        "offset": [0.0, -30.0, 102.0]
       },
       "imported_mesh": null,
       "fabrication": { "process": "fdm", "exports": ["stl", "blender"] },

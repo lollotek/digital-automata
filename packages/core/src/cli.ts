@@ -4,10 +4,11 @@
  * (schema, regole strutturali, regole cinematiche del core) e mostra i valori derivati.
  * Exit code 0 se tutti validi (gli avvisi non contano), 1 se almeno uno ha errori, 2 per errori d'uso.
  */
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { analyzeProject, CHECKED_RULES, PENDING_RULES } from "./analyze";
 import { GRASHOF_LABELS } from "./mechanisms/analyze";
+import { type AutomaReportJson, buildReportJson } from "./report";
 
 const STATUS = {
   not_closing: "non si chiude",
@@ -17,26 +18,43 @@ const STATUS = {
 } as const;
 
 const args = process.argv.slice(2);
-const flags = args.filter((a) => a.startsWith("--"));
-const unknownFlags = flags.filter((f) => f !== "--json");
-if (unknownFlags.length > 0) {
-  console.error(`Opzione sconosciuta: ${unknownFlags.join(", ")}`);
-  console.error("Uso: pnpm validate <file.automa.json> [altri file] [--json]");
-  process.exit(2);
+let asJson = false;
+let reportPath: string | null = null;
+const files: string[] = [];
+for (let i = 0; i < args.length; i++) {
+  const a = args[i] as string;
+  if (a === "--json") {
+    asJson = true;
+  } else if (a === "--report") {
+    const next = args[i + 1];
+    if (next && !next.startsWith("--")) {
+      reportPath = next;
+      i++;
+    } else {
+      reportPath = "automa.report.json";
+    }
+  } else if (a.startsWith("--report=")) {
+    reportPath = a.slice("--report=".length) || "automa.report.json";
+  } else if (a.startsWith("--")) {
+    console.error(`Opzione sconosciuta: ${a}`);
+    console.error("Uso: pnpm validate <file.automa.json> [altri file] [--json] [--report [file]]");
+    process.exit(2);
+  } else {
+    files.push(a);
+  }
 }
-const asJson = flags.includes("--json");
-const files = args.filter((a) => !a.startsWith("--"));
 // pnpm esegue lo script dalla radice: i percorsi relativi partono dalla cartella
 // da cui è stato lanciato il comando (INIT_CWD), se disponibile.
 const cwd = process.env.INIT_CWD ?? process.cwd();
 
 if (files.length === 0) {
-  console.error("Uso: pnpm validate <file.automa.json> [altri file] [--json]");
+  console.error("Uso: pnpm validate <file.automa.json> [altri file] [--json] [--report [file]]");
   process.exit(2);
 }
 
 let failed = false;
 const reports: unknown[] = [];
+const exportedReports: AutomaReportJson[] = [];
 for (const file of files) {
   let input: unknown;
   try {
@@ -50,6 +68,7 @@ for (const file of files) {
   }
   const report = analyzeProject(input);
   if (!report.valid) failed = true;
+  if (reportPath) exportedReports.push(buildReportJson(report));
   if (asJson) {
     const {
       data: _data,
@@ -58,6 +77,7 @@ for (const file of files) {
       mechanisms: _mechanisms,
       motions: _motions,
       gravity: _gravity,
+      collisions: _collisions,
       ...rest
     } = report;
     reports.push({ file, ...rest });
@@ -138,17 +158,30 @@ for (const file of files) {
         `    gravità ${g.mechanism_id}: richiesti ${round(g.required_accel_mm_s2)} mm/s² (g utile ${round(g.effective_gravity_mm_s2)} mm/s²), ${lim}`,
       );
     }
+    const c = d.collisions;
+    console.log(
+      `    volumi/collisioni: ${c.samples_evaluated} campioni (passo ${round(c.min_step_deg)}°–${round(c.max_step_deg)}°, ${c.adaptive_refinements} raffinamenti), ${c.volume_violations} violazioni volume, ${c.part_collisions} collisioni`,
+    );
   }
+}
+
+if (reportPath) {
+  const payload = exportedReports.length === 1 ? exportedReports[0] : exportedReports;
+  const target = resolve(cwd, reportPath);
+  writeFileSync(target, `${JSON.stringify(payload, null, 2)}\n`, "utf8");
+  if (!asJson) console.log(`\nReport scritto in ${reportPath}`);
 }
 
 if (asJson) {
   console.log(JSON.stringify(reports, null, 2));
 } else {
   console.log(
-    `\nVerificato: ${CHECKED_RULES.length} gruppi di regole (schema, strutturali, grafo, trasmissioni, meccanismi, moti, gravità).`,
+    `\nVerificato: ${CHECKED_RULES.length} gruppi di regole (schema, strutturali, grafo, trasmissioni, meccanismi, moti, gravità, volumi e collisioni).`,
   );
-  console.log("Non ancora verificato:");
-  for (const r of PENDING_RULES) console.log(`  - ${r}`);
+  if (PENDING_RULES.length > 0) {
+    console.log("Non ancora verificato:");
+    for (const r of PENDING_RULES) console.log(`  - ${r}`);
+  }
 }
 process.exit(failed ? 1 : 0);
 

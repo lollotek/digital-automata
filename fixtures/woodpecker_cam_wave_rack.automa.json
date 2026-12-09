@@ -10,8 +10,8 @@
   },
   "mount": {
     "kind": "pedestal",
-    "size": [180.0, 110.0, 80.0],
-    "safe_zone": { "min": [-80.0, -48.0, 5.0], "max": [80.0, 48.0, 75.0] },
+    "size": [180.0, 160.0, 80.0],
+    "safe_zone": { "min": [-80.0, -72.0, 5.0], "max": [80.0, 72.0, 75.0] },
     "forbidden_zones": [],
     "exit_ports": [
       {
@@ -19,7 +19,7 @@
         "mode": "boolean_subtract",
         "shape": "cylinder",
         "radius": 5.0,
-        "length": 12.0,
+        "length": 22.0,
         "position": [-90.0, 0.0, 25.0],
         "axis": [1.0, 0.0, 0.0]
       }
@@ -111,7 +111,7 @@
       "id": "crest_wave",
       "kind": "multi_phase_wave",
       "enabled": true,
-      "placement": "external",
+      "placement": "internal",
       "shaft_id": "shaft_main",
       "axial_position": 10.0,
       "u_axis": [0.0, 1.0, 0.0],
@@ -149,7 +149,7 @@
         "shape": "box",
         "size": [14.0, 28.0, 10.0],
         "anchor": "center",
-        "offset": [0.0, 0.0, 15.0]
+        "offset": [30.0, -60.0, 0.0]
       },
       "imported_mesh": null,
       "fabrication": { "process": "fdm", "exports": ["stl"] },
@@ -162,7 +162,7 @@
       "joint_type": "fixed",
       "proxy": {
         "shape": "box",
-        "size": [10.0, 80.0, 8.0],
+        "size": [10.0, 8.0, 8.0],
         "anchor": "center",
         "offset": [0.0, 0.0, 0.0]
       },

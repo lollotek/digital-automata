@@ -26,6 +26,7 @@ describe("onde multi-fase (multi_phase_wave)", () => {
     const doc = example();
     const wave = doc.mechanisms.find((m) => m.id === "tail_wave") as MultiPhaseWave;
     wave.enabled = true;
+    wave.placement = "internal";
     doc.motions.push({
       id: "tail_seg_2",
       target: { mechanism_id: "tail_wave", member: "segment_2" },
@@ -61,8 +62,15 @@ describe("onde multi-fase (multi_phase_wave)", () => {
 
   it("stadio four_bar: propaga Grashof, angolo di trasmissione ed espone rocker o coupler_point", () => {
     const doc = example();
+    doc.mount.size = [180, 180, 100];
+    doc.mount.safe_zone = { min: [-80, -80, 5], max: [80, 80, 90] };
+    doc.mount.forbidden_zones = [];
+    doc.parts = [];
     const wave = doc.mechanisms.find((m) => m.id === "tail_wave") as MultiPhaseWave;
     wave.enabled = true;
+    wave.placement = "internal";
+    wave.axial_position = -70;
+    wave.pitch = 6;
     wave.stage = {
       kind: "four_bar",
       crank: 10,
@@ -104,8 +112,15 @@ describe("onde multi-fase (multi_phase_wave)", () => {
 
   it("stadio non chiudibile o collare piccolo: propaga gli errori/avvisi dello stadio", () => {
     const doc = example();
+    doc.mount.size = [180, 180, 100];
+    doc.mount.safe_zone = { min: [-80, -80, 5], max: [80, 80, 90] };
+    doc.mount.forbidden_zones = [];
+    doc.parts = [];
     const wave = doc.mechanisms.find((m) => m.id === "tail_wave") as MultiPhaseWave;
     wave.enabled = true;
+    wave.placement = "internal";
+    wave.axial_position = -70;
+    wave.pitch = 6;
     wave.stage = {
       kind: "four_bar",
       crank: 30,
@@ -281,6 +296,10 @@ describe("pignone-cremagliera (rack_pinion)", () => {
 
   it("integrazione in analyzeProject, diagnostica rack_travel_exceeds_length, evaluateAt e moti", () => {
     const doc = example();
+    doc.mount.size = [180, 200, 120];
+    doc.mount.safe_zone = { min: [-80, -90, 5], max: [80, 90, 110] };
+    doc.mount.forbidden_zones = [];
+    doc.parts = [];
     // Pignone su shaft_cam (k = +1/2, 1 giro sul periodo 720°): m = 1, z = 18 → corsa 1 giro = 18π ≈ 56,55 mm
     doc.transmissions.push({
       id: "rack_cam",

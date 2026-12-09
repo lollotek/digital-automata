@@ -4,10 +4,13 @@
  */
 import type { Diagnostic, ProjectReport } from "@da/core";
 import { cn } from "cn";
-import { Plus } from "lucide-react";
+import { Download, Plus } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { exportReportFile } from "../project/files";
 import type { ProjectDoc } from "../project/io";
 import { isPrefix, type Path, parsePath } from "../project/paths";
 import { useProject } from "../project/store";
+import { useTimeline } from "../timeline/store";
 import { KIND_LABELS, SECTIONS } from "./labels";
 
 function Badge({ issues }: { issues: Diagnostic[] }) {
@@ -115,28 +118,46 @@ export function ProjectTree({ doc, report }: { doc: ProjectDoc; report: ProjectR
 
 export function IssuesPanel({ report }: { report: ProjectReport | null }) {
   const select = useProject((s) => s.select);
+  const setTheta = useTimeline((s) => s.setTheta);
   if (!report) return null;
   const errors = report.issues.filter((d) => d.severity === "error").length;
   const warnings = report.issues.length - errors;
   return (
     <section aria-label="Diagnostica" className="grid gap-2" data-testid="issues">
-      <h2 className="flex items-center gap-2 text-sm font-medium">
-        Diagnostica
-        <span
-          className={cn("text-xs font-normal", report.valid ? "text-emerald-700" : "text-alarm")}
-          data-testid="validity"
-          data-valid={report.valid}
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="flex flex-wrap items-center gap-2 text-sm font-medium">
+          Diagnostica
+          <span
+            className={cn("text-xs font-normal", report.valid ? "text-emerald-700" : "text-alarm")}
+            data-testid="validity"
+            data-valid={report.valid}
+          >
+            {report.valid ? "valido" : "non valido"} · {errors} errori, {warnings} avvisi
+          </span>
+        </h2>
+        <Button
+          size="xs"
+          variant="outline"
+          onClick={() => void exportReportFile(report)}
+          title="Esporta report di validazione (automa.report.json)"
+          data-testid="export-report"
         >
-          {report.valid ? "valido" : "non valido"} · {errors} errori, {warnings} avvisi
-        </span>
-      </h2>
+          <Download className="size-3" />
+          Report
+        </Button>
+      </div>
       <ul className="grid gap-1">
         {report.issues.map((d, i) => (
           // biome-ignore lint/suspicious/noArrayIndexKey: due diagnostiche possono avere stesso codice e percorso
           <li key={`${d.path}-${d.code}-${i}`}>
             <button
               type="button"
-              onClick={() => select(selectionFor(parsePath(d.path)))}
+              onClick={() => {
+                select(selectionFor(parsePath(d.path)));
+                if (d.theta_deg !== undefined) {
+                  setTheta(d.theta_deg, report.derived?.machine_period_deg ?? 360);
+                }
+              }}
               className="grid w-full gap-0.5 rounded px-2 py-1 text-left text-xs hover:bg-muted"
               data-code={d.code}
             >

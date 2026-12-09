@@ -99,7 +99,7 @@ describe("verifiche delle coppie cilindriche (schema_json.md §5.3)", () => {
 describe("verifiche della coppia conica", () => {
   const bevelDoc = (axialPosition: number, faceWidth = 4) => {
     const doc = minimal();
-    doc.shafts.push(shaft("b", { axis: [0, 0, 1], span: [0, 30] }));
+    doc.shafts.push(shaft("b", { axis: [0, 0, 1], span: [5, 30] }));
     doc.transmissions.push({
       id: "bev",
       kind: "bevel_pair_90",

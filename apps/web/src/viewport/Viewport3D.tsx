@@ -26,6 +26,8 @@ import { HIDDEN_EDGE_LABELS } from "../settings/SettingsDialog";
 import { useSettings } from "../settings/store";
 import { useTimeline } from "../timeline/store";
 import { LineArtObject } from "./LineArtObject";
+import { fitMeshToProxy } from "./meshLoader";
+import { useImportedMeshes } from "./meshStore";
 import {
   buildScene3D,
   createScene3DCache,
@@ -149,9 +151,36 @@ function SceneContent({
   const theta = useTimeline((s) => s.thetaDeg);
   const selection = useProject((s) => s.selection);
   const select = useProject((s) => s.select);
+  const importedMeshes = useImportedMeshes((s) => s.meshes);
+  const { invalidate } = useThree();
 
   // Cache profili 2D statici (ingranaggi, cremagliere, camme) calcolata una sola volta per report.
   const cache = useMemo(() => createScene3DCache(report), [report]);
+
+  // Geometrie delle mesh importate e scalate sul rispettivo proxy (disposed su cambio).
+  const fittedMeshes = useMemo(() => {
+    const map = new Map<string, { geometry: THREE.BufferGeometry; key: string }>();
+    for (const part of report.data?.parts ?? []) {
+      if (!part.imported_mesh) continue;
+      const loaded = importedMeshes[part.id];
+      if (!loaded) continue;
+      const scaleToProxy = part.imported_mesh.scale_to_proxy;
+      const geo = fitMeshToProxy(loaded.geometry, part.proxy, scaleToProxy);
+      const proxySig = JSON.stringify(part.proxy);
+      map.set(part.id, {
+        geometry: geo,
+        key: `mesh:${part.id}:${loaded.sourcePath}:${loaded.triangles}:${scaleToProxy}:${proxySig}`,
+      });
+    }
+    return map;
+  }, [report.data?.parts, importedMeshes]);
+
+  useEffect(() => {
+    invalidate();
+    return () => {
+      for (const entry of fittedMeshes.values()) entry.geometry.dispose();
+    };
+  }, [fittedMeshes, invalidate]);
 
   const items = useMemo(
     () => buildScene3D(report, theta, { explode, showZones }, cache),
@@ -184,16 +213,45 @@ function SceneContent({
         homeTrigger={homeTrigger}
         hostRef={hostRef}
       />
-      {items.map((item) => (
-        <LineArtObject
-          key={item.key}
-          item={item}
-          viewport={viewport}
-          selected={isSelected(item.path)}
-          alarmed={isAlarmed(item.path)}
-          onSelect={select}
-        />
-      ))}
+      {items.map((item) => {
+        const partId =
+          item.key.startsWith("part:") && !item.key.endsWith(":link")
+            ? item.key.slice("part:".length)
+            : null;
+        const fitted = partId ? fittedMeshes.get(partId) : undefined;
+        if (fitted) {
+          return (
+            <group key={item.key}>
+              <LineArtObject
+                item={{ ...item, secondary: true }}
+                viewport={viewport}
+                selected={isSelected(item.path)}
+                alarmed={isAlarmed(item.path)}
+                onSelect={select}
+              />
+              <LineArtObject
+                item={item}
+                viewport={viewport}
+                selected={isSelected(item.path)}
+                alarmed={isAlarmed(item.path)}
+                onSelect={select}
+                customGeometry={fitted.geometry}
+                customGeometryKey={fitted.key}
+              />
+            </group>
+          );
+        }
+        return (
+          <LineArtObject
+            key={item.key}
+            item={item}
+            viewport={viewport}
+            selected={isSelected(item.path)}
+            alarmed={isAlarmed(item.path)}
+            onSelect={select}
+          />
+        );
+      })}
     </>
   );
 }
