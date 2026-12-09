@@ -52,6 +52,19 @@ if (files.length === 0) {
   process.exit(2);
 }
 
+// `--report b.automa.json` consumerebbe un progetto come destinazione e lo sovrascriverebbe.
+if (reportPath) {
+  const target = resolve(cwd, reportPath);
+  const clashesWithInput = files.some((f) => resolve(cwd, f) === target);
+  if (clashesWithInput || reportPath.endsWith(".automa.json")) {
+    console.error(
+      `Destinazione del report non valida: ${reportPath} è un progetto automa.json e verrebbe sovrascritto.`,
+    );
+    console.error("Indica un file report, es. --report automa.report.json");
+    process.exit(2);
+  }
+}
+
 let failed = false;
 const reports: unknown[] = [];
 const exportedReports: AutomaReportJson[] = [];

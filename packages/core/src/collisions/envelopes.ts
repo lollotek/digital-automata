@@ -12,7 +12,12 @@ import type { KinematicGraph } from "../graph";
 import { crankAngleDeg } from "../mechanisms/analyze";
 import { mechanismPlane, type V2 } from "../mechanisms/plane";
 import { type PlanarMechanism, type PlanarPose, solvePlanar } from "../mechanisms/solvers";
-import { solveWave, waveStageAsPlanar } from "../mechanisms/wave";
+import {
+  parseWaveSegmentIndex,
+  solveWave,
+  waveStageAsPlanar,
+  waveStageOutputMember,
+} from "../mechanisms/wave";
 import {
   DEFAULT_LAYER_STEP_MM,
   frameToWorld,
@@ -80,7 +85,18 @@ export interface CollisionBody {
   readonly meshPairId?: string;
   readonly mechanismId?: string;
   readonly transmissionId?: string;
+  /**
+   * Alberi contro cui il corpo non si controlla: quello su cui è calettato oppure, per i membri di
+   * un meccanismo e le parti fissate a essi, l'albero che li aziona (vedi `planarLinkInfo`).
+   */
   readonly shaftIds?: readonly string[];
+  /**
+   * Corpo rigido a cui appartiene l'inviluppo (es. `leg_4bar:coupler`, `tx:gear_1:driver`): i
+   * pezzi dello stesso corpo rigido e le parti fissate a quel membro non si controllano tra loro.
+   */
+  readonly rigidId?: string;
+  /** Perni / contatti (es. `leg_4bar:B`): due corpi che condividono un perno non si controllano. */
+  readonly joints?: readonly string[];
   /** Chiave canonica dell'`attach` per le `parts` (due parti sullo stesso attach si muovono insieme). */
   readonly attachKey?: string;
   readonly envelope: Envelope3D;
@@ -206,13 +222,20 @@ function partEnvelope(
   return { envelope: env, charRadius: Math.hypot(sw, sh) / 2 };
 }
 
+/** Relazioni di un membro di meccanismo: corpo rigido, perni e albero su cui è calettato. */
+interface LinkInfo {
+  readonly rigidId: string;
+  readonly joints: readonly string[];
+  readonly shaftIds?: readonly string[];
+}
+
 function addLinkEnvelope(
   out: CollisionBody[],
   key: string,
   id: string,
   path: string,
   placement: "internal" | "external" | "mount",
-  shaftId: string,
+  link: LinkInfo,
   plane: RigidFrame3D,
   a: V2 | undefined,
   b: V2 | undefined,
@@ -237,9 +260,62 @@ function addLinkEnvelope(
     isStatic: false,
     charRadius: Math.hypot(hx, LINK_WIDTH / 2),
     mechanismId: id,
-    shaftIds: [shaftId],
+    ...link,
     envelope: makeObb(center, [u, v, plane.w], [hx, LINK_WIDTH / 2, LINK_DEPTH / 2]),
   });
+}
+
+/**
+ * Membri rigidi di un meccanismo planare con i loro perni. `prefix` distingue gli stadi di
+ * `multi_phase_wave` (`<id>:s<n>`).
+ *
+ * Convenzione (manovella a sbalzo): il modello 2D non dice se l'albero prosegue oltre il piano del
+ * meccanismo, quindi tutti i membri sono esentati dall'albero che li aziona. Restano controllati
+ * contro membri non adiacenti, altri meccanismi, altri alberi, ingranaggi e parti.
+ */
+export function planarLinkInfo(
+  kind: PlanarMechanism["kind"],
+  prefix: string,
+  shaftId: string,
+): Record<string, LinkInfo> {
+  const j = (name: string) => `${prefix}:${name}`;
+  const own = [shaftId];
+  const crank: LinkInfo = { rigidId: j("crank"), joints: [j("A")], shaftIds: own };
+  switch (kind) {
+    case "crank_direct":
+      return { crank };
+    case "eccentric":
+      // Il collare abbraccia il disco calettato sull'albero.
+      return { follower: { rigidId: j("follower"), joints: [], shaftIds: own } };
+    case "scotch_yoke":
+      return { crank, slider: { rigidId: j("slider"), joints: [j("A")], shaftIds: own } };
+    case "slider_crank":
+      return {
+        crank,
+        rod: { rigidId: j("rod"), joints: [j("A"), j("B")], shaftIds: own },
+        slider: { rigidId: j("slider"), joints: [j("B")], shaftIds: own },
+      };
+    case "slotted_lever":
+      return { crank, lever: { rigidId: j("lever"), joints: [j("A"), j("P")], shaftIds: own } };
+    case "four_bar": {
+      const coupler: LinkInfo = { rigidId: j("coupler"), joints: [j("A"), j("B")], shaftIds: own };
+      return {
+        crank,
+        coupler,
+        coupler_point: coupler,
+        rocker: { rigidId: j("rocker"), joints: [j("B"), j("G")], shaftIds: own },
+      };
+    }
+  }
+}
+
+/** Camma (calettata sull'albero) e cedente (rotella + braccio), in contatto sul profilo. */
+export function camLinkInfo(mechId: string, shaftId: string): Record<"cam" | "follower", LinkInfo> {
+  const j = (name: string) => `mech:${mechId}:${name}`;
+  return {
+    cam: { rigidId: j("cam"), joints: [j("contact")], shaftIds: [shaftId] },
+    follower: { rigidId: j("follower"), joints: [j("contact"), j("pivot")], shaftIds: [shaftId] },
+  };
 }
 
 function addPlanarEnvelopes(
@@ -255,13 +331,20 @@ function addPlanarEnvelopes(
 ): void {
   const O: V2 = [0, 0];
   const p = pose.points;
+  const links = planarLinkInfo(m.kind, prefix, shaftId);
+  const crank: LinkInfo = links.crank ?? {
+    rigidId: `${prefix}:crank`,
+    joints: [`${prefix}:A`],
+    shaftIds: [shaftId],
+  };
+  const link = (name: string): LinkInfo => links[name] ?? crank;
   if (!pose.closed) {
-    addLinkEnvelope(out, `${prefix}:crank`, id, path, placement, shaftId, plane, O, p.A);
+    addLinkEnvelope(out, `${prefix}:crank`, id, path, placement, crank, plane, O, p.A);
     return;
   }
   switch (m.kind) {
     case "crank_direct":
-      addLinkEnvelope(out, `${prefix}:crank`, id, path, placement, shaftId, plane, O, p.A);
+      addLinkEnvelope(out, `${prefix}:crank`, id, path, placement, crank, plane, O, p.A);
       break;
     case "eccentric":
       if (p.A) {
@@ -274,7 +357,7 @@ function addPlanarEnvelopes(
           isStatic: false,
           charRadius: m.collar_radius,
           mechanismId: id,
-          shaftIds: [shaftId],
+          ...link("follower"),
           envelope: makeCylinder(
             frameToWorld(plane, [p.A[0], p.A[1], 0]),
             plane.w,
@@ -285,7 +368,7 @@ function addPlanarEnvelopes(
       }
       break;
     case "scotch_yoke":
-      addLinkEnvelope(out, `${prefix}:crank`, id, path, placement, shaftId, plane, O, p.A);
+      addLinkEnvelope(out, `${prefix}:crank`, id, path, placement, crank, plane, O, p.A);
       if (p.F) {
         const dLen = Math.hypot(m.direction[0], m.direction[1]) || 1;
         const du = m.direction[0] / dLen;
@@ -301,7 +384,7 @@ function addPlanarEnvelopes(
           isStatic: false,
           charRadius: m.crank_radius * 1.1,
           mechanismId: id,
-          shaftIds: [shaftId],
+          ...link("slider"),
           envelope: makeObb(
             frameToWorld(plane, [p.F[0], p.F[1], 0]),
             [u, v, plane.w],
@@ -311,8 +394,8 @@ function addPlanarEnvelopes(
       }
       break;
     case "slider_crank":
-      addLinkEnvelope(out, `${prefix}:crank`, id, path, placement, shaftId, plane, O, p.A);
-      addLinkEnvelope(out, `${prefix}:rod`, id, path, placement, shaftId, plane, p.A, p.B);
+      addLinkEnvelope(out, `${prefix}:crank`, id, path, placement, crank, plane, O, p.A);
+      addLinkEnvelope(out, `${prefix}:rod`, id, path, placement, link("rod"), plane, p.A, p.B);
       if (p.B) {
         const sx = Math.max(m.crank * 0.8, 4);
         const sy = Math.max(m.crank * 0.5, 4);
@@ -325,7 +408,7 @@ function addPlanarEnvelopes(
           isStatic: false,
           charRadius: Math.hypot(sx, sy) / 2,
           mechanismId: id,
-          shaftIds: [shaftId],
+          ...link("slider"),
           envelope: makeObb(
             frameToWorld(plane, [p.B[0], p.B[1], 0]),
             [plane.u, plane.v, plane.w],
@@ -335,15 +418,45 @@ function addPlanarEnvelopes(
       }
       break;
     case "slotted_lever":
-      addLinkEnvelope(out, `${prefix}:crank`, id, path, placement, shaftId, plane, O, p.A);
-      addLinkEnvelope(out, `${prefix}:lever`, id, path, placement, shaftId, plane, p.P, p.L);
+      addLinkEnvelope(out, `${prefix}:crank`, id, path, placement, crank, plane, O, p.A);
+      addLinkEnvelope(out, `${prefix}:lever`, id, path, placement, link("lever"), plane, p.P, p.L);
       break;
     case "four_bar":
-      addLinkEnvelope(out, `${prefix}:crank`, id, path, placement, shaftId, plane, O, p.A);
-      addLinkEnvelope(out, `${prefix}:coupler`, id, path, placement, shaftId, plane, p.A, p.B);
-      addLinkEnvelope(out, `${prefix}:rocker`, id, path, placement, shaftId, plane, p.G, p.B);
+      addLinkEnvelope(out, `${prefix}:crank`, id, path, placement, crank, plane, O, p.A);
+      addLinkEnvelope(
+        out,
+        `${prefix}:coupler`,
+        id,
+        path,
+        placement,
+        link("coupler"),
+        plane,
+        p.A,
+        p.B,
+      );
+      addLinkEnvelope(
+        out,
+        `${prefix}:rocker`,
+        id,
+        path,
+        placement,
+        link("rocker"),
+        plane,
+        p.G,
+        p.B,
+      );
       if (p.P) {
-        addLinkEnvelope(out, `${prefix}:cpoint`, id, path, placement, shaftId, plane, p.A, p.P);
+        addLinkEnvelope(
+          out,
+          `${prefix}:cpoint`,
+          id,
+          path,
+          placement,
+          link("coupler"),
+          plane,
+          p.A,
+          p.P,
+        );
       }
       break;
   }
@@ -405,6 +518,7 @@ export function collectEnvelopesAt(
           charRadius: geom.gears[0].tipRadius,
           meshPairId: t.id,
           transmissionId: t.id,
+          rigidId: `tx:${t.id}:driver`,
           shaftIds: [driver.id],
           envelope: makeCylinder(c1, plane.axis, geom.gears[0].tipRadius, t.face_width / 2),
         },
@@ -418,6 +532,7 @@ export function collectEnvelopesAt(
           charRadius: geom.gears[1].tipRadius,
           meshPairId: t.id,
           transmissionId: t.id,
+          rigidId: `tx:${t.id}:driven`,
           shaftIds: [driven.id],
           envelope: makeCylinder(c2, plane.axis, geom.gears[1].tipRadius, t.face_width / 2),
         },
@@ -457,6 +572,7 @@ export function collectEnvelopesAt(
           charRadius: tipR,
           meshPairId: t.id,
           transmissionId: t.id,
+          rigidId: `tx:${t.id}:${suffix}`,
           shaftIds: [shaftId],
           envelope: makeCylinder(origin, fromApex, tipR, coneH / 2),
         });
@@ -513,6 +629,7 @@ export function collectEnvelopesAt(
           charRadius: geom.pinion.tipRadius,
           meshPairId: t.id,
           transmissionId: t.id,
+          rigidId: `tx:${t.id}:pinion`,
           shaftIds: [driver.id],
           envelope: makeCylinder(p0, w, geom.pinion.tipRadius, t.face_width / 2),
         },
@@ -526,7 +643,7 @@ export function collectEnvelopesAt(
           charRadius: t.rack_length / 2,
           meshPairId: t.id,
           transmissionId: t.id,
-          shaftIds: [driver.id],
+          rigidId: `tx:${t.id}:rack`,
           envelope: makeObb(
             rackCenter,
             [u, v, w],
@@ -567,7 +684,7 @@ export function collectEnvelopesAt(
         isStatic: true,
         charRadius: camRadius,
         mechanismId: m.id,
-        shaftIds: [m.shaft_id],
+        ...camLinkInfo(m.id, m.shaft_id).cam,
         envelope: makeCylinder(planeFrame.origin, planeFrame.w, camRadius, CAM_DEPTH / 2),
       });
       const pose = solveRadialCam(m, phi);
@@ -583,7 +700,7 @@ export function collectEnvelopesAt(
             isStatic: false,
             charRadius: m.follower.roller_radius,
             mechanismId: m.id,
-            shaftIds: [m.shaft_id],
+            ...camLinkInfo(m.id, m.shaft_id).follower,
             envelope: makeCylinder(fOrigin, planeFrame.w, m.follower.roller_radius, CAM_DEPTH / 2),
           });
         }
@@ -594,7 +711,7 @@ export function collectEnvelopesAt(
             m.id,
             path,
             m.placement,
-            m.shaft_id,
+            camLinkInfo(m.id, m.shaft_id).follower,
             planeFrame,
             m.follower.pivot,
             pose.origin,
@@ -643,25 +760,30 @@ export function collectEnvelopesAt(
 
   // 4. Parti (ESCLUSIVAMENTE tramite partWorldFrame — D017!)
   doc.parts.forEach((p, i) => {
-    if (p.placement === "mount") return; // Il guscio è già gestito tramite wallSlabs + exit_ports.
+    // Le parti `placement: "mount"` sono il supporto stesso (es. il corpo del piedistallo): gli
+    // urti con il guscio sono già verificati tramite `wallSlabs` + `exit_ports`, e confrontarle
+    // con le parti interne segnalerebbe tutto ciò che sta dentro il supporto.
+    if (p.placement === "mount") return;
     const frame = partWorldFrame(doc, graph, p, thetaDeg, { layerStepMm });
     if (!frame) return;
     const { envelope, charRadius } = partEnvelope(frame, p);
     const isStatic = "mount" in p.attach;
-    const shaftIds: string[] = [];
+    let shaftIds: readonly string[] = [];
     let mechanismId: string | undefined;
     let transmissionId: string | undefined;
+    let link: LinkInfo | undefined;
     if ("shaft_id" in p.attach) {
-      shaftIds.push(p.attach.shaft_id);
+      shaftIds = [p.attach.shaft_id];
     } else if ("mechanism_id" in p.attach) {
       mechanismId = p.attach.mechanism_id;
       const m = doc.mechanisms.find((x) => x.id === mechanismId);
-      if (m) shaftIds.push(m.shaft_id);
+      if (m) link = memberLinkInfo(m, p.attach.member);
     } else if ("transmission_id" in p.attach) {
       transmissionId = p.attach.transmission_id;
-      const tx = doc.transmissions.find((x) => x.id === transmissionId);
-      if (tx) shaftIds.push(tx.driver_shaft_id);
+      link = { rigidId: `tx:${transmissionId}:${p.attach.member}`, joints: [] };
     }
+    // Una parte fissata a un membro ne eredita corpo rigido, perni e albero.
+    if (link?.shaftIds) shaftIds = link.shaftIds;
     out.push({
       key: `part:${p.id}`,
       id: p.id,
@@ -673,6 +795,8 @@ export function collectEnvelopesAt(
       mechanismId,
       transmissionId,
       shaftIds: shaftIds.length ? shaftIds : undefined,
+      rigidId: link?.rigidId,
+      joints: link?.joints,
       attachKey: attachKeyOf(p.attach),
       envelope,
     });
@@ -681,21 +805,41 @@ export function collectEnvelopesAt(
   return out;
 }
 
+/** Relazioni del membro `member` del meccanismo `m` (per le parti fissate a quel membro). */
+function memberLinkInfo(m: Automa["mechanisms"][number], member: string): LinkInfo | undefined {
+  if (m.kind === "radial_cam") {
+    return member === "follower" ? camLinkInfo(m.id, m.shaft_id).follower : undefined;
+  }
+  if (m.kind === "multi_phase_wave") {
+    const idx = parseWaveSegmentIndex(member, m.segment_count);
+    if (idx === null) return undefined;
+    const stage = waveStageAsPlanar(m);
+    return planarLinkInfo(stage.kind, `mech:${m.id}:s${idx}`, m.shaft_id)[
+      waveStageOutputMember(m.stage)
+    ];
+  }
+  return planarLinkInfo(m.kind, `mech:${m.id}`, m.shaft_id)[member];
+}
+
 /**
- * Determina se una coppia di inviluppi va esclusa dal controllo di collisione reciproca
- * (stessa entità, coppia di ingranaggi in presa, stesso meccanismo, albero + elemento montato,
- * parte + proprio meccanismo/trasmissione, oppure due parti solidali sullo stesso `attach`).
+ * Determina se una coppia di inviluppi va esclusa dal controllo di collisione reciproca.
+ * Si escludono solo i corpi collegati direttamente:
+ * - pezzi dello stesso corpo rigido (es. biella e suo punto di biella, parte fissata a un membro);
+ * - corpi che condividono un perno o un contatto (membri adiacenti, camma e cedente);
+ * - ingranaggi in presa (stessa coppia) e albero con ciò che vi è calettato;
+ * - parti sullo stesso `attach` e parti fisse sul supporto tra loro.
+ * Tutto il resto, anche membri non adiacenti dello stesso meccanismo o stadi diversi di un'onda,
+ * viene controllato.
  */
 export function shouldSkipPair(a: CollisionBody, b: CollisionBody): boolean {
-  if (a.key === b.key || a.path === b.path) return true;
+  if (a.key === b.key) return true;
   if (a.isStatic && b.isStatic && a.attachKey === "mount" && b.attachKey === "mount") return true;
   if (a.meshPairId && a.meshPairId === b.meshPairId) return true;
-  if (a.mechanismId && a.mechanismId === b.mechanismId) return true;
-  if (a.transmissionId && a.transmissionId === b.transmissionId) return true;
+  if (a.rigidId && a.rigidId === b.rigidId) return true;
+  if (a.joints && b.joints && a.joints.some((j) => b.joints?.includes(j))) return true;
   if (a.attachKey && b.attachKey && a.attachKey === b.attachKey) return true;
-  // Albero + qualunque elemento montato su quell'albero
+  // Albero + elemento calettato su quell'albero
   if (a.category === "shaft" && b.shaftIds?.includes(a.id)) return true;
   if (b.category === "shaft" && a.shaftIds?.includes(b.id)) return true;
-  // Due meccanismi o trasmissioni statiche sullo stesso albero a quota distinta sono comunque controllati!
   return false;
 }
