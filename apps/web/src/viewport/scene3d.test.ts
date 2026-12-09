@@ -4,7 +4,12 @@ import { analyzeProject, DEFAULT_LAYER_STEP_MM } from "@da/core";
 import type { Automa } from "@da/schema";
 import { describe, expect, it } from "vitest";
 import { handleAnalysisRequest } from "../project/analysis.worker";
-import { buildScene3D, createScene3DCache, sceneBounds3D } from "./scene3d";
+import {
+  buildScene3D,
+  createScene3DCache,
+  curvedSilhouetteLocalSegments,
+  sceneBounds3D,
+} from "./scene3d";
 
 const loadFixture = (name: string): Automa =>
   JSON.parse(
@@ -113,6 +118,52 @@ describe("scene3d (scene graph 3D puro + D017)", () => {
     expect(at180.map((i) => [i.key, i.geometryKey])).toEqual(
       at0.map((i) => [i.key, i.geometryKey]),
     );
+  });
+
+  it("calcola le due generatrici di silhouette ortografica per cilindri e tronchi di cono", () => {
+    const idFrame = {
+      origin: [0, 0, 0] as const,
+      u: [1, 0, 0] as const,
+      v: [0, 1, 0] as const,
+      w: [0, 0, 1] as const,
+    };
+
+    // Cilindro visto lungo +X → generatrici a y = ±r
+    const cyl = curvedSilhouetteLocalSegments(
+      { type: "cylinder", radius: 5, height: 20 },
+      idFrame,
+      [1, 0, 0],
+    );
+    expect(cyl).toHaveLength(12);
+    expect(cyl[0]).toBeCloseTo(0, 6);
+    expect(Math.abs(cyl[1] ?? Number.NaN)).toBeCloseTo(5, 6);
+    expect(cyl[2]).toBeCloseTo(-10, 6);
+    expect(cyl[5]).toBeCloseTo(10, 6);
+    expect((cyl[1] ?? Number.NaN) + (cyl[7] ?? Number.NaN)).toBeCloseTo(0, 6);
+
+    // Vista coassiale lungo +Z → nessuna generatrice laterale
+    expect(
+      curvedSilhouetteLocalSegments(
+        { type: "cylinder", radius: 5, height: 20 },
+        idFrame,
+        [0, 0, 1],
+      ),
+    ).toEqual([]);
+
+    // Tronco di cono visto perpendicolarmente all'asse → raggio rBottom a -h/2, rTop a +h/2
+    const frustum = curvedSilhouetteLocalSegments(
+      { type: "frustum", radiusBottom: 12, radiusTop: 4, height: 10 },
+      idFrame,
+      [1, 0, 0],
+    );
+    expect(frustum).toHaveLength(12);
+    expect(Math.hypot(frustum[0] ?? Number.NaN, frustum[1] ?? Number.NaN)).toBeCloseTo(12, 6);
+    expect(Math.hypot(frustum[3] ?? Number.NaN, frustum[4] ?? Number.NaN)).toBeCloseTo(4, 6);
+
+    // Non-curve → vuoto
+    expect(
+      curvedSilhouetteLocalSegments({ type: "box", size: [10, 10, 10] }, idFrame, [1, 0, 0]),
+    ).toEqual([]);
   });
 });
 

@@ -9,16 +9,25 @@
  * cambia solo la `Matrix4` di posa (nessuna ricostruzione GPU durante scrub o play).
  */
 import type { Settings } from "@da/schema";
-import { type ThreeEvent, useThree } from "@react-three/fiber";
+import { type ThreeEvent, useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
 import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeometry.js";
 import type { Path } from "../project/paths";
-import type { ItemGeometry3D, SceneItem3D } from "./scene3d";
+import { curvedSilhouetteLocalSegments, type ItemGeometry3D, type SceneItem3D } from "./scene3d";
 
 type ViewportSettings = Settings["viewport"];
+
+/**
+ * Lati della mesh di cilindri e tronchi di cono. Con 24 lati l'angolo fra facce adiacenti è 15°:
+ * finché `edge_threshold_deg` resta sopra questo valore `EdgesGeometry` non disegna gli spigoli
+ * delle facce laterali e il contorno lo dà solo la silhouette analitica
+ * (`curvedSilhouetteLocalSegments`), che sta sul raggio esatto (sopra o appena fuori dalle facce).
+ * Con una soglia ≤ 15° compaiono anche le generatrici della mesh.
+ */
+const CURVED_RADIAL_SEGMENTS = 24;
 
 function buildBufferGeometry(g: ItemGeometry3D): THREE.BufferGeometry {
   switch (g.type) {
@@ -29,12 +38,17 @@ function buildBufferGeometry(g: ItemGeometry3D): THREE.BufferGeometry {
       return geo;
     }
     case "cylinder": {
-      const geo = new THREE.CylinderGeometry(g.radius, g.radius, g.height, 24);
+      const geo = new THREE.CylinderGeometry(g.radius, g.radius, g.height, CURVED_RADIAL_SEGMENTS);
       geo.rotateX(Math.PI / 2);
       return geo;
     }
     case "frustum": {
-      const geo = new THREE.CylinderGeometry(g.radiusTop, g.radiusBottom, g.height, 24);
+      const geo = new THREE.CylinderGeometry(
+        g.radiusTop,
+        g.radiusBottom,
+        g.height,
+        CURVED_RADIAL_SEGMENTS,
+      );
       geo.rotateX(Math.PI / 2);
       return geo;
     }
@@ -88,6 +102,11 @@ export function LineArtObject({
   const { size, invalidate } = useThree();
   const geomRef = useRef(item.geometry);
   geomRef.current = item.geometry;
+  const frameRef = useRef(item.frame);
+  frameRef.current = item.frame;
+  const isCurved = item.geometry.type === "cylinder" || item.geometry.type === "frustum";
+  const viewDirVec = useMemo(() => new THREE.Vector3(), []);
+  const lastViewRef = useRef<{ dx: number; dy: number; dz: number; key: string } | null>(null);
 
   const matrix = useMemo(() => {
     const m = new THREE.Matrix4().makeBasis(
@@ -193,6 +212,75 @@ export function LineArtObject({
     [hiddenLines],
   );
 
+  // Pass di silhouette/contorno per cilindri e tronchi di cono (docs/architecture.md §4):
+  // condivide i materiali di visibleLines/hiddenLines così rispetta tutti gli stili D010.
+  const silGeom = useMemo(() => {
+    if (!isCurved) return null;
+    const g = new LineSegmentsGeometry();
+    g.setPositions([0, 0, 0, 0, 0, 0]);
+    return g;
+  }, [isCurved]);
+  useEffect(() => () => silGeom?.dispose(), [silGeom]);
+
+  const silVisibleLines = useMemo(() => {
+    if (!silGeom) return null;
+    const obj = new LineSegments2(silGeom, visibleLines.material);
+    obj.renderOrder = 1;
+    obj.visible = false;
+    return obj;
+  }, [silGeom, visibleLines]);
+
+  const silHiddenLines = useMemo(() => {
+    if (!silGeom || !hiddenLines) return null;
+    const obj = new LineSegments2(silGeom, hiddenLines.material);
+    obj.renderOrder = 2;
+    obj.visible = false;
+    return obj;
+  }, [silGeom, hiddenLines]);
+
+  // Quando la geometria o i materiali cambiano, forza il ricalcolo della silhouette al prossimo frame.
+  useEffect(() => {
+    void item.geometryKey;
+    void silVisibleLines;
+    void silHiddenLines;
+    lastViewRef.current = null;
+  }, [item.geometryKey, silVisibleLines, silHiddenLines]);
+
+  useFrame(({ camera }) => {
+    if (!isCurved || !silGeom || !silVisibleLines) return;
+    camera.getWorldDirection(viewDirVec);
+    const f = frameRef.current;
+    const dx = viewDirVec.x * f.u[0] + viewDirVec.y * f.u[1] + viewDirVec.z * f.u[2];
+    const dy = viewDirVec.x * f.v[0] + viewDirVec.y * f.v[1] + viewDirVec.z * f.v[2];
+    const dz = viewDirVec.x * f.w[0] + viewDirVec.y * f.w[1] + viewDirVec.z * f.w[2];
+    const prev = lastViewRef.current;
+    if (
+      prev &&
+      prev.key === item.geometryKey &&
+      Math.abs(dx - prev.dx) + Math.abs(dy - prev.dy) + Math.abs(dz - prev.dz) < 1e-4
+    ) {
+      return;
+    }
+    lastViewRef.current = { dx, dy, dz, key: item.geometryKey };
+    const segs = curvedSilhouetteLocalSegments(geomRef.current, f, [
+      viewDirVec.x,
+      viewDirVec.y,
+      viewDirVec.z,
+    ]);
+    if (segs.length === 0) {
+      silVisibleLines.visible = false;
+      if (silHiddenLines) silHiddenLines.visible = false;
+      return;
+    }
+    silGeom.setPositions(segs);
+    silVisibleLines.visible = true;
+    if (visibleLines.material.dashed) silVisibleLines.computeLineDistances();
+    if (silHiddenLines) {
+      silHiddenLines.visible = true;
+      if (hiddenLines?.material.dashed) silHiddenLines.computeLineDistances();
+    }
+  });
+
   // Aggiorna la risoluzione dei LineMaterial sul resize senza ricrearli.
   useEffect(() => {
     const w = Math.max(1, size.width);
@@ -225,6 +313,8 @@ export function LineArtObject({
       </mesh>
       <primitive object={visibleLines} />
       {hiddenLines && <primitive object={hiddenLines} />}
+      {silVisibleLines && <primitive object={silVisibleLines} />}
+      {silHiddenLines && <primitive object={silHiddenLines} />}
     </group>
   );
 }

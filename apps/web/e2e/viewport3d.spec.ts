@@ -2,7 +2,12 @@ import { readFileSync } from "node:fs";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 
 const FIXTURES_DIR = new URL("../../../fixtures/", import.meta.url);
-const SNAPSHOT_OPTS = { animations: "disabled" as const, maxDiffPixelRatio: 0.02 };
+// Soglia stretta (0.4%) sul solo canvas WebGL: evita falsi negativi quando il modello
+// occupa una piccola area su sfondo bianco, senza dipendere dal rendering dei font HTML.
+const SNAPSHOT_OPTS = { animations: "disabled" as const, maxDiffPixelRatio: 0.004 };
+// Finestra più grande per le baseline: con la sola viewport 3D il canvas resta abbastanza ampio
+// da far vedere silhouette, tratteggi e denti delle ruote.
+const BASELINE_VIEWPORT = { width: 1600, height: 1000 };
 
 async function withoutFilePickers(page: Page) {
   await page.addInitScript(() => {
@@ -16,6 +21,22 @@ async function waitRendered(vp: Locator) {
   await expect
     .poll(async () => Number((await vp.getAttribute("data-render-frames")) ?? "0"))
     .toBeGreaterThan(0);
+}
+
+/**
+ * Nasconde la vista 2D così la viewport 3D occupa tutta la larghezza, e attende che il canvas
+ * ridimensionato sia stato ridisegnato. Idempotente: se la 2D è già nascosta non fa nulla.
+ */
+async function show3DOnly(page: Page) {
+  const toggle2D = page.getByTestId("toggle-2d");
+  if ((await toggle2D.getAttribute("aria-pressed")) !== "true") return;
+  const vp = page.getByTestId("viewport-3d");
+  const framesBefore = Number((await vp.getAttribute("data-render-frames")) ?? "0");
+  await toggle2D.click();
+  await expect(page.getByTestId("plane-view")).toBeHidden();
+  await expect
+    .poll(async () => Number((await vp.getAttribute("data-render-frames")) ?? "0"))
+    .toBeGreaterThan(framesBefore);
 }
 
 async function openExample(page: Page) {
@@ -74,7 +95,9 @@ test.describe("viewport 3D e layout affiancato 2D + 3D (M3)", () => {
   test("baseline visive dei 4 stili spigoli nascosti (D010), Home, Zone ed Esploso", async ({
     page,
   }) => {
+    await page.setViewportSize(BASELINE_VIEWPORT);
     await openExample(page);
+    await show3DOnly(page);
     const vp = page.getByTestId("viewport-3d");
     await expect(vp).toHaveAttribute("data-hidden-edges", "dashed_translucent");
     await expect(vp).toHaveAttribute("data-explode", "0.00");
@@ -96,11 +119,15 @@ test.describe("viewport 3D e layout affiancato 2D + 3D (M3)", () => {
       }
       await expect(vp).toHaveAttribute("data-hidden-edges", style);
       await expect(page.getByTestId("viewport-hidden-style")).toHaveText(label);
-      await expect.soft(vp).toHaveScreenshot(`viewport3d-${style}.png`, SNAPSHOT_OPTS);
+      await expect
+        .soft(vp.locator("canvas"))
+        .toHaveScreenshot(`viewport3d-${style}.png`, SNAPSHOT_OPTS);
     }
 
-    // Ripristina lo stile di default per il resto del test
+    // Ripristina lo stile di default e verifica che soglia spigoli ed esploso predefinito siano esposti
     await page.getByTestId("open-settings").click();
+    await expect(page.getByTestId("setting-edge_threshold_deg")).toBeVisible();
+    await expect(page.getByTestId("setting-explode_default")).toBeVisible();
     await page.getByTestId("hidden-edges").click();
     await page.getByTestId("hidden-edges-dashed_translucent").click();
     await page.keyboard.press("Escape");
@@ -121,22 +148,26 @@ test.describe("viewport 3D e layout affiancato 2D + 3D (M3)", () => {
     }
     const explodeVal = Number((await vp.getAttribute("data-explode")) ?? "0");
     expect(explodeVal).toBeGreaterThan(0);
-    await expect.soft(vp).toHaveScreenshot("viewport3d-exploded.png", SNAPSHOT_OPTS);
+    await expect
+      .soft(vp.locator("canvas"))
+      .toHaveScreenshot("viewport3d-exploded.png", SNAPSHOT_OPTS);
 
     // Pulsante Home isometrica
     await page.getByTestId("viewport-home").click();
     await expect(vp.locator("canvas")).toBeVisible();
   });
 
-  test("baseline visive di coniche e dei 3 benchmark M3 in 3D senza errori", async ({ page }) => {
+  test("baseline visive di coniche e dei 4 benchmark in 3D senza errori", async ({ page }) => {
     const errors: string[] = [];
     page.on("pageerror", (err) => errors.push(err.message));
 
     await withoutFilePickers(page);
+    await page.setViewportSize(BASELINE_VIEWPORT);
     await page.goto("/");
 
     const files = [
       "wall_bevel_and_linkages.automa.json",
+      "benchmark_woodpecker.automa.json",
       "benchmark_koi_wave.automa.json",
       "benchmark_dino_walk.automa.json",
       "benchmark_hand_crank_bird.automa.json",
@@ -144,12 +175,56 @@ test.describe("viewport 3D e layout affiancato 2D + 3D (M3)", () => {
 
     for (const file of files) {
       await openFixture(page, file);
+      await show3DOnly(page);
       const vp = page.getByTestId("viewport-3d");
       const base = file.replace(".automa.json", "");
-      await expect.soft(vp).toHaveScreenshot(`viewport3d-${base}.png`, SNAPSHOT_OPTS);
+      await expect
+        .soft(vp.locator("canvas"))
+        .toHaveScreenshot(`viewport3d-${base}.png`, SNAPSHOT_OPTS);
     }
 
     expect(errors).toEqual([]);
+  });
+
+  test("soglia spigoli ed esploso predefinito delle Impostazioni agiscono sulla viewport 3D", async ({
+    page,
+  }) => {
+    await openExample(page);
+    const vp = page.getByTestId("viewport-3d");
+    await expect(vp).toHaveAttribute("data-edge-threshold", "20");
+    await expect(vp).toHaveAttribute("data-explode", "0.00");
+
+    await page.getByTestId("open-settings").click();
+
+    // Soglia fuori intervallo (1–90°): rifiutata, il valore resta quello precedente
+    const threshold = page.getByTestId("setting-edge_threshold_deg");
+    await threshold.fill("120");
+    await threshold.press("Enter");
+    await expect(threshold).toHaveValue("20");
+    await expect(vp).toHaveAttribute("data-edge-threshold", "20");
+
+    // Soglia valida: la viewport ricalcola gli spigoli e torna a disegnare
+    const framesBefore = Number((await vp.getAttribute("data-render-frames")) ?? "0");
+    await threshold.fill("45");
+    await threshold.press("Enter");
+    await expect(vp).toHaveAttribute("data-edge-threshold", "45");
+    await expect
+      .poll(async () => Number((await vp.getAttribute("data-render-frames")) ?? "0"))
+      .toBeGreaterThan(framesBefore);
+
+    // Esploso predefinito: due passi da tastiera (0,05 ciascuno) riallineano lo slider della viewport
+    const explodeThumb = page.getByTestId("setting-explode_default").getByRole("slider");
+    await explodeThumb.focus();
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("ArrowRight");
+    await expect(explodeThumb).toHaveAttribute("aria-valuenow", "0.1");
+    await page.keyboard.press("Escape");
+    await expect(vp).toHaveAttribute("data-explode", "0.10");
+
+    // Le Impostazioni sono persistite: dopo il ricaricamento la viewport parte già esplosa
+    await openExample(page);
+    await expect(vp).toHaveAttribute("data-edge-threshold", "45");
+    await expect(vp).toHaveAttribute("data-explode", "0.10");
   });
 
   test("menu a tendina Esempi apre direttamente un benchmark in 3D", async ({ page }) => {

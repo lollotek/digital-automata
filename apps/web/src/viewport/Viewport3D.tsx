@@ -190,6 +190,7 @@ export function Viewport3D({ report }: { report: ProjectReport }) {
       aria-label="Viewport 3D"
       data-testid="viewport-3d"
       data-hidden-edges={viewport.hidden_edges}
+      data-edge-threshold={viewport.edge_threshold_deg}
       data-explode={explode.toFixed(2)}
     >
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-rule px-3 py-1.5 text-xs">
@@ -217,7 +218,7 @@ export function Viewport3D({ report }: { report: ProjectReport }) {
           </Button>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
           <div className="flex items-center gap-2 text-ink-soft">
             <span>Esploso</span>
             <Slider
