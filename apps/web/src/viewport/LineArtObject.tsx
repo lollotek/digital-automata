@@ -20,6 +20,15 @@ import { curvedSilhouetteLocalSegments, type ItemGeometry3D, type SceneItem3D } 
 
 type ViewportSettings = Settings["viewport"];
 
+/**
+ * Lati della mesh di cilindri e tronchi di cono. Con 24 lati l'angolo fra facce adiacenti è 15°:
+ * finché `edge_threshold_deg` resta sopra questo valore `EdgesGeometry` non disegna gli spigoli
+ * delle facce laterali e il contorno lo dà solo la silhouette analitica
+ * (`curvedSilhouetteLocalSegments`), che sta sul raggio esatto (sopra o appena fuori dalle facce).
+ * Con una soglia ≤ 15° compaiono anche le generatrici della mesh.
+ */
+const CURVED_RADIAL_SEGMENTS = 24;
+
 function buildBufferGeometry(g: ItemGeometry3D): THREE.BufferGeometry {
   switch (g.type) {
     case "box": {
@@ -29,12 +38,17 @@ function buildBufferGeometry(g: ItemGeometry3D): THREE.BufferGeometry {
       return geo;
     }
     case "cylinder": {
-      const geo = new THREE.CylinderGeometry(g.radius, g.radius, g.height, 24);
+      const geo = new THREE.CylinderGeometry(g.radius, g.radius, g.height, CURVED_RADIAL_SEGMENTS);
       geo.rotateX(Math.PI / 2);
       return geo;
     }
     case "frustum": {
-      const geo = new THREE.CylinderGeometry(g.radiusTop, g.radiusBottom, g.height, 24);
+      const geo = new THREE.CylinderGeometry(
+        g.radiusTop,
+        g.radiusBottom,
+        g.height,
+        CURVED_RADIAL_SEGMENTS,
+      );
       geo.rotateX(Math.PI / 2);
       return geo;
     }

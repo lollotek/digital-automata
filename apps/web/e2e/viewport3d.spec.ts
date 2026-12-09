@@ -136,7 +136,7 @@ test.describe("viewport 3D e layout affiancato 2D + 3D (M3)", () => {
     await expect(vp.locator("canvas")).toBeVisible();
   });
 
-  test("baseline visive di coniche e dei 4 benchmark M3 in 3D senza errori", async ({ page }) => {
+  test("baseline visive di coniche e dei 4 benchmark in 3D senza errori", async ({ page }) => {
     const errors: string[] = [];
     page.on("pageerror", (err) => errors.push(err.message));
 
@@ -161,6 +161,47 @@ test.describe("viewport 3D e layout affiancato 2D + 3D (M3)", () => {
     }
 
     expect(errors).toEqual([]);
+  });
+
+  test("soglia spigoli ed esploso predefinito delle Impostazioni agiscono sulla viewport 3D", async ({
+    page,
+  }) => {
+    await openExample(page);
+    const vp = page.getByTestId("viewport-3d");
+    await expect(vp).toHaveAttribute("data-edge-threshold", "20");
+    await expect(vp).toHaveAttribute("data-explode", "0.00");
+
+    await page.getByTestId("open-settings").click();
+
+    // Soglia fuori intervallo (1–90°): rifiutata, il valore resta quello precedente
+    const threshold = page.getByTestId("setting-edge_threshold_deg");
+    await threshold.fill("120");
+    await threshold.press("Enter");
+    await expect(threshold).toHaveValue("20");
+    await expect(vp).toHaveAttribute("data-edge-threshold", "20");
+
+    // Soglia valida: la viewport ricalcola gli spigoli e torna a disegnare
+    const framesBefore = Number((await vp.getAttribute("data-render-frames")) ?? "0");
+    await threshold.fill("45");
+    await threshold.press("Enter");
+    await expect(vp).toHaveAttribute("data-edge-threshold", "45");
+    await expect
+      .poll(async () => Number((await vp.getAttribute("data-render-frames")) ?? "0"))
+      .toBeGreaterThan(framesBefore);
+
+    // Esploso predefinito: due passi da tastiera (0,05 ciascuno) riallineano lo slider della viewport
+    const explodeThumb = page.getByTestId("setting-explode_default").getByRole("slider");
+    await explodeThumb.focus();
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("ArrowRight");
+    await expect(explodeThumb).toHaveAttribute("aria-valuenow", "0.1");
+    await page.keyboard.press("Escape");
+    await expect(vp).toHaveAttribute("data-explode", "0.10");
+
+    // Le Impostazioni sono persistite: dopo il ricaricamento la viewport parte già esplosa
+    await openExample(page);
+    await expect(vp).toHaveAttribute("data-edge-threshold", "45");
+    await expect(vp).toHaveAttribute("data-explode", "0.10");
   });
 
   test("menu a tendina Esempi apre direttamente un benchmark in 3D", async ({ page }) => {

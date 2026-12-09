@@ -1,6 +1,6 @@
 import { type HiddenEdgeStyle, type Settings, Settings as SettingsSchema } from "@da/schema";
 import { Settings2 } from "lucide-react";
-import { type ChangeEvent, useId, useRef } from "react";
+import { type ChangeEvent, useEffect, useId, useRef, useState } from "react";
 import { NumberField } from "@/components/NumberField";
 import { Button } from "@/components/ui/button";
 import {
@@ -79,6 +79,32 @@ function Row({
       </Label>
       {children}
     </div>
+  );
+}
+
+/**
+ * Slider che mostra una bozza durante il trascinamento e salva le Impostazioni solo al rilascio
+ * (o a ogni passo da tastiera), invece di persistere a ogni tick di `onValueChange`.
+ */
+function CommitSlider({
+  value,
+  onCommit,
+  ...props
+}: Omit<React.ComponentProps<typeof Slider>, "value" | "onValueChange" | "onValueCommit"> & {
+  value: number;
+  onCommit: (v: number) => void;
+}) {
+  const [draft, setDraft] = useState(value);
+  useEffect(() => setDraft(value), [value]);
+  return (
+    <Slider
+      {...props}
+      value={[draft]}
+      onValueChange={([v]) => setDraft(v ?? value)}
+      onValueCommit={([v]) => {
+        if (v !== undefined && v !== value) onCommit(v);
+      }}
+    />
   );
 }
 
@@ -200,15 +226,15 @@ export function SettingsDialog() {
               label={`Esploso predefinito (${Math.round(vp.explode_default * 100)}%)`}
               htmlFor={`${id}-explode`}
             >
-              <Slider
+              <CommitSlider
                 id={`${id}-explode`}
                 min={0}
                 max={1}
                 step={0.05}
-                value={[vp.explode_default]}
-                onValueChange={([v]) =>
+                value={vp.explode_default}
+                onCommit={(v) =>
                   update((s) => {
-                    s.viewport.explode_default = v ?? 0;
+                    s.viewport.explode_default = v;
                   })
                 }
                 data-testid="setting-explode_default"
