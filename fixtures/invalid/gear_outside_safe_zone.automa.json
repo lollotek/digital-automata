@@ -1,0 +1,85 @@
+{
+  "schema_version": "0.6.0",
+  "meta": {
+    "name": "negative_gear_outside_safe_zone",
+    "created_at": "2026-12-09",
+    "notes": "Fixture negativo M4: ruota cilindrica condotta che esce superiormente dalla safe_zone"
+  },
+  "world": {
+    "gravity": { "direction": [0.0, 0.0, -1.0], "magnitude_mm_s2": 9810.0 }
+  },
+  "mount": {
+    "kind": "pedestal",
+    "size": [140.0, 100.0, 65.0],
+    "safe_zone": { "min": [-62.0, -42.0, 5.0], "max": [62.0, 42.0, 55.0] },
+    "forbidden_zones": [],
+    "exit_ports": []
+  },
+  "timeline": {
+    "master_shaft_id": "shaft_main",
+    "base_step_deg": 5.0
+  },
+  "tolerances": {
+    "global": {
+      "running_clearance_radial": 0.2,
+      "running_clearance_axial": 0.3,
+      "sliding_clearance_radial": 0.15,
+      "press_fit_radial": -0.1,
+      "panel_slot_clearance": 0.12,
+      "gear_backlash_circular": 0.15
+    },
+    "overrides": []
+  },
+  "fasteners": { "printable_retainers": [] },
+  "calibration_tests": [],
+  "drives": [
+    {
+      "id": "drive_motor",
+      "kind": "motor",
+      "shaft_id": "shaft_main",
+      "shaft_end": "min",
+      "rpm": 12.0,
+      "direction": "ccw"
+    }
+  ],
+  "shafts": [
+    {
+      "id": "shaft_main",
+      "position": [0.0, 0.0, 20.0],
+      "axis": [1.0, 0.0, 0.0],
+      "span": [-50.0, 50.0],
+      "diameter": 6.0,
+      "material": "steel_rod",
+      "placement": "internal"
+    },
+    {
+      "id": "shaft_upper",
+      "position": [0.0, 0.0, 50.0],
+      "axis": [1.0, 0.0, 0.0],
+      "span": [-40.0, 40.0],
+      "diameter": 6.0,
+      "material": "steel_rod",
+      "placement": "internal"
+    }
+  ],
+  "transmissions": [
+    {
+      "id": "gear_too_tall",
+      "kind": "spur_pair",
+      "driver_shaft_id": "shaft_main",
+      "driven_shaft_id": "shaft_upper",
+      "axial_position": 0.0,
+      "design_mode": "from_teeth",
+      "module": 1.0,
+      "teeth_driver": 20,
+      "teeth_driven": 40,
+      "profile_shift_driver": 0.0,
+      "profile_shift_driven": 0.0,
+      "pressure_angle_deg": 20.0,
+      "face_width": 6.0
+    }
+  ],
+  "mechanisms": [],
+  "motions": [],
+  "parts": []
+}

@@ -13,10 +13,10 @@
   },
   "mount": {
     "kind": "wall",
-    "size": [200.0, 80.0, 160.0],
+    "size": [200.0, 96.0, 160.0],
     "safe_zone": {
       "min": [-90.0, 5.0, -70.0],
-      "max": [90.0, 75.0, 70.0]
+      "max": [90.0, 90.0, 70.0]
     },
     "forbidden_zones": [],
     "exit_ports": [
@@ -24,8 +24,8 @@
         "id": "port_front_wing",
         "mode": "translucent",
         "shape": "box",
-        "size": [60.0, 12.0, 60.0],
-        "position": [55.0, 80.0, 0.0],
+        "size": [60.0, 60.0, 16.0],
+        "position": [55.0, 96.0, 0.0],
         "axis": [0.0, 1.0, 0.0]
       }
     ]
@@ -81,7 +81,7 @@
       "id": "shaft_vertical",
       "position": [0.0, 35.0, 0.0],
       "axis": [0.0, 0.0, 1.0],
-      "span": [0.0, 65.0],
+      "span": [8.0, 65.0],
       "diameter": 6.0,
       "material": "steel_rod",
       "placement": "internal"
@@ -114,7 +114,7 @@
       "kind": "spur_pair",
       "driver_shaft_id": "shaft_input",
       "driven_shaft_id": "shaft_shifted",
-      "axial_position": 10.0,
+      "axial_position": 24.0,
       "design_mode": "from_center_distance",
       "module": 1.5,
       "teeth_driver": 15,
@@ -130,7 +130,7 @@
       "id": "crank_wheel",
       "kind": "crank_direct",
       "enabled": true,
-      "placement": "external",
+      "placement": "internal",
       "shaft_id": "shaft_input",
       "axial_position": -60.0,
       "u_axis": [0.0, 1.0, 0.0],
@@ -193,7 +193,7 @@
       "id": "wing_4bar",
       "kind": "four_bar",
       "enabled": true,
-      "placement": "external",
+      "placement": "internal",
       "shaft_id": "shaft_input",
       "axial_position": 55.0,
       "u_axis": [0.0, 1.0, 0.0],
@@ -261,7 +261,7 @@
         "shape": "box",
         "size": [12.0, 30.0, 12.0],
         "anchor": "center",
-        "offset": [0.0, 0.0, 0.0]
+        "offset": [45.0, 45.0, 0.0]
       },
       "imported_mesh": null,
       "fabrication": {
@@ -282,7 +282,7 @@
       "joint_type": "fixed",
       "proxy": {
         "shape": "box",
-        "size": [200.0, 80.0, 160.0],
+        "size": [200.0, 96.0, 160.0],
         "anchor": "min_corner",
         "offset": [-100.0, 0.0, -80.0]
       },

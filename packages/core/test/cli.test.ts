@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -54,6 +54,31 @@ describe("CLI `pnpm validate`", () => {
       const [report] = JSON.parse(inv.stdout) as { valid: boolean; issues: unknown[] }[];
       expect(report?.valid).toBe(false);
       expect(report?.issues.length).toBeGreaterThan(0);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("scrive automa.report.json con --report e segnala i fixture negativi con exit 1", () => {
+    const dir = mkdtempSync(join(tmpdir(), "da-cli-report-"));
+    try {
+      const outPath = join(dir, "automa.report.json");
+      const res = runCli([
+        "fixtures/invalid/rod_outside_exit_port.automa.json",
+        "--report",
+        outPath,
+      ]);
+      expect(res.status).toBe(1);
+      const written = JSON.parse(readFileSync(outPath, "utf8")) as {
+        report_version: number;
+        valid: boolean;
+        summary: { volume_violations: number };
+        issues: { code: string; theta_deg?: number }[];
+      };
+      expect(written.report_version).toBe(1);
+      expect(written.valid).toBe(false);
+      expect(written.summary.volume_violations).toBeGreaterThan(0);
+      expect(written.issues.some((i) => i.code === "exit_port_violation")).toBe(true);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

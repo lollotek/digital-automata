@@ -2,6 +2,7 @@
  * Apri e salva con la File System Access API (Chromium, architecture.md); altrove si
  * ripiega su `<input type="file">` e sul download.
  */
+import { buildReportJson, type ProjectReport } from "@da/core";
 import {
   type ParseResult,
   type ProjectDoc,
@@ -100,4 +101,41 @@ export async function saveProjectFile(
   // Revoca differita: alcuni browser avviano il download dopo il clic.
   setTimeout(() => URL.revokeObjectURL(url), 1000);
   return { name, handle: null };
+}
+
+/**
+ * Esporta il report calcolato come `automa.report.json` (docs/schema_json.md §5 e §7).
+ * Restituisce il nome del file salvato, oppure `null` se l'utente annulla.
+ */
+export async function exportReportFile(report: ProjectReport): Promise<string | null> {
+  const payload = buildReportJson(report);
+  const text = `${JSON.stringify(payload, null, 2)}\n`;
+  const rawName = report.data?.meta.name ?? "automa";
+  const safeName = rawName.replace(/[^a-zA-Z0-9._-]+/g, "_") || "automa";
+  const suggestedName = `${safeName}.report.json`;
+  const show = picker().showSaveFilePicker;
+  if (show) {
+    try {
+      const handle = await show({
+        types: [
+          { description: "Report Digital Automata", accept: { "application/json": [".json"] } },
+        ],
+        suggestedName,
+      });
+      const writable = await handle.createWritable();
+      await writable.write(text);
+      await writable.close();
+      return handle.name;
+    } catch (e) {
+      if (isAbort(e)) return null;
+      throw e;
+    }
+  }
+  const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = suggestedName;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  return suggestedName;
 }

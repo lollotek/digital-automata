@@ -84,7 +84,7 @@
       "id": "shaft_main",
       "position": [0.0, 0.0, 24.0],
       "axis": [1.0, 0.0, 0.0],
-      "span": [-82.0, 74.0],
+      "span": [-82.0, 68.0],
       "diameter": 6.0,
       "material": "steel_rod",
       "placement": "internal"
@@ -176,7 +176,7 @@
         "shape": "box",
         "size": [26.0, 46.0, 26.0],
         "anchor": "center",
-        "offset": [0.0, 16.0, 108.0]
+        "offset": [0.0, 19.0, 106.0]
       },
       "imported_mesh": null,
       "fabrication": { "process": "fdm", "exports": ["stl", "blender"] },

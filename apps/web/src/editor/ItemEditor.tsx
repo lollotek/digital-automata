@@ -10,6 +10,7 @@ import { defaultFor, schemaAt, unwrap } from "../project/schemaForm";
 import { useProject } from "../project/store";
 import { DerivedPanel } from "./DerivedPanel";
 import { itemTitle, SECTIONS } from "./labels";
+import { MeshImportField } from "./MeshImportField";
 import { SchemaField } from "./SchemaField";
 
 export function ItemEditor({ doc, report }: { doc: ProjectDoc; report: ProjectReport | null }) {
@@ -73,6 +74,20 @@ export function ItemEditor({ doc, report }: { doc: ProjectDoc; report: ProjectRe
         </p>
       ))}
       {report && <DerivedPanel doc={doc} report={report} path={path} onEdit={edit} />}
+      {section.key === "parts" &&
+        typeof value === "object" &&
+        value !== null &&
+        typeof (value as { id?: unknown }).id === "string" && (
+          <MeshImportField
+            partId={(value as { id: string }).id}
+            path={path}
+            value={
+              (value as { imported_mesh?: { source_path: string; scale_to_proxy: boolean } | null })
+                .imported_mesh
+            }
+            onEdit={edit}
+          />
+        )}
       {value === undefined ? (
         <Button
           variant="outline"

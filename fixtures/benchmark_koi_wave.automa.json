@@ -68,7 +68,7 @@
       "id": "shaft_main",
       "position": [0.0, -25.0, 22.0],
       "axis": [1.0, 0.0, 0.0],
-      "span": [-82.0, 74.0],
+      "span": [-82.0, 68.0],
       "diameter": 6.0,
       "material": "steel_rod",
       "placement": "internal"

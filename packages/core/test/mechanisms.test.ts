@@ -588,6 +588,10 @@ describe("casi limite", () => {
       params: { amplitude_deg: 20, period_deg: 720 },
     };
     // 2. Cremagliera → accetta translate (pending in M1).
+    doc.mount.size = [180, 240, 140];
+    doc.mount.safe_zone = { min: [-80, -110, -40], max: [80, 110, 120] };
+    doc.mount.forbidden_zones = [];
+    doc.parts = [];
     doc.transmissions.push({
       id: "rack_1",
       kind: "rack_pinion",

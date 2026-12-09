@@ -53,6 +53,10 @@ export function spur(
 /** Progetto minimo: un drive sull'albero `a`, nessun meccanismo né parte. */
 export function minimal(): Automa {
   const doc = example();
+  doc.mount.size = [240, 240, 240];
+  doc.mount.safe_zone = { min: [-110, -110, -110], max: [110, 110, 110] };
+  doc.mount.forbidden_zones = [];
+  doc.mount.exit_ports = [];
   doc.shafts = [shaft("a")];
   doc.transmissions = [];
   doc.mechanisms = [];

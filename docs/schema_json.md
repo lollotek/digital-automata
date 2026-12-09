@@ -313,7 +313,7 @@ Piedistallo con manovella a sinistra. L'albero principale porta un pignone e, al
       "placement": "external",
       "attach": { "mechanism_id": "cam_head", "member": "follower" },
       "joint_type": "fixed",
-      "proxy": { "shape": "box", "size": [40.0, 36.0, 40.0], "anchor": "center", "offset": [0.0, 0.0, 45.0] },
+      "proxy": { "shape": "box", "size": [40.0, 36.0, 40.0], "anchor": "center", "offset": [45.0, 0.0, 0.0] },
       "imported_mesh": null,
       "fabrication": { "process": "fdm", "exports": ["stl", "blender"] },
       "blender": { "split": true, "locked_manual_edits": false }
@@ -323,7 +323,7 @@ Piedistallo con manovella a sinistra. L'albero principale porta un pignone e, al
       "placement": "external",
       "attach": { "mechanism_id": "leg_4bar", "member": "coupler" },
       "joint_type": "fixed",
-      "proxy": { "shape": "box", "size": [8.0, 12.0, 50.0], "anchor": "center", "offset": [0.0, 0.0, -20.0] },
+      "proxy": { "shape": "box", "size": [12.0, 50.0, 8.0], "anchor": "center", "offset": [0.0, 0.0, 12.0] },
       "imported_mesh": null,
       "fabrication": { "process": "fdm", "exports": ["stl", "step"] },
       "blender": { "split": false, "locked_manual_edits": false }
@@ -387,13 +387,18 @@ Piedistallo con manovella a sinistra. L'albero principale porta un pignone e, al
    * cedente traslante con ritorno `gravity`: componente utile `g_eff = −g · direction`; errore `gravity_return_impossible` se `g_eff ≤ 0`; sulle fasi non `snap` l'accelerazione verso il cerchio base (`−s''`) è confrontata con `g_eff` e `(1 − gravity_margin) · g_eff`, con report dell'`rpm` massimo ammesso (senza e con margine): `warning` `gravity_follower_liftoff` se supera `(1 − gravity_margin) · g_eff`, `error` `gravity_follower_liftoff` se supera `g_eff` (distacco fisico);
    * cedente oscillante con ritorno `gravity`: modello conservativo a massa puntiforme all'estremità del braccio (`L · (−β'') ≤ (1 − gravity_margin) · g_tang`), errore `gravity_return_impossible` (con il `θ` del minimo e `rpm` massimo 0) se `g_tang ≤ 0` in un punto qualsiasi del giro, fasi `snap` comprese: la gravità apre il braccio allontanandolo dalla camma e il cedente si stacca anche da fermo; altrimenti `gravity_follower_liftoff` (`warning` / `error`) come per il traslante; se la geometria del cedente non si chiude la verifica è saltata (vale `cam_follower_not_closing`);
    * parti non vincolate: avviso `unconstrained_part` per parti con `joint_type` `running_fit` o `sliding_fit`, oppure collegate a un meccanismo disattivato (`enabled: false`).
-6. **Volumi:** parti con `placement: "internal"` dentro `safe_zone`; parti con `placement: "mount"` rappresentano il supporto/guscio stesso (escluse dal controllo `safe_zone`); nessuna intersezione con `forbidden_zones`; parti con `placement: "external"` fuori dal supporto salvo passaggio da un `exit_port`; collisioni tra parti in moto sul periodo macchina.
+6. **Volumi (`packages/core/src/collisions/`, M4):** verifica su inviluppi semplificati 3D (OBB e cilindri orientati; parti collocate tramite `partWorldFrame` D017; ingranaggi = cilindro di testa con coppie in presa escluse tra loro) campionati in modo adattivo sul periodo macchina a partire da `timeline.base_step_deg` (infittimento dove lo spostamento supera `2,5 mm` o sulle fasi `drop`/`snap` delle camme, tetto `MAX_COLLISION_SAMPLES = 7200` con avviso `collision_sampling_capped`):
+   * `safe_zone_violation`: componente con `placement: "internal"` che esce da `safe_zone` (salvo bracci di meccanismi interni che attraversano le pareti esclusivamente dentro un `exit_port`); parti con `placement: "mount"` escluse;
+   * `forbidden_zone_violation`: qualsiasi componente non-`mount` che interseca una `forbidden_zones[i].box`;
+   * `mount_collision`: componente con `placement: "external"` che urta il guscio del supporto (`mountBox \ safe_zone`) senza attraversare un `exit_port` oppure resta intrappolato dentro il supporto;
+   * `exit_port_violation`: asta/albero/membro che attraversa una parete del supporto fuori dal corridoio di un `exit_port`;
+   * `part_collision`: interferenza tra due inviluppi distinti (esclusi coppia di ingranaggi in presa, stesso meccanismo, albero + elemento montato, parte + proprio meccanismo/trasmissione, due parti solidali sullo stesso `attach`).
 7. **Raccordi:** `d_shaft` e `circlip` solo su alberi con `material: "printed"`.
 8. **Tolleranze:** valore effettivo = override per `target_id` (+ `joint_type`) se presente, altrimenti globale.
 
-Le regole 1 e 7 sono in `packages/schema` (`rules.ts`); le altre nel core (`analyzeProject` in `packages/core`), che le aggiunge alle prime. Ogni problema ha una gravità (`error` o `warning`): solo gli errori rendono il progetto non valido. `pnpm validate` usa il core ed elenca le regole non ancora implementate.
+Le regole 1 e 7 sono in `packages/schema` (`rules.ts`); le altre nel core (`analyzeProject` in `packages/core`), che le aggiunge alle prime. Ogni problema ha una gravità (`error` o `warning`): solo gli errori rendono il progetto non valido. `pnpm validate` usa il core e supporta `--report [file]` per esportare `automa.report.json`.
 
-Il risultato della validazione (stato, allarmi con angolo `θ` critico) è un **report calcolato**, mostrato nella PWA ed esportabile come `automa.report.json`; non fa parte di `automa.json`.
+Il risultato della validazione (stato, riepilogo, allarmi con angolo `θ` critico e valori derivati) è un **report calcolato** (`report_version: 1`, `buildReportJson`), mostrato nella PWA ed esportabile come `automa.report.json`; non fa parte di `automa.json`.
 
 ---
 
