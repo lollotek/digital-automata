@@ -914,3 +914,94 @@ export function curvedSilhouetteLocalSegments(
     hz,
   ];
 }
+
+/**
+ * Massimo di `p · d` sui punti di un elemento (funzione di supporto), con la forma esatta
+ * di cilindri e tronchi di cono: serve a inquadrare la scena senza il margine della sfera
+ * circoscritta. Convenzioni come in `LineArtObject`: asse dei solidi di rivoluzione = `w`,
+ * centrati sull'origine, base del tronco a −h/2; estrusi centrati sullo spessore.
+ */
+function itemSupport(item: SceneItem3D, d: V3): number {
+  const g = item.geometry;
+  const f = item.frame;
+  const o = dot(f.origin, d);
+  switch (g.type) {
+    case "box": {
+      const [sx, sy, sz] = g.size;
+      // Supporto di [0, s]·k (ancora al vertice minimo) oppure di [−s/2, s/2]·k (centrato).
+      const minCorner = g.anchor === "min_corner";
+      const span = (s: number, k: number) => (minCorner ? Math.max(0, s * k) : Math.abs(s * k) / 2);
+      return o + span(sx, dot(f.u, d)) + span(sy, dot(f.v, d)) + span(sz, dot(f.w, d));
+    }
+    case "cylinder":
+    case "frustum": {
+      const rB = g.type === "cylinder" ? g.radius : g.radiusBottom;
+      const rT = g.type === "cylinder" ? g.radius : g.radiusTop;
+      const dw = dot(f.w, d);
+      const radial = Math.sqrt(Math.max(0, 1 - dw * dw));
+      const hz = g.height / 2;
+      return o + Math.max(hz * dw + rT * radial, -hz * dw + rB * radial);
+    }
+    case "extrude": {
+      const du = dot(f.u, d);
+      const dv = dot(f.v, d);
+      const halfDepth = (Math.abs(dot(f.w, d)) * g.depth) / 2;
+      let best = Number.NEGATIVE_INFINITY;
+      for (const pt of g.profile) best = Math.max(best, pt[0] * du + pt[1] * dv);
+      return Number.isFinite(best) ? o + best + halfDepth : o;
+    }
+    case "plane":
+      return o + (Math.abs(dot(f.u, d)) * g.size[0]) / 2 + (Math.abs(dot(f.v, d)) * g.size[1]) / 2;
+  }
+}
+
+export interface ViewFit {
+  /** Punto da guardare: centro dell'ingombro proiettato sullo schermo. */
+  target: V3;
+  /** Ingombro proiettato in mm lungo l'asse orizzontale e verticale della camera. */
+  width: number;
+  height: number;
+}
+
+/**
+ * Ingombro esatto della scena vista in proiezione ortografica lungo `viewDir`
+ * (direzione in cui guarda la camera) con `upHint` come alto del mondo.
+ */
+export function fitView(items: readonly SceneItem3D[], viewDir: V3, upHint: V3): ViewFit {
+  const forward = unit(viewDir) ?? ([0, 0, -1] as const);
+  // Se la vista è parallela all'alto del mondo si ripiega su +Y come riferimento.
+  const right = unit(cross(forward, upHint)) ?? unit(cross(forward, [0, 1, 0])) ?? [1, 0, 0];
+  const up = cross(right, forward);
+  const axes = [right, up, forward] as const;
+  const lo = [0, 0, 0];
+  const hi = [0, 0, 0];
+  const visible = items.filter((it) => it.frame.origin.every(Number.isFinite));
+  if (visible.length === 0) return { target: [0, 0, 0], width: 100, height: 100 };
+  axes.forEach((a, i) => {
+    let mx = Number.NEGATIVE_INFINITY;
+    let mn = Number.POSITIVE_INFINITY;
+    const neg = scale(a, -1);
+    for (const it of visible) {
+      mx = Math.max(mx, itemSupport(it, a));
+      mn = Math.min(mn, -itemSupport(it, neg));
+    }
+    lo[i] = mn;
+    hi[i] = mx;
+  });
+  const c = (i: number) => ((lo[i] ?? 0) + (hi[i] ?? 0)) / 2;
+  const target = add(add(scale(right, c(0)), scale(up, c(1))), scale(forward, c(2)));
+  return {
+    target,
+    width: Math.max(1, (hi[0] ?? 0) - (lo[0] ?? 0)),
+    height: Math.max(1, (hi[1] ?? 0) - (lo[1] ?? 0)),
+  };
+}
+
+/** Margine per lato dell'inquadratura Home (frazione del lato del canvas). */
+export const HOME_FIT_MARGIN = 0.08;
+
+/** Zoom ortografico (px per mm) che fa stare `fit` nel canvas con il margine per lato. */
+export function fitZoom(fit: ViewFit, widthPx: number, heightPx: number): number {
+  const usable = 1 - 2 * HOME_FIT_MARGIN;
+  return Math.max(0.05, Math.min((widthPx * usable) / fit.width, (heightPx * usable) / fit.height));
+}
