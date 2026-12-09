@@ -85,7 +85,7 @@ flowchart LR
 
 ## 4. Viewport e linee nascoste
 
-* Camera **ortografica** con `OrbitControls`; Home = vista isometrica (azimut 45°, elevazione ≈ 35,26°).
+* Camera **ortografica** con `OrbitControls`; Home = vista isometrica (azimut 45°, elevazione ≈ 35,26°) che inquadra esattamente la scena mostrata (θ = 0, con esploso e zone correnti) sul lato più vincolante del canvas, con margine dell'8% per lato (`fitView` / `fitZoom` in `scene3d.ts`). Finché l'utente non ruota, sposta o zooma, l'inquadratura si ricalcola anche al ridimensionamento del canvas (toggle 2D/3D, finestra); dopo un'interazione resta ferma fino al prossimo Home.
 * Ogni oggetto ha tre livelli di rendering:
   1. **superfici** bianche che scrivono solo la profondità (oppure semitrasparenti in vista esplosa);
   2. **spigoli visibili** (`EdgesGeometry` con soglia d'angolo + pass di silhouette/contorno per superfici curve come alberi, cilindri e rulli, linee spesse `LineSegments2`) con test di profondità normale;
