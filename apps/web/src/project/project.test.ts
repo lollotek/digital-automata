@@ -239,7 +239,7 @@ describe("store del progetto: modifiche, undo/redo, salvataggio", () => {
   });
 
   it("tutti i progetti nel catalogo Esempi si aprono senza errori né avvisi", () => {
-    expect(EXAMPLE_PROJECTS).toHaveLength(7);
+    expect(EXAMPLE_PROJECTS).toHaveLength(8);
     for (const ex of EXAMPLE_PROJECTS) {
       const parsed = parseProjectText(ex.raw);
       expect(parsed.ok, ex.id).toBe(true);

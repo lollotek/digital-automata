@@ -91,6 +91,7 @@ flowchart LR
   * 4-bar per traiettoria: ottimizzazione numerica su una traiettoria disegnata (risultato approssimato, con scarto mostrato);
   * UI: "descrivi il moto → scegli tra i candidati → il meccanismo entra nel progetto".
 * **Fatto quando:** partendo solo dai `motions` dell'esempio, il sistema propone una camma e un 4-bar equivalenti a quelli dell'esempio (scarto entro soglia).
+* **Stato:** completata — modulo `packages/core/src/synthesis/` (`synthesizeMotion`, `synthesizeFromProjectMotion`, `applySynthesisCandidate`: `crank_direct`/`spur_pair` per `rotate`, `eccentric`/`scotch_yoke`/`slider_crank` per `translate`, `slotted_lever`/`four_bar` simmetrico e a ritorno rapido per `oscillate`, `radial_cam` generata direttamente da `keys`/`params` con dimensionamento automatico del raggio base, `four_bar` per traiettoria chiusa `path` via ottimizzazione numerica deterministica multi-start + Nelder-Mead con proiezione lineare del `coupler_point`, riduzione automatica `spur_pair` + albero secondario se cambia il periodo), CLI `pnpm synthesize`, dialog **Sintesi** nella PWA con editor traiettoria 2D (`PathSketcher`), anteprima curve SVG (`MotionPreviewSvg`) e inserimento con undo atomico, fixture `fixtures/synthesized_walking_path.automa.json`, test unitari/`fast-check` (`synthesis.test.ts`) ed E2E Playwright (`synthesis.spec.ts`).
 
 ### M7 — Backend locale e STEP
 
