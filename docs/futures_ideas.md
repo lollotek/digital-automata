@@ -84,6 +84,7 @@ Osservazioni non bloccanti emerse dalla revisione delle PR: non impediscono il m
 ### 10.2 Volumi, collisioni e mesh di riferimento (M4, PR #25–#26)
 
 * **Profondità massima del campionamento adattivo:** se `buildAdaptiveSamples` raggiunge `MAX_ADAPTIVE_DEPTH` (`4`) con uno spostamento ancora superiore a `MAX_LINEAR_STEP_MM` (`2,5 mm`), oggi non emette un avviso dedicato (avvisa solo al raggiungimento del tetto globale `MAX_COLLISION_SAMPLES`).
+* **Infittimento sulle fasi veloci delle camme:** `hasFastCamPhase` forza la bisezione solo fino a `depth < 2`, quindi su una fase `drop`/`snap` il passo minimo è `base_step_deg / 4` (con passo base `20°` si scende a `5°`, più largo di una fase `snap` di `3°`). Se servisse più precisione, legare la profondità all'ampiezza della fase invece di un valore fisso, valutando il costo in campioni.
 * **Scalatura mesh su proxy cilindrico:** `fitMeshToProxy` scala la mesh sul prisma quadrato circoscritto (`2r × 2r × h`), quindi gli spigoli della mesh possono sporgere dal cilindro; valutare se tenere questa convenzione o scalare sul cilindro inscritto.
 * **Si riprende quando:** si toccano `packages/core/src/collisions/` o `apps/web/src/viewport/meshLoader.ts`.
 

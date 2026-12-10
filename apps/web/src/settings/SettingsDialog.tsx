@@ -83,28 +83,36 @@ function Row({
 }
 
 /**
- * Slider che mostra una bozza durante il trascinamento e salva le Impostazioni solo al rilascio
- * (o a ogni passo da tastiera), invece di persistere a ogni tick di `onValueChange`.
+ * Riga con slider che mostra una bozza durante il trascinamento e salva le Impostazioni solo al
+ * rilascio (o a ogni passo da tastiera), invece di persistere a ogni tick di `onValueChange`.
+ * L'etichetta segue la bozza, così il valore resta leggibile anche prima del rilascio.
  */
-function CommitSlider({
+function CommitSliderRow({
+  label,
   value,
   onCommit,
+  id,
   ...props
-}: Omit<React.ComponentProps<typeof Slider>, "value" | "onValueChange" | "onValueCommit"> & {
+}: Omit<React.ComponentProps<typeof Slider>, "value" | "onValueChange" | "onValueCommit" | "id"> & {
+  label: (v: number) => string;
   value: number;
   onCommit: (v: number) => void;
+  id: string;
 }) {
   const [draft, setDraft] = useState(value);
   useEffect(() => setDraft(value), [value]);
   return (
-    <Slider
-      {...props}
-      value={[draft]}
-      onValueChange={([v]) => setDraft(v ?? value)}
-      onValueCommit={([v]) => {
-        if (v !== undefined && v !== value) onCommit(v);
-      }}
-    />
+    <Row label={label(draft)} htmlFor={id}>
+      <Slider
+        {...props}
+        id={id}
+        value={[draft]}
+        onValueChange={([v]) => setDraft(v ?? value)}
+        onValueCommit={([v]) => {
+          if (v !== undefined && v !== value) onCommit(v);
+        }}
+      />
+    </Row>
   );
 }
 
@@ -180,23 +188,19 @@ export function SettingsDialog() {
                 </SelectContent>
               </Select>
             </Row>
-            <Row
-              label={`Opacità spigoli nascosti (${Math.round(vp.hidden_edge_opacity * 100)}%)`}
-              htmlFor={`${id}-opacity`}
-            >
-              <CommitSlider
-                id={`${id}-opacity`}
-                min={0}
-                max={1}
-                step={0.05}
-                value={vp.hidden_edge_opacity}
-                onCommit={(v) =>
-                  update((s) => {
-                    s.viewport.hidden_edge_opacity = v;
-                  })
-                }
-              />
-            </Row>
+            <CommitSliderRow
+              label={(v) => `Opacità spigoli nascosti (${Math.round(v * 100)}%)`}
+              id={`${id}-opacity`}
+              min={0}
+              max={1}
+              step={0.05}
+              value={vp.hidden_edge_opacity}
+              onCommit={(v) =>
+                update((s) => {
+                  s.viewport.hidden_edge_opacity = v;
+                })
+              }
+            />
             <Row label="Spessore linee (px)" htmlFor={`${id}-width`}>
               <NumberField
                 id={`${id}-width`}
@@ -222,24 +226,20 @@ export function SettingsDialog() {
                 data-testid="setting-edge_threshold_deg"
               />
             </Row>
-            <Row
-              label={`Esploso predefinito (${Math.round(vp.explode_default * 100)}%)`}
-              htmlFor={`${id}-explode`}
-            >
-              <CommitSlider
-                id={`${id}-explode`}
-                min={0}
-                max={1}
-                step={0.05}
-                value={vp.explode_default}
-                onCommit={(v) =>
-                  update((s) => {
-                    s.viewport.explode_default = v;
-                  })
-                }
-                data-testid="setting-explode_default"
-              />
-            </Row>
+            <CommitSliderRow
+              label={(v) => `Esploso predefinito (${Math.round(v * 100)}%)`}
+              id={`${id}-explode`}
+              min={0}
+              max={1}
+              step={0.05}
+              value={vp.explode_default}
+              onCommit={(v) =>
+                update((s) => {
+                  s.viewport.explode_default = v;
+                })
+              }
+              data-testid="setting-explode_default"
+            />
             {(Object.keys(COLOR_LABELS) as (keyof typeof COLOR_LABELS)[]).map((key) => (
               <Row
                 key={key}

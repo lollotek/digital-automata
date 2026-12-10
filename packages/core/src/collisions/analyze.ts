@@ -41,6 +41,8 @@ export interface CollisionEventDerived {
   path: string;
   target_id: string;
   other_id: string | null;
+  /** Percorso JSON del secondo corpo (solo `part_collision`, es. `parts[2]`), altrimenti `null`. */
+  other_path: string | null;
   /** Angolo θ (gradi) del picco di penetrazione, oppure `null` per violazioni puramente statiche. */
   theta_deg: number | null;
   /**
@@ -81,6 +83,7 @@ interface EventAccumulator {
   path: string;
   targetId: string;
   otherId: string | null;
+  otherPath: string | null;
   isStatic: boolean;
   worstTheta: number;
   /** Indici (crescenti) dei campioni in cui la violazione è presente. */
@@ -144,6 +147,7 @@ export function analyzeCollisions(
     thetaDeg: number,
     penetration: number,
     message: string,
+    otherPath: string | null = null,
   ) => {
     const key = `${code}|${path}|${otherId ?? ""}`;
     const existing = events.get(key);
@@ -153,6 +157,7 @@ export function analyzeCollisions(
         path,
         targetId,
         otherId,
+        otherPath,
         isStatic,
         worstTheta: thetaDeg,
         sampleIndices: [currentSample],
@@ -307,6 +312,7 @@ export function analyzeCollisions(
             thetaDeg,
             pen,
             `collisione tra ${first.id} e ${second.id} (penetrazione ${r1(pen)} mm)`,
+            second.path,
           );
         }
       }
@@ -334,6 +340,7 @@ export function analyzeCollisions(
       path: ev.path,
       target_id: ev.targetId,
       other_id: ev.otherId,
+      other_path: ev.otherPath,
       theta_deg: theta,
       first_theta_deg: window ? window.first : null,
       last_theta_deg: window ? window.last : null,
