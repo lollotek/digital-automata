@@ -9,11 +9,19 @@ import type { ScultaEngine, ScultaInvariants, WasmSource } from "sculta-3d";
 import type { FabricationPartIR, V2 } from "./types";
 
 let scultaPromise: Promise<ScultaEngine> | null = null;
+let cachedWasmSource: WasmSource | undefined;
 
-/** Carica e memorizza in cache l'istanza WASM di `sculta-3d`. */
+/** Carica e memorizza in cache l'istanza WASM di `sculta-3d` (riprova se il caricamento fallisce). */
 export async function initForma(wasmSource?: WasmSource): Promise<ScultaEngine> {
-  if (!scultaPromise) {
-    scultaPromise = import("sculta-3d").then(({ loadSculta }) => loadSculta(wasmSource));
+  if (!scultaPromise || wasmSource !== cachedWasmSource) {
+    cachedWasmSource = wasmSource;
+    scultaPromise = import("sculta-3d")
+      .then(({ loadSculta }) => loadSculta(wasmSource))
+      .catch((err) => {
+        scultaPromise = null;
+        cachedWasmSource = undefined;
+        throw err;
+      });
   }
   return scultaPromise;
 }
@@ -104,10 +112,10 @@ export function partToFormaPipe(part: FabricationPartIR): string {
       const pOuter = formatLoop(op.outer);
       const pInner = op.inner && op.inner.length >= 3 ? `, holes=[${formatLoop(op.inner)}]` : "";
       const z0 = op.from_z_mm;
-      const z1 = op.from_z_mm + op.depth_mm + 0.05;
+      const z1 = op.from_z_mm + op.depth_mm + 0.5;
       lines.push(`_pk_${i} = extrude2d(${pOuter}, ${fmt(z0)}, ${fmt(z1)}${pInner})`);
       lines.push(`part = part | cut(_pk_${i})`);
-    } else if (op.kind === "groove") {
+    } else if (op.kind === "groove" && part.category === "shaft") {
       const rIn = Math.max(0.5, outerR - op.depth_mm);
       const rOut = outerR + 1;
       const zCenter = op.axial_offset_mm;
@@ -115,16 +123,16 @@ export function partToFormaPipe(part: FabricationPartIR): string {
         `_gr_${i} = pipe(${fmt(rOut)}, ${fmt(rIn)}, ${fmt(op.width_mm)}) | move(0, 0, ${fmt(zCenter)})`,
       );
       lines.push(`part = part | cut(_gr_${i})`);
-    } else if (op.kind === "d_flat") {
+    } else if (op.kind === "d_flat" && part.category === "shaft") {
       const [z0, z1] = op.span_offset_mm;
       const spanLen = z1 - z0;
-      if (spanLen > 1e-4 && op.flat_depth_mm > 1e-4) {
-        const cutW = op.flat_depth_mm + 2;
-        const cutY = outerR * 2 + 4;
+      if (spanLen > 1e-3 && op.flat_depth_mm > 0 && op.flat_depth_mm < outerR * 1.8) {
+        const cutW = op.flat_depth_mm + 2.0;
+        const cutY = outerR * 2.4;
         const cx = outerR - op.flat_depth_mm + cutW / 2;
         const cz = (z0 + z1) / 2;
         lines.push(
-          `_df_${i} = box(${fmt(cutW)}, ${fmt(cutY)}, ${fmt(spanLen + 0.04)}) | move(${fmt(cx)}, 0, ${fmt(cz)})`,
+          `_df_${i} = box(${fmt(cutW)}, ${fmt(cutY)}, ${fmt(spanLen + 0.02)}) | move(${fmt(cx)}, 0, ${fmt(cz)})`,
         );
         lines.push(`part = part | cut(_df_${i})`);
       }
@@ -138,9 +146,9 @@ export function partToFormaPipe(part: FabricationPartIR): string {
       lines.push(`part = part | add(_tx_${i})`);
     } else if (op.kind === "marker_notch") {
       const [mx, my] = op.position;
-      const cz = depth - op.depth_mm / 2;
+      const cz = depth - op.depth_mm / 2 + 0.05;
       lines.push(
-        `_nt_${i} = box(${fmt(op.size_mm)}, ${fmt(op.size_mm)}, ${fmt(op.depth_mm + 0.1)}) | move(${fmt(mx)}, ${fmt(my)}, ${fmt(cz)})`,
+        `_nt_${i} = box(${fmt(op.size_mm)}, ${fmt(op.size_mm * 1.4)}, ${fmt(op.depth_mm + 0.2)}) | move(${fmt(mx)}, ${fmt(my)}, ${fmt(cz)})`,
       );
       lines.push(`part = part | cut(_nt_${i})`);
     }
@@ -343,7 +351,10 @@ export function measureProfileDeviationMm(
       meshBoundaryToIrMaxMm: Number.POSITIVE_INFINITY,
     };
   }
-  const minZ = Math.min(...verts.map((v) => v[2]));
+  let minZ = Number.POSITIVE_INFINITY;
+  for (const v of verts) {
+    if (v[2] < minZ) minZ = v[2];
+  }
   const bottom2d: V2[] = [];
   for (const [x, y, z] of verts) {
     if (Math.abs(z - minZ) <= 1e-3) {

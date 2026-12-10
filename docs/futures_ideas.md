@@ -75,13 +75,8 @@ Osservazioni non bloccanti emerse dalla revisione delle PR: non impediscono il m
 
 ### 10.1 Spike M5b — adapter Forma / Sculta (PR #28, D014)
 
-* **Copertura dei test:** in `packages/fabrication/src/forma.ts` le operazioni `groove`, `d_flat` e `marker_notch` non sono esercitate da `forma-spike.test.ts` (mancano alberi e provini a tacche; `pocket` è provata solo sulla camma positiva). La sintassi di `pipe(rOut, rIn, width)` per le gole circlip non è verificata.
-* **Parità geometrica tra kernel:** la tacca dei provini è `size × size·1,4` in `manifold-3d` e `size × size` in Forma; la tasca usa margini diversi (`+0,5` vs `+0,05`); `d_flat` e `groove` in Forma non controllano `category === "shaft"` come fa `stl.ts`. Allineare le due traduzioni o estrarre le quote comuni.
-* **Testo in rilievo dei provini:** Forma usa `text3d` al posto delle cifre vettoriali a 7 segmenti di M5a, quindi il tratto minimo di `0,8 mm` non è garantito; da verificare anche se `text3d` è centrato sulla `position` dell'IR come in `manifold-3d`.
-* **Scostamento dal profilo:** il test verifica solo `irToMeshMaxMm`; `meshBoundaryToIrMaxMm` viene calcolato ma non asserito, mentre D014 dichiara uno scostamento ≤ `0,0001 mm` in entrambe le direzioni.
-* **Numeri in D014:** i tempi in millisecondi dipendono dalla macchina e non coincidono con quelli della descrizione della PR (su `gear_2` lo scarto arriva a ~8–13×, non 3–8×); meglio riportare solo i rapporti.
-* **Benchmark in `pnpm check`:** lo spike gira a ogni `pnpm check` e in CI (timeout 60 s, `console.table` a ogni esecuzione); spostarlo in uno script di benchmark separato o attivarlo con una variabile d'ambiente.
-* **Robustezza di `forma.ts`:** `initForma` memorizza anche una promise rifiutata (nessun nuovo tentativo dopo un caricamento WASM fallito) e ignora un `wasmSource` diverso nelle chiamate successive; `Math.min(...verts.map(...))` in `measureProfileDeviationMm` può superare il limite di argomenti su STL grandi (usare un ciclo).
-* **Dipendenza GPL:** `sculta-3d` (GPL-3.0-or-later) è nelle `dependencies` di `@da/fabrication`, quindi viene sempre installata; se il tool venisse distribuito, spostarla in `optionalDependencies` insieme al subpath `@da/fabrication/forma`.
+* **Testo in rilievo dei provini:** Forma usa `text3d` (centrato in XY) al posto delle cifre vettoriali a 7 segmenti di M5a, quindi il tratto minimo di `0,8 mm` non è garantito; verificare la leggibilità in stampa prima di usare Forma sui provini.
+* **Benchmark in `pnpm check`:** i test dello spike restano rapidi e silenziosi (log solo con `FORMA_BENCH_LOG=1`), ma se dovessero crescere in tempo di esecuzione in CI andranno spostati in uno script di benchmark separato.
+* **Dipendenza GPL:** `sculta-3d` (GPL-3.0-or-later) è nelle `dependencies` di `@da/fabrication`, quindi viene sempre installata (pur restando esclusa dal bundle Vite della PWA); se il tool venisse distribuito, spostarla in `optionalDependencies` insieme al subpath `@da/fabrication/forma`.
 * **3MF in slicer:** D014 è accettata con la sola validazione strutturale del `.3mf` (ZIP/XML, `unit="millimeter"`); l'apertura in uno slicer reale resta nelle verifiche fisiche di M5.
 * **Si riprende quando:** l'adapter Forma viene collegato alla PWA (pannello **Esporta**) o si tocca `packages/fabrication` per il 3MF.

@@ -178,9 +178,11 @@ describe("Spike M5b (D014): Forma / Sculta WASM vs manifold-3d sullo stesso IR",
       expect(mfInfo.unit).toBe("millimeter");
       expect(mfInfo.triangleCount).toBeGreaterThan(0);
 
-      // Profilo fedele all'IR (< 0.01 mm sul contorno di base)
+      // Profilo fedele all'IR in entrambe le direzioni (< 0.01 mm sul contorno di base)
       expect(mDev.irToMeshMaxMm).toBeLessThan(0.01);
+      expect(mDev.meshBoundaryToIrMaxMm).toBeLessThan(0.01);
       expect(fDev.irToMeshMaxMm).toBeLessThan(0.01);
+      expect(fDev.meshBoundaryToIrMaxMm).toBeLessThan(0.01);
 
       // Volume coerente (< 0.5% per le parti puramente da profilo IR; per il provino il font text3d differisce dal 7-segmenti)
       if (c.checkStrictVolume) {
@@ -238,22 +240,91 @@ describe("Spike M5b (D014): Forma / Sculta WASM vs manifold-3d sullo stesso IR",
       scultaGzipKB: Number((gzipSync(scultaWasm).byteLength / 1024).toFixed(1)),
     };
 
-    // Output leggibile in console per il report dello spike
-    console.info("\n=== SPIKE M5b (D014): manifold-3d vs Forma/Sculta (sculta-3d 0.4.6) ===");
-    console.table(rows);
-    console.info("Guscio bevel+shell:", {
-      watertight: shellRes.watertight,
-      evalMs: Number(shellRes.evalMs.toFixed(1)),
-      tris: shellRes.triangles,
-      volMm3: Number(shellRes.volumeMm3.toFixed(1)),
-      threemfBytes: shellRes.threemf.byteLength,
-      threemfUnit: shell3mf.unit,
-      pngBytes: shellRes.png.byteLength,
-      svgChars: shellRes.svg.length,
-    });
-    console.info("Peso WASM:", bundleMetrics);
+    // Output tabellare solo su richiesta (`FORMA_BENCH_LOG=1`) per non sporcare `pnpm check`
+    if (process.env.FORMA_BENCH_LOG === "1") {
+      console.info("\n=== SPIKE M5b (D014): manifold-3d vs Forma/Sculta (sculta-3d 0.4.6) ===");
+      console.table(rows);
+      console.info("Guscio bevel+shell:", {
+        watertight: shellRes.watertight,
+        evalMs: Number(shellRes.evalMs.toFixed(1)),
+        tris: shellRes.triangles,
+        volMm3: Number(shellRes.volumeMm3.toFixed(1)),
+        threemfBytes: shellRes.threemf.byteLength,
+        threemfUnit: shell3mf.unit,
+        pngBytes: shellRes.png.byteLength,
+        svgChars: shellRes.svg.length,
+      });
+      console.info("Peso WASM:", bundleMetrics);
+    }
 
     expect(bundleMetrics.manifoldRawKB).toBeGreaterThan(0);
     expect(bundleMetrics.scultaRawKB).toBeGreaterThan(0);
+  }, 60_000);
+
+  it("esegue in parità geometrica anche albero (d_flat + groove) e provino a tacche (marker_notch)", async () => {
+    const pedestalDoc = JSON.parse(
+      readFileSync(resolve(FIXTURES_DIR, "pedestal_head_and_leg.automa.json"), "utf8"),
+    ) as Automa;
+
+    // 1) Albero stampato con piatto d_flat parziale e gola circlip
+    const shaftDoc = structuredClone(pedestalDoc);
+    const s0 = shaftDoc.shafts[0];
+    if (s0) {
+      s0.material = "printed";
+      const zMid = (s0.span[0] + s0.span[1]) / 2;
+      shaftDoc.fasteners.printable_retainers.push(
+        {
+          id: "ret_d_test",
+          kind: "d_shaft",
+          target_shaft_id: s0.id,
+          flat_depth: 1.0,
+          span: [s0.span[0] + 10, zMid],
+        },
+        {
+          id: "ret_clip_test",
+          kind: "circlip",
+          target_shaft_id: s0.id,
+          axial_position: zMid + 15,
+          groove_width: 1.2,
+          groove_depth: 0.6,
+        },
+      );
+    }
+    const shaftIR = buildFabricationIR(analyzeProject(shaftDoc));
+    const shaftPart = shaftIR.parts.find((p) => p.category === "shaft");
+    if (!shaftPart) throw new Error("Parte albero mancante nell'IR");
+    expect(shaftPart.operations.some((o) => o.kind === "d_flat")).toBe(true);
+    expect(shaftPart.operations.some((o) => o.kind === "groove")).toBe(true);
+
+    const mShaft = await exportPartToStl(shaftPart);
+    const fShaft = await exportPartWithForma(shaftPart, { formats: ["stl", "3mf"] });
+    expect(fShaft.ok, fShaft.error).toBe(true);
+    expect(fShaft.watertight).toBe(true);
+    expect(fShaft.nonManifoldEdges).toBe(0);
+    const shaftVolDiffPct =
+      (Math.abs(fShaft.volumeMm3 - mShaft.volumeMm3) / mShaft.volumeMm3) * 100;
+    expect(shaftVolDiffPct).toBeLessThan(0.5);
+
+    // 2) Provino a tacche (marker_notch)
+    const notchDoc = structuredClone(pedestalDoc);
+    const firstTest = notchDoc.calibration_tests[0];
+    if (firstTest) {
+      firstTest.marker_style = "notches";
+    }
+    const notchIR = buildFabricationIR(analyzeProject(notchDoc));
+    const notchPart = notchIR.parts.find(
+      (p) =>
+        p.category === "calibration_test" && p.operations.some((o) => o.kind === "marker_notch"),
+    );
+    if (!notchPart) throw new Error("Provino marker_notch mancante nell'IR");
+
+    const mNotch = await exportPartToStl(notchPart);
+    const fNotch = await exportPartWithForma(notchPart, { formats: ["stl", "3mf"] });
+    expect(fNotch.ok, fNotch.error).toBe(true);
+    expect(fNotch.watertight).toBe(true);
+    expect(fNotch.nonManifoldEdges).toBe(0);
+    const notchVolDiffPct =
+      (Math.abs(fNotch.volumeMm3 - mNotch.volumeMm3) / mNotch.volumeMm3) * 100;
+    expect(notchVolDiffPct).toBeLessThan(0.5);
   }, 60_000);
 });
