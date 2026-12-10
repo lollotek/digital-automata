@@ -553,9 +553,22 @@ export function SynthesisDialog({
                       </span>
                     </div>
                     <p className="text-xs text-ink-soft">{c.summary}</p>
-                    {c.diagnostics.length > 0 && (
-                      <p className="text-[11px] text-amber-700">{c.diagnostics[0]?.message}</p>
+                    {c.withinTolerance === false && (
+                      <p className="text-[11px] font-medium text-amber-700">Scarto oltre soglia</p>
                     )}
+                    {c.diagnostics.map((d, i) => (
+                      <p
+                        // biome-ignore lint/suspicious/noArrayIndexKey: diagnostica statica del candidato
+                        key={i}
+                        className={
+                          d.severity === "error"
+                            ? "text-[11px] text-alarm"
+                            : "text-[11px] text-amber-700"
+                        }
+                      >
+                        {d.message}
+                      </p>
+                    ))}
                   </button>
                 );
               })}
@@ -573,7 +586,7 @@ export function SynthesisDialog({
         <div className="flex items-center justify-between border-t border-rule pt-3">
           <span className="text-xs text-ink-soft">
             {activeCandidate
-              ? `Uscita collegata: ${activeCandidate.outputMember}${activeCandidate.suggestedReduction && !activeCandidate.suggestedReduction.existingShaftId ? ` · include riduzione ${activeCandidate.suggestedReduction.teethDriver}:${activeCandidate.suggestedReduction.teethDriven}` : ""}`
+              ? `Uscita collegata: ${activeCandidate.outputMember}${activeCandidate.suggestedReduction && !activeCandidate.suggestedReduction.existingShaftId ? ` · include riduzione ${activeCandidate.suggestedReduction.teethDriver}:${activeCandidate.suggestedReduction.teethDriven}` : ""}${sourceId !== "__new__" ? " · il meccanismo sostituito viene disabilitato se nessun altro moto lo usa" : ""}`
               : "Seleziona un candidato"}
           </span>
           <div className="flex gap-2">

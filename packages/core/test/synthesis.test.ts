@@ -269,3 +269,133 @@ describe("M6 sintesi — property test (fast-check)", () => {
     );
   });
 });
+
+describe("M6 sintesi — regressioni dalla revisione della PR #30", () => {
+  it("camma con `keys` su albero a verso negativo: niente drop/snap in salita, candidato inseribile senza errori", () => {
+    const doc = loadFixture("pedestal_head_and_leg.automa.json");
+    const spec: MotionSpec = {
+      kind: "translate",
+      keys: [
+        { theta_deg: 0, value: 0 },
+        { theta_deg: 90, value: 0, law: "hold" },
+        { theta_deg: 210, value: 6, law: "smooth" },
+        { theta_deg: 270, value: 0, law: "fast" },
+        { theta_deg: 360, value: 0, law: "hold" },
+      ],
+    };
+    // `shaft_main` ruota in senso orario (k < 0).
+    const res = synthesizeMotion(spec, { doc, shaftId: "shaft_main" });
+    const cam = res.candidates.find((c) => c.kind === "radial_cam");
+    if (cam?.mechanism?.kind !== "radial_cam") throw new Error("Atteso radial_cam");
+    expect(cam.valid).toBe(true);
+    expect(cam.mechanism.phases.some((p) => p.law === "drop" || p.law === "snap")).toBe(false);
+
+    // Prima della correzione la fase invertita restava `drop` in salita → `cam_phase_lift`.
+    expect(cam.metrics.maxDeviation).toBeLessThan(2.5);
+    const applied = applySynthesisCandidate(doc, cam, spec, { baseId: "neg_cam" });
+    expect(validateAutoma(applied.doc).issues).toEqual([]);
+  });
+
+  it("l'ordinamento mette prima i candidati entro la soglia di scarto", () => {
+    const doc = loadFixture("pedestal_head_and_leg.automa.json");
+    // Salita e discesa morbide su chiavi assolute 0→6→0: i leveraggi sono centrati sullo zero.
+    const spec: MotionSpec = {
+      kind: "translate",
+      keys: [
+        { theta_deg: 0, value: 0 },
+        { theta_deg: 180, value: 6, law: "smooth" },
+        { theta_deg: 360, value: 0, law: "smooth" },
+      ],
+    };
+    const res = synthesizeMotion(spec, { doc, shaftId: "shaft_cam" });
+    const top = res.candidates[0];
+    expect(top?.kind).toBe("radial_cam");
+    expect(top?.withinTolerance).toBe(true);
+    const ecc = res.candidates.find((c) => c.kind === "eccentric");
+    expect(ecc?.withinTolerance).toBe(false);
+    expect(ecc?.diagnostics.some((d) => d.code === "synthesis_deviation_high")).toBe(true);
+  });
+
+  it("chiavi di traslazione con offset: nota esplicita sull'offset costante", () => {
+    const res = synthesizeMotion({
+      kind: "translate",
+      keys: [
+        { theta_deg: 0, value: 10 },
+        { theta_deg: 180, value: 16, law: "smooth" },
+        { theta_deg: 360, value: 10, law: "smooth" },
+      ],
+    });
+    expect(res.notes.some((n) => n.includes("offset"))).toBe(true);
+  });
+
+  it("riduzione automatica: la ruota non è alla stessa quota del meccanismo e niente collisioni tra i due", () => {
+    const doc = loadFixture("pedestal_head_and_leg.automa.json");
+    const spec: MotionSpec = { kind: "translate", params: { amplitude_mm: 10, period_deg: 1080 } };
+    const res = synthesizeMotion(spec, { doc, shaftId: "shaft_main" });
+    const yoke = res.candidates.find((c) => c.kind === "scotch_yoke");
+    if (!yoke) throw new Error("Atteso scotch_yoke");
+    expect(yoke.diagnostics.some((d) => d.code === "synthesis_new_shaft_placement")).toBe(true);
+
+    const applied = applySynthesisCandidate(doc, yoke, spec, { baseId: "slow_yoke" });
+    const mech = applied.doc.mechanisms.find((m) => m.id === applied.mechanismId);
+    const tx = applied.doc.transmissions.find((t) => t.id === applied.transmissionId);
+    if (!mech || !tx) throw new Error("Attesi meccanismo e trasmissione");
+    expect(Math.abs(tx.axial_position - mech.axial_position)).toBeGreaterThan(10);
+
+    const report = analyzeProject(applied.doc);
+    const m = String(applied.mechanismId);
+    const t = String(applied.transmissionId);
+    const pair = report.issues.filter(
+      (d) =>
+        d.code === "part_collision" &&
+        (d.message.includes(`tra ${m} e ${t} `) || d.message.includes(`tra ${t} e ${m} `)),
+    );
+    expect(pair).toEqual([]);
+    const mo = report.derived?.motions.find((m) => m.id === applied.motionId);
+    expect(mo?.max_deviation ?? 99).toBeLessThan(0.05);
+  });
+
+  it("sostituendo il bersaglio di un moto esistente il vecchio meccanismo viene disabilitato", () => {
+    const doc = loadFixture("pedestal_head_and_leg.automa.json");
+    const res = synthesizeFromProjectMotion(doc, "leg_swing");
+    const fb = res.candidates.find((c) => c.kind === "four_bar");
+    if (!fb) throw new Error("Atteso four_bar");
+    const oldId = doc.motions.find((m) => m.id === "leg_swing")?.target;
+    const applied = applySynthesisCandidate(doc, fb, res.spec, { existingMotionId: "leg_swing" });
+    expect(oldId && "mechanism_id" in oldId).toBe(true);
+    if (!oldId || !("mechanism_id" in oldId)) return;
+    expect(applied.disabledMechanismId).toBe(oldId.mechanism_id);
+    expect(applied.doc.mechanisms.find((m) => m.id === oldId.mechanism_id)?.enabled).toBe(false);
+    const report = analyzeProject(applied.doc);
+    expect(
+      report.issues.filter(
+        (d) => d.code === "part_collision" && d.message.includes(oldId.mechanism_id),
+      ),
+    ).toEqual([]);
+
+    const kept = applySynthesisCandidate(doc, fb, res.spec, {
+      existingMotionId: "leg_swing",
+      replaceExistingTarget: "keep",
+    });
+    expect(kept.disabledMechanismId).toBeUndefined();
+  });
+});
+
+describe("M6 sintesi — fixture `synthesized_walking_path`", () => {
+  it("i meccanismi del fixture sono quelli sintetizzati e riproducono i moti entro lo scarto atteso", () => {
+    const doc = loadFixture("synthesized_walking_path.automa.json");
+    const report = analyzeProject(doc);
+    expect(report.valid).toBe(true);
+    const foot = report.derived?.motions.find((m) => m.id === "foot_path");
+    const arm = report.derived?.motions.find((m) => m.id === "arm_quick_return");
+    expect(foot?.max_deviation ?? 99).toBeLessThan(3.0);
+    expect(arm?.amplitude_obtained ?? 0).toBeCloseTo(48, 0);
+    // Il 4-bar a ritorno rapido approssima la legge armonica a tratti: scarto dichiarato < 10°.
+    expect(arm?.max_deviation ?? 99).toBeLessThan(10);
+
+    const synth = synthesizeFromProjectMotion(doc, "foot_path");
+    const best = synth.candidates.find((c) => c.id === "four_bar_path");
+    const walk = doc.mechanisms.find((m) => m.id === "walk_4bar");
+    expect(best?.mechanism && { ...best.mechanism, id: "walk_4bar" }).toEqual(walk);
+  });
+});

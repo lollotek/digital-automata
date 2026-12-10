@@ -3,7 +3,7 @@
   "meta": {
     "name": "synthesized_walking_path",
     "created_at": "2026-12-10",
-    "notes": "Fixture M6: passo di camminata chiuso (path) sintetizzato con 4-bar + oscillazione a ritorno rapido"
+    "notes": "Fixture M6: passo di camminata chiuso (path) sintetizzato con 4-bar + oscillazione a ritorno rapido (meccanismi generati da `pnpm synthesize`, scarto verificato in synthesis.test.ts)"
   },
   "world": {
     "gravity": { "direction": [0.0, 0.0, -1.0], "magnitude_mm_s2": 9810.0 }
@@ -94,13 +94,13 @@
       "axial_position": 78.0,
       "u_axis": [0.0, 1.0, 0.0],
       "layer": 0,
-      "crank": 8.0,
-      "coupler": 32.0,
-      "rocker": 24.0,
-      "ground_pivot": [30.0, 0.0],
+      "crank": 8.189,
+      "coupler": 11.913,
+      "rocker": 54.746,
+      "ground_pivot": [3.198, -55.95],
       "assembly_branch": "open",
-      "coupler_point": { "along": 16.0, "normal": -10.0 },
-      "phase_offset_deg": 0.0
+      "coupler_point": { "along": 18.451, "normal": -2.003 },
+      "phase_offset_deg": 13.62
     },
     {
       "id": "quick_return_4bar",
@@ -111,12 +111,12 @@
       "axial_position": -78.0,
       "u_axis": [0.0, 1.0, 0.0],
       "layer": 0,
-      "crank": 9.8,
-      "coupler": 34.0,
-      "rocker": 25.0,
+      "crank": 13.817,
+      "coupler": 34.406,
+      "rocker": 35.716,
       "ground_pivot": [40.0, 0.0],
       "assembly_branch": "open",
-      "phase_offset_deg": 180.0
+      "phase_offset_deg": 47.0
     }
   ],
   "motions": [
@@ -140,7 +140,7 @@
       "id": "arm_quick_return",
       "target": { "mechanism_id": "quick_return_4bar", "member": "rocker" },
       "kind": "oscillate",
-      "params": { "amplitude_deg": 48.0, "period_deg": 360.0, "return_ratio": 1.3 }
+      "params": { "amplitude_deg": 48.0, "period_deg": 360.0, "return_ratio": 1.2 }
     }
   ],
   "parts": [

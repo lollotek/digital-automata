@@ -4,8 +4,9 @@
  * - `synthesizeFromProjectMotion(doc, motionId)` — sintetizza a partire da un moto del progetto;
  * - `applySynthesisCandidate(doc, candidate, options)` — inserisce il candidato in `Automa` (puro).
  */
-import { type Automa, DEFAULT_SETTINGS } from "@da/schema";
+import { type Automa, DEFAULT_SETTINGS, validateAutoma } from "@da/schema";
 import { buildKinematicGraph } from "../graph";
+import { DEFAULT_LAYER_STEP_MM } from "../pose3d";
 import { toNumber } from "../rational";
 import { dot, unit } from "../vec";
 import { synthesizeRadialCam } from "./cam";
@@ -32,6 +33,8 @@ export * from "./pathFourBar";
 export * from "./types";
 
 const round3 = (x: number): number => Math.round(x * 1000) / 1000;
+/** Gioco assiale aggiuntivo tra ruota di riduzione e meccanismo sintetizzato (mm). */
+const REDUCTION_GEAR_GAP_MM = 5;
 
 /** Restituisce un versore perpendicolare ad `axis` (preferendo `+Y` o `+X`). */
 function orthogonalUAxis(axis: Vec3): Vec3 {
@@ -55,6 +58,26 @@ function uniqueId(base: string, taken: ReadonlySet<string>): string {
     const id = `${stem}_${n}`;
     if (!taken.has(id)) return id;
   }
+}
+
+/**
+ * Quota assiale della coppia di riduzione: la ruota condotta sta sullo stesso albero del
+ * meccanismo, quindi va scostata dal suo piano di quanto serve a non toccarne i membri
+ * (metà fascia + due livelli D017 + spessore camma), restando entro lo `span` dell'albero.
+ */
+function reductionGearAxialPosition(
+  mech: { axial_position: number; layer?: number },
+  shaft: ShaftItem,
+  faceWidth: number,
+): number {
+  const clearance =
+    faceWidth / 2 + (2 + Math.abs(mech.layer ?? 0)) * DEFAULT_LAYER_STEP_MM + REDUCTION_GEAR_GAP_MM;
+  const [lo, hi] = shaft.span;
+  const below = mech.axial_position - clearance;
+  const above = mech.axial_position + clearance;
+  if (below - faceWidth / 2 >= lo) return round3(below);
+  if (above + faceWidth / 2 <= hi) return round3(above);
+  return round3(below);
 }
 
 /** Rimuove eventuali campi non pertinenti e risolve il contesto completo di sintesi. */
@@ -130,6 +153,77 @@ function resolveContext(
   };
 }
 
+/** Soglia minima assoluta di scarto (mm o gradi) sotto cui un candidato è sempre accettabile. */
+export const SYNTHESIS_DEVIATION_FLOOR = 0.5;
+/** Frazione dell'escursione desiderata ammessa come scarto massimo (`translate`/`oscillate`). */
+export const SYNTHESIS_DEVIATION_FRACTION = 0.1;
+
+/**
+ * Soglia di scarto massimo con cui un candidato è considerato "equivalente" al moto:
+ * - `translate`/`oscillate`: 10% dell'escursione (minimo 0,5 mm o 0,5°);
+ * - `rotate`: 2% dell'angolo percorso sul periodo (tolleranza del rapporto degli ingranaggi);
+ * - `path`: metà del raggio quadratico medio della traiettoria (risultato approssimato).
+ */
+export function synthesisDeviationTolerance(
+  spec: MotionSpec,
+  candidates: readonly SynthesisCandidate[],
+): number {
+  if (spec.kind === "rotate") {
+    const ratio = Math.abs(spec.params?.ratio ?? 1);
+    const period = candidates[0]?.preview?.thetas.at(-1) ?? 360;
+    return Math.max(SYNTHESIS_DEVIATION_FLOOR, 0.02 * ratio * period);
+  }
+  if (spec.kind === "path") {
+    const pts = (spec.keys ?? [])
+      .map((k) => k.value)
+      .filter((v): v is [number, number] => Array.isArray(v));
+    if (pts.length === 0) return SYNTHESIS_DEVIATION_FLOOR;
+    const cx = pts.reduce((s, p) => s + p[0], 0) / pts.length;
+    const cy = pts.reduce((s, p) => s + p[1], 0) / pts.length;
+    const r = Math.sqrt(
+      pts.reduce((s, p) => s + (p[0] - cx) ** 2 + (p[1] - cy) ** 2, 0) / pts.length,
+    );
+    return Math.max(SYNTHESIS_DEVIATION_FLOOR * 2, 0.5 * r);
+  }
+  const amplitude = candidates.find((c) => c.metrics.amplitudeDesired !== null)?.metrics
+    .amplitudeDesired;
+  return Math.max(SYNTHESIS_DEVIATION_FLOOR, SYNTHESIS_DEVIATION_FRACTION * (amplitude ?? 0));
+}
+
+/**
+ * Inserisce (in copia) il candidato nel documento e applica schema e regole strutturali:
+ * ogni problema nuovo rende il candidato non valido, così la UI non propone come valido
+ * un meccanismo che, una volta inserito, renderebbe il progetto invalido.
+ */
+function checkCandidateRules(doc: Automa, candidate: SynthesisCandidate, spec: MotionSpec): void {
+  const key = (i: { code: string; path: string; message: string }) =>
+    `${i.code}|${i.path}|${i.message}`;
+  const before = new Set(validateAutoma(doc).issues.map(key));
+  let applied: Automa;
+  try {
+    applied = applySynthesisCandidate(doc, candidate, spec, { applySuggestedReduction: true }).doc;
+  } catch (e) {
+    candidate.valid = false;
+    candidate.diagnostics.push({
+      code: "synthesis_apply_failed",
+      severity: "error",
+      path: "mechanisms",
+      message: `Inserimento del candidato non riuscito: ${e instanceof Error ? e.message : String(e)}`,
+    });
+    return;
+  }
+  for (const issue of validateAutoma(applied).issues) {
+    if (before.has(key(issue))) continue;
+    candidate.valid = false;
+    candidate.diagnostics.push({
+      code: issue.code,
+      severity: "error",
+      path: issue.path,
+      message: issue.message,
+    });
+  }
+}
+
 /**
  * Propone e dimensiona tutti i candidati adatti a realizzare `spec`, ordinati
  * per validità → semplicità/idoneità (`spec.md` §3.2) → scarto massimo.
@@ -166,11 +260,56 @@ export function synthesizeMotion(spec: MotionSpec, ctx: SynthesisContext = {}): 
     }
   }
 
+  for (const c of candidates) {
+    if (c.suggestedReduction && !c.suggestedReduction.existingShaftId) {
+      c.diagnostics.push({
+        code: "synthesis_new_shaft_placement",
+        severity: "warning",
+        path: "shafts",
+        message: `Serve un albero secondario (riduzione ${c.suggestedReduction.teethDriver}:${c.suggestedReduction.teethDriven}): viene creato a ${c.suggestedReduction.centerDistanceMm} mm dall'albero motore lungo l'asse u, senza verificare volumi e collisioni. Controllane la posizione dopo l'inserimento.`,
+      });
+    }
+  }
+
+  if (resolved.doc) {
+    for (const c of candidates) checkCandidateRules(resolved.doc, c, spec);
+  }
+
+  const tolerance = synthesisDeviationTolerance(spec, candidates);
+  for (const c of candidates) {
+    c.withinTolerance = c.metrics.maxDeviation <= tolerance + 1e-9;
+    if (!c.withinTolerance) {
+      c.diagnostics.push({
+        code: "synthesis_deviation_high",
+        severity: "warning",
+        path: "motions",
+        message: `Scarto massimo ${c.metrics.maxDeviation} ${c.metrics.unit} oltre la soglia di sintesi (${round3(tolerance)} ${c.metrics.unit}).`,
+      });
+    }
+  }
+
+  // Validità → entro soglia → semplicità (spec.md §3.2) → scarto. Fuori soglia conta prima lo scarto.
   candidates.sort((a, b) => {
     if (a.valid !== b.valid) return a.valid ? -1 : 1;
-    if (a.simplicityRank !== b.simplicityRank) return a.simplicityRank - b.simplicityRank;
-    return a.metrics.maxDeviation - b.metrics.maxDeviation;
+    if (a.withinTolerance !== b.withinTolerance) return a.withinTolerance ? -1 : 1;
+    if (a.withinTolerance && a.simplicityRank !== b.simplicityRank) {
+      return a.simplicityRank - b.simplicityRank;
+    }
+    if (a.metrics.maxDeviation !== b.metrics.maxDeviation) {
+      return a.metrics.maxDeviation - b.metrics.maxDeviation;
+    }
+    return a.simplicityRank - b.simplicityRank;
   });
+
+  if (spec.kind === "translate" && spec.keys && spec.keys.length >= 2) {
+    const values = spec.keys.map((k) => k.value).filter((v): v is number => typeof v === "number");
+    const minValue = values.length > 0 ? Math.min(...values) : 0;
+    if (Math.abs(minValue) > tolerance) {
+      notes.push(
+        `Le chiavi partono da ${round3(minValue)} mm invece che da 0: camme e leveraggi producono una corsa a partire dalla posizione di riposo, quindi lo scarto include questo offset costante.`,
+      );
+    }
+  }
 
   if (candidates[0]?.suggestedReduction) {
     const red = candidates[0].suggestedReduction;
@@ -321,12 +460,13 @@ export function applySynthesisCandidate(
         createdShaftId = newShaft.id;
         const txId = uniqueId(`gear_${mech.id}`, txIds);
         txIds.add(txId);
+        const faceWidth = Math.max(4, round3(red.module * 4));
         next.transmissions.push({
           id: txId,
           kind: "spur_pair",
           driver_shaft_id: driverId,
           driven_shaft_id: newShaft.id,
-          axial_position: mech.axial_position,
+          axial_position: reductionGearAxialPosition(mech, newShaft, faceWidth),
           design_mode: "from_teeth",
           module: red.module,
           teeth_driver: red.teethDriver,
@@ -334,7 +474,7 @@ export function applySynthesisCandidate(
           profile_shift_driver: red.profileShiftDriver,
           profile_shift_driven: red.profileShiftDriven,
           pressure_angle_deg: 20,
-          face_width: Math.max(4, round3(red.module * 4)),
+          face_width: faceWidth,
         });
         createdTxId = txId;
         mech.shaft_id = newShaft.id;
@@ -347,12 +487,28 @@ export function applySynthesisCandidate(
   }
 
   let motionId: string | undefined;
+  let disabledMechanismId: string | undefined;
   if (motionTarget) {
     if (options.existingMotionId) {
       const existing = next.motions.find((m) => m.id === options.existingMotionId);
       if (existing) {
+        const oldTarget = existing.target;
         existing.target = motionTarget;
         motionId = existing.id;
+        // Il nuovo meccanismo eredita albero, quota e piano del vecchio bersaglio: se nessun altro
+        // moto lo usa, il vecchio meccanismo viene disabilitato (non rimosso) per non sovrapporsi.
+        if (options.replaceExistingTarget !== "keep" && "mechanism_id" in oldTarget) {
+          const oldId = oldTarget.mechanism_id;
+          const stillUsed = next.motions.some(
+            (m) =>
+              m.id !== existing.id && "mechanism_id" in m.target && m.target.mechanism_id === oldId,
+          );
+          const old = next.mechanisms.find((m) => m.id === oldId);
+          if (old && !stillUsed && old.id !== createdMechId && old.enabled !== false) {
+            old.enabled = false;
+            disabledMechanismId = old.id;
+          }
+        }
       }
     }
     if (!motionId) {
@@ -374,5 +530,6 @@ export function applySynthesisCandidate(
     transmissionId: createdTxId,
     shaftId: createdShaftId,
     motionId,
+    disabledMechanismId,
   };
 }

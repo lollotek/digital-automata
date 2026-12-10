@@ -75,7 +75,7 @@ flowchart LR
    * **gravità**: verifiche analitiche (D006);
    * **posa 3D unica (D017)**: `resolveAttachFrame` / `partWorldFrame` (`packages/core/src/pose3d.ts`) che restituiscono la terna rigida destrorsa nello spazio mondo per ogni `PartAttach` (incluso passo livelli `DEFAULT_LAYER_STEP_MM = 5 mm`), consumata da viewport 3D (M3), collisioni (M4), IR (M5) e Blender (M8);
    * **collisioni**: inviluppi, campionamento adattivo, report per angolo;
-   * **sintesi** (Milestone 6): catalogo dei candidati e dimensionamento.
+   * **sintesi** (Milestone 6, `packages/core/src/synthesis/`): catalogo dei candidati e dimensionamento; `synthesizeMotion` ordina per validità → scarto entro soglia (`10%` dell'escursione, minimo `0,5 mm`/`0,5°`) → semplicità → scarto, e con un documento di progetto marca non validi i candidati che, inseriti, violerebbero schema o regole strutturali; `applySynthesisCandidate` inserisce il candidato in modo puro (riduzione con albero secondario e ruota scostata dal piano del meccanismo, vecchio bersaglio di un moto disabilitato). CLI `pnpm synthesize`.
 3. **`packages/fabrication`:** profili 2D con tolleranze applicate, raccordi, provini, **IR di fabbricazione** (profili + operazioni), export SVG/DXF/STL.
 4. **`apps/web`:** editor, timeline, viewport, impostazioni. Il calcolo del ciclo completo e delle collisioni gira in un **Web Worker** per non bloccare l'interfaccia.
 5. **`backend/`:** riceve l'IR, costruisce i solidi, restituisce STEP (e STL ad alta qualità per i conici).

@@ -159,7 +159,9 @@ function evalCandidate(
 
   // Penalità morbide: angolo di trasmissione e distanza eccessiva del punto di biella.
   const muWorst = Math.min(muMin, 180 - muMax);
-  const muPen = muWorst < minMuDeg ? ((minMuDeg - muWorst) / 10) ** 2 * charRadius * 0.4 : 0;
+  // Margine di 1° sulla soglia: la penalità è morbida e senza margine l'ottimo cade appena sotto.
+  const muTarget = minMuDeg + 1;
+  const muPen = muWorst < muTarget ? ((muTarget - muWorst) / 10) ** 2 * charRadius * 0.4 : 0;
   const cpDist = Math.hypot(along, normal);
   const cpLimit = b * 3.0;
   const cpPen = cpDist > cpLimit ? (cpDist - cpLimit) * 0.25 : 0;

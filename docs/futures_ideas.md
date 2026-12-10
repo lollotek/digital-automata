@@ -73,6 +73,18 @@ Nell'MVP il grafo cinematico resta a un solo livello (`drive → alberi a rotazi
 
 Osservazioni non bloccanti emerse dalla revisione delle PR: non impediscono il merge, ma vanno riprese quando si torna sul codice interessato.
 
+### 10.0 Sintesi motion-first (M6, PR #30)
+
+* **Posizionamento dell'albero secondario:** con una riduzione automatica l'albero nuovo viene messo a interasse esatto lungo l'asse `u` dell'albero motore, senza considerare `safe_zone`, `exit_ports` e le altre parti (il candidato riporta l'avviso `synthesis_new_shaft_placement`). Cercare una posizione libera (rotazione attorno all'albero motore, verifica con il motore collisioni) prima di proporla.
+* **Alberi esistenti per `rotate`:** `synthesizeRotation` non controlla se un albero del progetto ha già il rapporto richiesto (es. `rotate 0,5` su `pedestal_head_and_leg` crea un albero nuovo invece di proporre una `crank_direct` su `shaft_cam`), a differenza di `resolveEffectiveRatio` per i moti scalari.
+* **Manovella d'uscita della `spur_pair`:** la `crank_direct` creata sull'albero condotto ha sempre `placement: "external"`, anche su un albero interno (genera `mount_collision`); ereditare la collocazione dall'albero o dal contesto.
+* **Periodo macchina che cambia:** un albero a `1/3` porta il periodo macchina a `2160°` e i moti esistenti con chiavi su `720°` danno `motion_keys_coverage`; analogamente un moto nuovo da `360°` in una macchina da `720°`. Il dialog dovrebbe avvisare prima dell'inserimento ed eventualmente estendere le chiavi ciclicamente sul nuovo periodo.
+* **Opzioni del dialog con un moto esistente:** scegliendo un moto del progetto, albero, ritorno della camma e interasse impostati nel dialog vengono ignorati, perché `synthesizeFromProjectMotion` non accetta un contesto; passare un `SynthesisContext` parziale o nascondere i controlli.
+* **Rapporto reale della riduzione nelle metriche:** i candidati con riduzione sono valutati col rapporto esatto `360 / periodo`, non con quello degli ingranaggi trovati (tolleranza fino al `2%`); usare `suggestedReduction.ratio` nel campionamento.
+* **Offset delle chiavi di traslazione:** camme e leveraggi partono dalla posizione di riposo (`0`), quindi chiavi `translate` con valori assoluti diversi da zero (es. `10…16 mm`) hanno uno scarto costante pari all'offset (oggi segnalato da una nota). Valutare un offset del cedente/guida nello schema o un confronto relativo dei moti.
+* **Parti collegate al meccanismo sostituito:** quando la sintesi sostituisce il bersaglio di un moto, il vecchio meccanismo viene disabilitato ma le `parts` collegate ai suoi membri restano su di esso; proporre il ricollegamento al membro d'uscita del nuovo meccanismo.
+* **Si riprende quando:** si torna su `packages/core/src/synthesis/` o sul dialog **Sintesi** (`apps/web/src/synthesis/`).
+
 ### 10.1 Spike M5b — adapter Forma / Sculta (PR #28, D014)
 
 * **Testo in rilievo dei provini:** Forma usa `text3d` (centrato in XY) al posto delle cifre vettoriali a 7 segmenti di M5a, quindi il tratto minimo di `0,8 mm` non è garantito; verificare la leggibilità in stampa prima di usare Forma sui provini.

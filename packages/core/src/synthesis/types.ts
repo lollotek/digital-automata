@@ -138,6 +138,11 @@ export interface SynthesisCandidate {
   metrics: SynthesisMetrics;
   /** `true` se il candidato è cinematicamente valido (nessun errore). */
   valid: boolean;
+  /**
+   * `true` se lo scarto massimo è entro la soglia di sintesi (`synthesisDeviationTolerance`).
+   * Valorizzato da `synthesizeMotion`; i candidati fuori soglia scendono in fondo all'elenco.
+   */
+  withinTolerance?: boolean;
   diagnostics: Diagnostic[];
   preview?: SynthesisPreview;
 }
@@ -157,6 +162,11 @@ export interface ApplySynthesisOptions {
   motionId?: string;
   /** Se `true` e `candidate.suggestedReduction` è presente senza albero esistente, crea albero secondario + `spur_pair`. */
   applySuggestedReduction?: boolean;
+  /**
+   * Cosa fare del meccanismo che era bersaglio di `existingMotionId` (default `"disable"`):
+   * `"disable"` lo disabilita (`enabled: false`) se nessun altro moto lo usa, `"keep"` lo lascia attivo.
+   */
+  replaceExistingTarget?: "disable" | "keep";
 }
 
 export interface ApplySynthesisResult {
@@ -165,6 +175,8 @@ export interface ApplySynthesisResult {
   transmissionId?: string;
   shaftId?: string;
   motionId?: string;
+  /** Meccanismo sostituito e disabilitato (vedi `replaceExistingTarget`). */
+  disabledMechanismId?: string;
 }
 
 /** Contesto interno risolto con tutti i default popolati. */

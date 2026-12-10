@@ -154,10 +154,13 @@ export function buildCamPhasesFromMotion(
     }));
   } else {
     // Albero in senso negativo: inversione dell'ordine delle fasi su [0, 360].
+    // Un tratto che nel tempo scende diventa in salita lungo φ crescente: `drop`/`snap`
+    // (che per regola devono scendere) si sostituiscono con leggi di salita equivalenti,
+    // così la camma percorsa al contrario produce comunque una caduta rapida nel tempo.
     phases = [...segs].reverse().map((s) => ({
       from_deg: round3(360 - s.to),
       to_deg: round3(360 - s.from),
-      law: s.law,
+      law: s.law === "drop" ? "polynomial_345" : s.law === "snap" ? "cycloidal" : s.law,
       to_lift: s.fromLift,
     }));
   }
