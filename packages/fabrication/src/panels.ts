@@ -19,7 +19,7 @@ import type { Automa, FabricationPartIR, V2 } from "./types";
 
 export type EdgeJointKind = "male" | "female";
 
-interface FaceSpec {
+export interface FaceSpec {
   readonly id: string;
   readonly label: string;
   /** Dimensioni nominali esterne del pannello (coincidono esattamente con `mount.size`). */
@@ -87,15 +87,12 @@ function buildJointEdge(
   ];
 
   const { count, segLen } = fingerJointLayout(len, thickness, fingerWidth);
-  const baseD = kind === "female" ? 0 : -thickness;
+  if (count < 3) return [];
+
+  const baseD = edgeBaseOffset(kind, thickness);
   const featD = kind === "female" ? -thickness : 0;
-
-  if (count < 3) {
-    return [at(0, baseD), at(len, baseD)];
-  }
-
   const halfClear = Math.min(Math.max(0, clearance) / 2, segLen * 0.2);
-  const pts: V2[] = [at(0, baseD)];
+  const pts: V2[] = [];
 
   for (let i = 1; i < count; i += 2) {
     // `male`: dente leggermente stretto di `clearance/2` per fianco; `female`: cava leggermente larga
@@ -103,8 +100,12 @@ function buildJointEdge(
     const s1 = thickness + (i + 1) * segLen - (kind === "male" ? halfClear : -halfClear);
     pts.push(at(s0, baseD), at(s0, featD), at(s1, featD), at(s1, baseD));
   }
-  pts.push(at(len, baseD));
   return pts;
+}
+
+/** Scostamento della linea di base di un lato rispetto al bordo nominale (`0` o `-t`). */
+function edgeBaseOffset(kind: EdgeJointKind, thickness: number): number {
+  return kind === "female" ? 0 : -thickness;
 }
 
 function buildPanelOuter(
@@ -134,19 +135,16 @@ function buildPanelOuter(
     const a = corners[e] as V2;
     const b = corners[(e + 1) % 4] as V2;
     const n = normals[e] as V2;
-    const edgePts = buildJointEdge(
-      a,
-      b,
-      n,
-      thickness,
-      fingerWidth,
-      clearance,
-      edges[e] as EdgeJointKind,
-    );
-    // Elimina il punto di chiusura finale se coincide con l'inizio del lato successivo
-    for (let k = 0; k < edgePts.length - 1; k++) {
-      pts.push(edgePts[k] as V2);
-    }
+    const kind = edges[e] as EdgeJointKind;
+    // Angolo = intersezione delle linee di base del lato precedente e di questo: un lato
+    // `male` rientra di `t`, quindi l'angolo resta al pannello che lo possiede (`female`)
+    // senza cunei diagonali né sovrapposizioni con i pannelli adiacenti.
+    const prev = (e + 3) % 4;
+    const nPrev = normals[prev] as V2;
+    const dPrev = edgeBaseOffset(edges[prev] as EdgeJointKind, thickness);
+    const dCur = edgeBaseOffset(kind, thickness);
+    pts.push([a[0] + nPrev[0] * dPrev + n[0] * dCur, a[1] + nPrev[1] * dPrev + n[1] * dCur]);
+    pts.push(...buildJointEdge(a, b, n, thickness, fingerWidth, clearance, kind));
   }
   return orientContour2D(pts, true);
 }
@@ -260,7 +258,8 @@ function projectExitPortOnFace(
   return orientContour2D(hull, false);
 }
 
-function mountFaceSpecs(doc: Automa): FaceSpec[] {
+/** Terne e tipi di incastro delle 6 facce del supporto (anche per i test di assemblaggio). */
+export function mountFaceSpecs(doc: Automa): FaceSpec[] {
   const [sx, sy, sz] = doc.mount.size;
   const zMin = doc.mount.kind === "pedestal" ? 0 : -sz / 2;
   const zMid = zMin + sz / 2;

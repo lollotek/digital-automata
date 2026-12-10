@@ -14,7 +14,23 @@ export interface CalibrationOverrideTarget {
   readonly joint_type: JointType;
 }
 
+/**
+ * Tipo di giunto a cui si riferisce ciascuna tolleranza: un override per `(target_id,
+ * joint_type)` riceve solo i parametri del provino coerenti con quel giunto.
+ * `panel_slot_clearance` riguarda incastri fissi (`fixed`).
+ */
+export const TOLERANCE_JOINT_TYPE: Readonly<Record<string, JointType>> = {
+  running_clearance_radial: "running_fit",
+  running_clearance_axial: "running_fit",
+  sliding_clearance_radial: "sliding_fit",
+  press_fit_radial: "press_fit",
+  gear_backlash_circular: "gear_mesh",
+  panel_slot_clearance: "fixed",
+};
+
 const BASE_PIN_DIAMETER_MM = 6.0;
+/** Altezza delle cifre in rilievo: con tratto ≥ 0,8 mm restano leggibili con ugello da 0,4 mm. */
+const EMBOSS_TEXT_HEIGHT_MM = 4.0;
 const BASE_SLOT_WIDTH_MM = 5.0;
 const COUPON_THICKNESS_MM = 4.0;
 const CELL_PITCH_MM = 16.0;
@@ -68,8 +84,8 @@ export function buildCalibrationTestIR(test: CalibrationTestDoc): FabricationPar
         operations.push({
           kind: "marker_emboss",
           label: val.toFixed(2),
-          position: [cx, cy + 5.2],
-          size_mm: 2.6,
+          position: [cx, cy + 5.4],
+          size_mm: EMBOSS_TEXT_HEIGHT_MM,
           depth_mm: 0.8,
         });
       } else {
@@ -110,19 +126,33 @@ export function buildCalibrationTestIR(test: CalibrationTestDoc): FabricationPar
  * - se `overrideTarget` è omesso, aggiorna `tolerances.global` preservando gli `overrides`
  *   e imposta `applied_to_global = true`;
  * - se `overrideTarget` è specificato, crea o aggiorna l'override corrispondente in
- *   `tolerances.overrides` per `(target_id, joint_type)` lasciando intatto `tolerances.global`.
+ *   `tolerances.overrides` per `(target_id, joint_type)` lasciando intatto `tolerances.global`;
+ *   vi scrive solo i parametri coerenti con `joint_type` (`TOLERANCE_JOINT_TYPE`), gli altri
+ *   finiscono in `skipped`.
  */
 export function applyCalibrationToTolerances(
   doc: Automa,
   testId: string,
   overrideTarget?: CalibrationOverrideTarget,
-): { doc: Automa; updated: readonly { name: string; value: number }[] } {
+): {
+  doc: Automa;
+  updated: readonly { name: string; value: number }[];
+  skipped: readonly string[];
+} {
   const next = structuredClone(doc);
   const test = next.calibration_tests.find((t) => t.id === testId);
-  if (!test) return { doc: next, updated: [] };
+  if (!test) return { doc: next, updated: [], skipped: [] };
 
   const updated: { name: string; value: number }[] = [];
+  const skipped: string[] = [];
   if (overrideTarget) {
+    const relevant = test.parameters.filter(
+      (p) => p.selected !== null && TOLERANCE_JOINT_TYPE[p.name] === overrideTarget.joint_type,
+    );
+    for (const p of test.parameters) {
+      if (p.selected !== null && !relevant.includes(p)) skipped.push(p.name);
+    }
+    if (relevant.length === 0) return { doc: next, updated, skipped };
     let ov = next.tolerances.overrides.find(
       (o) => o.target_id === overrideTarget.target_id && o.joint_type === overrideTarget.joint_type,
     );
@@ -130,12 +160,12 @@ export function applyCalibrationToTolerances(
       ov = { target_id: overrideTarget.target_id, joint_type: overrideTarget.joint_type };
       next.tolerances.overrides.push(ov);
     }
-    for (const param of test.parameters) {
+    for (const param of relevant) {
       if (param.selected === null) continue;
       ov[param.name] = param.selected;
       updated.push({ name: param.name, value: param.selected });
     }
-    return { doc: next, updated };
+    return { doc: next, updated, skipped };
   }
 
   for (const param of test.parameters) {
@@ -146,5 +176,5 @@ export function applyCalibrationToTolerances(
   if (updated.length > 0) {
     test.applied_to_global = true;
   }
-  return { doc: next, updated };
+  return { doc: next, updated, skipped };
 }

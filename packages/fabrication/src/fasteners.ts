@@ -52,6 +52,20 @@ export function linkContour2D(length: number, width: number, arcSegments = 16): 
   return orientContour2D(pts, true);
 }
 
+/** Trasla un contorno 2D di `offset` (mm) mantenendone l'orientamento. */
+export function translateContour2D(pts: readonly V2[], offset: V2): V2[] {
+  return pts.map(([x, y]) => [x + offset[0], y + offset[1]]);
+}
+
+/**
+ * Asola (foro a stadio, orientamento orario) lungo `+X` con centri delle estremità in
+ * `(x0, 0)` e `(x1, 0)` e larghezza `width`.
+ */
+export function slotContour2D(x0: number, x1: number, width: number, arcSegments = 12): V2[] {
+  const stadium = linkContour2D(Math.max(0, x1 - x0), width, arcSegments);
+  return orientContour2D(translateContour2D(stadium, [x0, 0]), false);
+}
+
 /** Area con segno di un poligono chiuso (positivo = antiorario / CCW). */
 export function signedArea2D(pts: readonly V2[]): number {
   let area = 0;

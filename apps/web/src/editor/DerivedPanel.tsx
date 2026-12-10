@@ -11,6 +11,7 @@ import {
   exportPartToStl,
   exportPartToSvg,
 } from "@da/fabrication";
+import type { Automa } from "@da/schema";
 import { type ReactNode, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { saveExportFile } from "../project/files";
@@ -53,6 +54,7 @@ export function DerivedPanel({
 }) {
   const replaceDoc = useProject((s) => s.replaceDoc);
   const [overrideTargetId, setOverrideTargetId] = useState("");
+  const [calibrationStatus, setCalibrationStatus] = useState<string | null>(null);
   const [overrideJoint, setOverrideJoint] =
     useState<CalibrationOverrideTarget["joint_type"]>("running_fit");
   const d = report.derived;
@@ -315,11 +317,18 @@ export function DerivedPanel({
           </Item>,
         );
       }
+      // Si parte sempre dal documento corrente dello store (non da `report.data`, che è la
+      // copia analizzata e normalizzata da Zod e può essere in ritardo rispetto all'ultima modifica).
+      const currentDoc = () => useProject.getState().doc as unknown as Automa | null;
       const applyCalibration = () => {
-        if (!report.data) return;
-        const { doc: updatedDoc, updated } = applyCalibrationToTolerances(report.data, testDoc.id);
+        const cur = currentDoc();
+        if (!cur) return;
+        const { doc: updatedDoc, updated } = applyCalibrationToTolerances(cur, testDoc.id);
         if (updated.length === 0) return;
         replaceDoc(updatedDoc as unknown as ProjectDoc);
+        setCalibrationStatus(
+          `Tolleranze globali aggiornate: ${updated.map((u) => u.name).join(", ")}`,
+        );
       };
       const overrideTargets = [
         ...report.data.shafts.map((s) => s.id),
@@ -329,13 +338,28 @@ export function DerivedPanel({
       ];
       const activeTarget = overrideTargetId || overrideTargets[0] || "";
       const applyCalibrationOverride = () => {
-        if (!report.data || !activeTarget) return;
-        const { doc: updatedDoc, updated } = applyCalibrationToTolerances(report.data, testDoc.id, {
+        const cur = currentDoc();
+        if (!cur || !activeTarget) return;
+        const {
+          doc: updatedDoc,
+          updated,
+          skipped,
+        } = applyCalibrationToTolerances(cur, testDoc.id, {
           target_id: activeTarget,
           joint_type: overrideJoint,
         });
-        if (updated.length === 0) return;
+        const skippedText =
+          skipped.length > 0 ? ` (non pertinenti a ${overrideJoint}: ${skipped.join(", ")})` : "";
+        if (updated.length === 0) {
+          setCalibrationStatus(
+            `Nessun parametro del provino riguarda ${overrideJoint}${skippedText}`,
+          );
+          return;
+        }
         replaceDoc(updatedDoc as unknown as ProjectDoc);
+        setCalibrationStatus(
+          `Override ${activeTarget}/${overrideJoint}: ${updated.map((u) => u.name).join(", ")}${skippedText}`,
+        );
       };
       const exportTestSvg = async () => {
         const part = buildCalibrationTestIR(testDoc);
@@ -421,6 +445,11 @@ export function DerivedPanel({
                 Applica override
               </Button>
             </div>
+          )}
+          {calibrationStatus && (
+            <p role="status" className="text-xs text-ink-soft" data-testid="calibration-status">
+              {calibrationStatus}
+            </p>
           )}
         </div>
       );

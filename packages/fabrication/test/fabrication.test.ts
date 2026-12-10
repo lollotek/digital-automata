@@ -15,8 +15,21 @@ import {
   exportSheetToSvg,
   fingerJointLayout,
   IR_VERSION,
+  mountFaceSpecs,
   partBounds2D,
+  type V2,
 } from "../src/index";
+
+/** Punto dentro un poligono chiuso (ray casting). */
+function insidePolygon(poly: readonly V2[], x: number, y: number): boolean {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [xi, yi] = poly[i] as V2;
+    const [xj, yj] = poly[j] as V2;
+    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
 
 const FIXTURES_DIR = resolve(import.meta.dirname, "../../../fixtures");
 
@@ -109,6 +122,57 @@ describe("pannelli a incastro, exit_ports orientati e dime di foratura", () => {
     expect(fingerJointLayout(sx, t, fw).count % 2).toBe(1);
     expect(fingerJointLayout(sy, t, fw).count % 2).toBe(1);
     expect(fingerJointLayout(sz, t, fw).count % 2).toBe(1);
+  });
+
+  it("i 6 pannelli assemblati riempiono il guscio senza sovrapposizioni né vuoti (gioco 0)", () => {
+    const doc = loadFixture("pedestal_head_and_leg.automa.json");
+    doc.tolerances.global.panel_slot_clearance = 0;
+    const t = doc.mount.panels?.thickness ?? 5;
+    const panels = new Map(buildMountPanelsIR(doc).map((p) => [p.id, p]));
+    const faces = mountFaceSpecs(doc);
+    const [sx, sy, sz] = doc.mount.size;
+    const zMin = doc.mount.kind === "pedestal" ? 0 : -sz / 2;
+    const yMin = doc.mount.kind === "pedestal" ? -sy / 2 : 0;
+
+    // Campionamento deterministico del guscio di spessore `t` (angoli, spigoli e facce)
+    let seed = 12345;
+    const rnd = () => {
+      seed = (seed * 1103515245 + 12345) % 2147483648;
+      return seed / 2147483648;
+    };
+    let checked = 0;
+    for (let k = 0; k < 20000; k++) {
+      const p: [number, number, number] = [
+        -sx / 2 + rnd() * sx,
+        yMin + rnd() * sy,
+        zMin + rnd() * sz,
+      ];
+      // Solo punti nel guscio: entro `t` da almeno una faccia esterna
+      const inShell =
+        p[0] < -sx / 2 + t ||
+        p[0] > sx / 2 - t ||
+        p[1] < yMin + t ||
+        p[1] > yMin + sy - t ||
+        p[2] < zMin + t ||
+        p[2] > zMin + sz - t;
+      if (!inShell) continue;
+      const owners: string[] = [];
+      for (const f of faces) {
+        const [dx, dy, dz] = [
+          p[0] - f.centerWorld[0],
+          p[1] - f.centerWorld[1],
+          p[2] - f.centerWorld[2],
+        ];
+        const dot = (a: readonly [number, number, number]) => a[0] * dx + a[1] * dy + a[2] * dz;
+        const depth = -dot(f.normalWorld); // 0 sulla faccia esterna, t sulla faccia interna
+        if (depth < 0 || depth > t) continue;
+        const outer = panels.get(f.id)?.outer ?? [];
+        if (insidePolygon(outer, dot(f.uWorld), dot(f.vWorld))) owners.push(f.id);
+      }
+      expect(owners.length, `punto ${p.map((v) => v.toFixed(2)).join(", ")}: ${owners}`).toBe(1);
+      checked++;
+    }
+    expect(checked).toBeGreaterThan(3000);
   });
 
   it("proietta correttamente exit_ports inclinati (cilindro → ellisse, box → terna locale)", () => {
@@ -229,7 +293,51 @@ describe("packages/fabrication: IR completo, meccanismi, coniche, calibrazione, 
       (o) => o.target_id === "shaft_main" && o.joint_type === "running_fit",
     );
     expect(ov?.running_clearance_radial).toBe(0.25);
-    expect(ov?.panel_slot_clearance).toBe(0.12);
+    // `panel_slot_clearance` non riguarda un `running_fit`: non finisce nell'override
+    expect(ov?.panel_slot_clearance).toBeUndefined();
+
+    const { updated: noneUpdated, skipped } = applyCalibrationToTolerances(doc, "test_sheet_01", {
+      target_id: "gear_main_to_cam",
+      joint_type: "gear_mesh",
+    });
+    expect(noneUpdated).toEqual([]);
+    expect(skipped).toEqual(["running_clearance_radial", "panel_slot_clearance"]);
+  });
+
+  it("leva asolata e glifo di Scott hanno l'asola per il perno di manovella", () => {
+    const ir = buildFabricationIR(
+      analyzeProject(loadFixture("wall_bevel_and_linkages.automa.json")),
+    );
+    const doc = loadFixture("wall_bevel_and_linkages.automa.json");
+    const lever = doc.mechanisms.find((m) => m.kind === "slotted_lever");
+    const yoke = doc.mechanisms.find((m) => m.kind === "scotch_yoke");
+    expect(lever && yoke).toBeTruthy();
+    if (lever?.kind !== "slotted_lever" || yoke?.kind !== "scotch_yoke") return;
+
+    const leverPart = ir.parts.find((p) => p.id === `${lever.id}_lever`);
+    expect(leverPart?.holes).toHaveLength(2);
+    const slot = leverPart?.holes[1] ?? [];
+    const sxs = slot.map((p) => p[0]);
+    const pivotDist = Math.hypot(lever.lever_pivot[0], lever.lever_pivot[1]);
+    // L'asola copre tutta la corsa del perno: |pivot| ± r
+    expect(Math.min(...sxs)).toBeLessThan(pivotDist - lever.crank);
+    expect(Math.max(...sxs)).toBeGreaterThan(pivotDist + lever.crank);
+
+    const yokePart = ir.parts.find((p) => p.id === `${yoke.id}_yoke`);
+    const ySlot = yokePart?.holes[0] ?? [];
+    const yxs = ySlot.map((p) => p[0]);
+    expect(Math.max(...yxs) - Math.min(...yxs)).toBeGreaterThan(2 * yoke.crank_radius + 3);
+  });
+
+  it("avvisa se gli stadi di un'onda cadono sul piatto a D (sfasamento non ottenibile)", () => {
+    const doc = loadFixture("pedestal_head_and_leg.automa.json");
+    const wave = doc.mechanisms.find((m) => m.kind === "multi_phase_wave");
+    expect(wave).toBeDefined();
+    if (!wave) return;
+    wave.enabled = true; // nel fixture l'onda è disattivata
+    wave.axial_position = 0; // dentro lo span [-40, 100] di `dflat_main`
+    const ir = buildFabricationIR(analyzeProject(doc));
+    expect(ir.warnings.some((w) => w.includes(wave.id) && w.includes("piatto a D"))).toBe(true);
   });
 
   it("genera provini sia embossed che notches", () => {

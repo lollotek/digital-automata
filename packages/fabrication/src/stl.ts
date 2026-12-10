@@ -57,6 +57,8 @@ const SEG_MAP: Record<string, readonly string[]> = {
   "-": ["g"],
 };
 
+const MIN_EMBOSS_STROKE_MM = 0.8;
+
 function addEmbossedLabel(
   ManifoldCls: ManifoldToplevel["Manifold"],
   solid: Manifold,
@@ -66,8 +68,9 @@ function addEmbossedLabel(
   depth: number,
   baseZ: number,
 ): Manifold {
-  const chW = charHeight * 0.56;
-  const stroke = Math.max(0.32, charHeight * 0.16);
+  // Tratto almeno 0,8 mm (due linee di estrusione con ugello 0,4 mm) e occhielli aperti ≥ 0,8 mm
+  const stroke = Math.max(MIN_EMBOSS_STROKE_MM, charHeight * 0.18);
+  const chW = Math.max(charHeight * 0.6, 3 * stroke);
   const pitch = chW + stroke * 1.4;
   const chars = [...label].filter((c) => c === "." || c in SEG_MAP);
   if (chars.length === 0) return solid;

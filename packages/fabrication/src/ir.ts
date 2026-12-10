@@ -23,7 +23,9 @@ import {
   linkContour2D,
   orientContour2D,
   rectContour2D,
+  slotContour2D,
   stableParamsHash,
+  translateContour2D,
 } from "./fasteners";
 import { buildDrillingTemplatesIR, buildMountPanelsIR } from "./panels";
 import {
@@ -38,6 +40,10 @@ const DEFAULT_CAM_THICKNESS_MM = 5.0;
 const DEFAULT_LINK_THICKNESS_MM = 4.0;
 const DEFAULT_LINK_WIDTH_MM = 8.0;
 const DEFAULT_PIN_DIAMETER_MM = 3.0;
+/** Parete minima attorno alle asole dei membri (mm). */
+const MIN_SLOT_WALL_MM = 2.5;
+/** Extra-corsa per estremità delle asole rispetto alla corsa teorica del perno (mm). */
+const SLOT_OVERTRAVEL_MM = 0.5;
 
 /**
  * Costruisce l'IR completo di fabbricazione a partire da un `ProjectReport` del core.
@@ -229,12 +235,19 @@ export function buildFabricationIR(report: ProjectReport): FabricationIR {
     const runClearance = effectiveTolerance(doc, m.id, "running_clearance_radial", "running_fit");
     const dFlat = activeDFlatDepth(doc, shaft.id, m.axial_position);
     const shaftBore = calibratedBore2D(shaft.diameter, fitClearance, dFlat);
+    const slideClear = effectiveTolerance(doc, m.id, "sliding_clearance_radial", "sliding_fit");
     const pinHole = (cx: number) =>
       circleContour2D(DEFAULT_PIN_DIAMETER_MM / 2 + runClearance, 28, [cx, 0], false);
+    /** Asola per il perno di manovella lungo `+X` tra `x0` e `x1` (centri delle estremità). */
+    const pinSlot = (x0: number, x1: number) =>
+      slotContour2D(x0, x1, DEFAULT_PIN_DIAMETER_MM + 2 * slideClear);
+    const slottedWidth = DEFAULT_PIN_DIAMETER_MM + 2 * slideClear + 2 * MIN_SLOT_WALL_MM;
+    /** Foro sull'albero con centro spostato (dischi eccentrici), col piatto a D se presente. */
+    const offsetShaftBore = (cx: number) =>
+      translateContour2D(calibratedBore2D(shaft.diameter, fitClearance, dFlat), [cx, 0]);
 
     if (m.kind === "radial_cam") {
       if (m.follower.return === "positive") {
-        const slideClear = effectiveTolerance(doc, m.id, "sliding_clearance_radial", "sliding_fit");
         try {
           const track = camPositiveTrack2D(m, { clearanceMm: slideClear, wallThicknessMm: 4.0 });
           const totalDepth = DEFAULT_CAM_THICKNESS_MM + 3.0;
@@ -282,8 +295,15 @@ export function buildFabricationIR(report: ProjectReport): FabricationIR {
       continue;
     }
 
-    const pushBar = (id: string, label: string, length: number, holes: V2[][], note?: string) => {
-      const width = Math.max(DEFAULT_LINK_WIDTH_MM, shaft.diameter + 4);
+    const pushBar = (
+      id: string,
+      label: string,
+      length: number,
+      holes: V2[][],
+      note?: string,
+      minWidth = 0,
+    ) => {
+      const width = Math.max(DEFAULT_LINK_WIDTH_MM, shaft.diameter + 4, minWidth);
       parts.push({
         id,
         label,
@@ -299,25 +319,42 @@ export function buildFabricationIR(report: ProjectReport): FabricationIR {
       });
     };
 
+    /**
+     * Giogo del glifo di Scott: barra con asola perpendicolare alla guida, lunga la corsa
+     * `2·r` più il perno, in cui scorre il perno di manovella. Le aste di guida sono
+     * commerciali o parti dedicate.
+     */
+    const pushYoke = (id: string, label: string, crankRadius: number, note?: string) => {
+      const half = crankRadius + SLOT_OVERTRAVEL_MM;
+      pushBar(
+        id,
+        label,
+        2 * half + 2 * (DEFAULT_PIN_DIAMETER_MM + MIN_SLOT_WALL_MM),
+        [
+          pinSlot(
+            DEFAULT_PIN_DIAMETER_MM + MIN_SLOT_WALL_MM,
+            DEFAULT_PIN_DIAMETER_MM + MIN_SLOT_WALL_MM + 2 * half,
+          ),
+        ],
+        note,
+        slottedWidth,
+      );
+    };
+
     if (m.kind === "crank_direct") {
       pushBar(`${m.id}_crank`, `Manovella ${m.id} (r=${m.radius} mm)`, m.radius, [
         shaftBore,
         pinHole(m.radius),
       ]);
     } else if (m.kind === "eccentric") {
-      const eccBore = circleContour2D(
-        Math.max(0.5, shaft.diameter / 2 + fitClearance),
-        36,
-        [-m.eccentricity, 0],
-        false,
-      );
+      const eccBore = offsetShaftBore(-m.eccentricity);
       parts.push({
         id: `${m.id}_disc`,
         label: `Disco eccentrico ${m.id} (e=${m.eccentricity}, R=${m.collar_radius} mm)`,
         category: "link",
         process: "fdm",
         exports: ["stl", "svg", "dxf", "step"],
-        params_hash: stableParamsHash({ m, fitClearance }),
+        params_hash: stableParamsHash({ m, fitClearance, dFlat }),
         thickness_mm: DEFAULT_LINK_THICKNESS_MM,
         outer: circleContour2D(m.collar_radius, 48, [0, 0], true),
         holes: [eccBore],
@@ -328,6 +365,11 @@ export function buildFabricationIR(report: ProjectReport): FabricationIR {
         shaftBore,
         pinHole(m.crank_radius),
       ]);
+      pushYoke(
+        `${m.id}_yoke`,
+        `Giogo asolato ${m.id} (corsa ${2 * m.crank_radius} mm)`,
+        m.crank_radius,
+      );
     } else if (m.kind === "slider_crank") {
       pushBar(`${m.id}_crank`, `Manovella ${m.id} (r=${m.crank} mm)`, m.crank, [
         shaftBore,
@@ -339,9 +381,26 @@ export function buildFabricationIR(report: ProjectReport): FabricationIR {
         shaftBore,
         pinHole(m.crank),
       ]);
-      pushBar(`${m.id}_lever`, `Leva asolata ${m.id} (L=${m.lever_length} mm)`, m.lever_length, [
-        pinHole(0),
-      ]);
+      // Il perno di manovella scorre nell'asola tra |pivot| − r e |pivot| + r dal fulcro della leva
+      const pivotDist = Math.hypot(m.lever_pivot[0], m.lever_pivot[1]);
+      const slotStart = Math.max(
+        DEFAULT_PIN_DIAMETER_MM + MIN_SLOT_WALL_MM,
+        pivotDist - m.crank - SLOT_OVERTRAVEL_MM,
+      );
+      const slotEnd = pivotDist + m.crank + SLOT_OVERTRAVEL_MM;
+      if (slotEnd > m.lever_length) {
+        warnings.push(
+          `Leva asolata "${m.id}": l'asola (fino a ${slotEnd.toFixed(1)} mm dal fulcro) supera lever_length (${m.lever_length} mm); la leva è stata allungata.`,
+        );
+      }
+      pushBar(
+        `${m.id}_lever`,
+        `Leva asolata ${m.id} (L=${m.lever_length} mm)`,
+        Math.max(m.lever_length, slotEnd),
+        [pinHole(0), pinSlot(slotStart, slotEnd)],
+        undefined,
+        slottedWidth,
+      );
     } else if (m.kind === "four_bar") {
       pushBar(`${m.id}_crank`, `Manovella ${m.id} (L=${m.crank} mm)`, m.crank, [
         shaftBore,
@@ -357,20 +416,20 @@ export function buildFabricationIR(report: ProjectReport): FabricationIR {
       ]);
     } else if (m.kind === "multi_phase_wave") {
       const qtyNote = `Pezzo tipo da fabbricare in ${m.segment_count} copie (stadi dell'onda).`;
-      if (m.stage.kind === "eccentric") {
-        const eccBore = circleContour2D(
-          Math.max(0.5, shaft.diameter / 2 + fitClearance),
-          36,
-          [-m.stage.eccentricity, 0],
-          false,
+      if (dFlat !== null) {
+        warnings.push(
+          `Onda "${m.id}": gli stadi sono montati sul piatto a D dell'albero "${shaft.id}", quindi copie identiche non possono avere lo sfasamento di ${m.phase_step_deg}° tra uno stadio e l'altro. Sposta l'onda fuori dallo span del d_shaft o usa un foro tondo.`,
         );
+      }
+      if (m.stage.kind === "eccentric") {
+        const eccBore = offsetShaftBore(-m.stage.eccentricity);
         parts.push({
           id: `${m.id}_stage_disc`,
           label: `Disco onda ${m.id} (×${m.segment_count})`,
           category: "link",
           process: "fdm",
           exports: ["stl", "svg", "dxf", "step"],
-          params_hash: stableParamsHash({ m, fitClearance }),
+          params_hash: stableParamsHash({ m, fitClearance, dFlat }),
           thickness_mm: DEFAULT_LINK_THICKNESS_MM,
           outer: circleContour2D(m.stage.collar_radius, 48, [0, 0], true),
           holes: [eccBore],
@@ -383,6 +442,12 @@ export function buildFabricationIR(report: ProjectReport): FabricationIR {
           `Manovella onda ${m.id} (×${m.segment_count})`,
           m.stage.crank_radius,
           [shaftBore, pinHole(m.stage.crank_radius)],
+          qtyNote,
+        );
+        pushYoke(
+          `${m.id}_stage_yoke`,
+          `Giogo onda ${m.id} (×${m.segment_count})`,
+          m.stage.crank_radius,
           qtyNote,
         );
       } else {
