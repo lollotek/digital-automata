@@ -7,6 +7,7 @@ import benchmarkHandCrankBird from "../../../../fixtures/benchmark_hand_crank_bi
 import benchmarkKoiWave from "../../../../fixtures/benchmark_koi_wave.automa.json?raw";
 import benchmarkWoodpecker from "../../../../fixtures/benchmark_woodpecker.automa.json?raw";
 import pedestalHeadAndLeg from "../../../../fixtures/pedestal_head_and_leg.automa.json?raw";
+import synthesizedWalkingPath from "../../../../fixtures/synthesized_walking_path.automa.json?raw";
 import wallBevelAndLinkages from "../../../../fixtures/wall_bevel_and_linkages.automa.json?raw";
 import woodpeckerCamWaveRack from "../../../../fixtures/woodpecker_cam_wave_rack.automa.json?raw";
 
@@ -51,6 +52,11 @@ export const EXAMPLE_PROJECTS: readonly ExampleProject[] = [
     id: "benchmark_hand_crank_bird",
     label: "Benchmark · Uccello a manovella",
     raw: benchmarkHandCrankBird,
+  },
+  {
+    id: "synthesized_walking_path",
+    label: "Sintesi M6 · Camminata 4-bar (path)",
+    raw: synthesizedWalkingPath,
   },
 ] as const;
 

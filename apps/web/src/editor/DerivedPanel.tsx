@@ -18,6 +18,7 @@ import { saveExportFile } from "../project/files";
 import type { ProjectDoc } from "../project/io";
 import type { Path } from "../project/paths";
 import { useProject } from "../project/store";
+import { SynthesisDialog } from "../synthesis/SynthesisDialog";
 
 const fmt = (x: number, digits = 2) =>
   (Math.round(x * 10 ** digits) / 10 ** digits).toLocaleString("it-IT", {
@@ -303,6 +304,16 @@ export function DerivedPanel({
         );
       }
     }
+    extra = (
+      <div className="mt-2">
+        <SynthesisDialog
+          report={report}
+          initialMotionId={id}
+          triggerLabel="Sintetizza candidati…"
+          triggerTestId={`synthesize-motion-${id}`}
+        />
+      </div>
+    );
   }
   if (section === "calibration_tests" && report.data && id && typeof index === "number") {
     const testDoc = report.data.calibration_tests[index];

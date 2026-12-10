@@ -22,6 +22,7 @@ export * from "./mechanisms/wave";
 export * from "./pose3d";
 export * from "./rational";
 export * from "./report";
+export * from "./synthesis/index";
 export * from "./tolerances";
 export * from "./transmissions";
 export * from "./vec";

@@ -11,6 +11,7 @@ import { useAnalysis } from "./project/analysis";
 import { useProject } from "./project/store";
 import { HIDDEN_EDGE_LABELS, SettingsDialog } from "./settings/SettingsDialog";
 import { useSettings } from "./settings/store";
+import { SynthesisDialog } from "./synthesis/SynthesisDialog";
 import { Timeline } from "./timeline/Timeline";
 import { EdgeStylePreview } from "./viewport/EdgeStylePreview";
 import { PlaneViews } from "./views/PlaneViews";
@@ -73,6 +74,7 @@ export function App() {
                 <Box className="size-3.5" />
                 3D
               </Button>
+              <SynthesisDialog report={report} />
               <ExportDialog report={report} />
             </div>
           )}
