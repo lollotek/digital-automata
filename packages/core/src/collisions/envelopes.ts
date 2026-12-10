@@ -79,8 +79,6 @@ export interface CollisionBody {
   readonly placement: "internal" | "external" | "mount";
   /** `true` se la posa non dipende da `θ` (alberi, ingranaggi cilindrici/conici, parti su mount). */
   readonly isStatic: boolean;
-  /** Raggio caratteristico (mm) per stimare spostamenti rotazionali nel campionamento adattivo. */
-  readonly charRadius: number;
   /** Relazioni cinematiche per escludere coppie collegate / in presa. */
   readonly meshPairId?: string;
   readonly mechanismId?: string;
@@ -194,32 +192,26 @@ function frameWithLocalW(base: RigidFrame3D, localAxis: V3): RigidFrame3D {
   return { origin: base.origin, ...basis };
 }
 
-function partEnvelope(
-  frame: RigidFrame3D,
-  part: Part,
-): { envelope: Envelope3D; charRadius: number } {
+function partEnvelope(frame: RigidFrame3D, part: Part): Envelope3D {
   const proxy = part.proxy;
   if (proxy.shape === "box") {
     const [sx, sy, sz] = proxy.size;
     const center =
       proxy.anchor === "min_corner" ? frameToWorld(frame, [sx / 2, sy / 2, sz / 2]) : frame.origin;
-    const env = makeObb(center, [frame.u, frame.v, frame.w], [sx / 2, sy / 2, sz / 2]);
-    return { envelope: env, charRadius: Math.hypot(sx, sy, sz) / 2 };
+    return makeObb(center, [frame.u, frame.v, frame.w], [sx / 2, sy / 2, sz / 2]);
   }
   if (proxy.shape === "cylinder") {
     const oriented = frameWithLocalW(frame, proxy.axis);
-    const env = makeCylinder(oriented.origin, oriented.w, proxy.radius, proxy.height / 2);
-    return { envelope: env, charRadius: Math.hypot(proxy.radius, proxy.height / 2) };
+    return makeCylinder(oriented.origin, oriented.w, proxy.radius, proxy.height / 2);
   }
   // plane
   const oriented = frameWithLocalW(frame, proxy.normal);
   const [sw, sh] = proxy.size;
-  const env = makeObb(
+  return makeObb(
     oriented.origin,
     [oriented.u, oriented.v, oriented.w],
     [sw / 2, sh / 2, PLANE_PROXY_THICKNESS / 2],
   );
-  return { envelope: env, charRadius: Math.hypot(sw, sh) / 2 };
 }
 
 /** Relazioni di un membro di meccanismo: corpo rigido, perni e albero su cui è calettato. */
@@ -258,7 +250,6 @@ function addLinkEnvelope(
     category: "mechanism",
     placement,
     isStatic: false,
-    charRadius: Math.hypot(hx, LINK_WIDTH / 2),
     mechanismId: id,
     ...link,
     envelope: makeObb(center, [u, v, plane.w], [hx, LINK_WIDTH / 2, LINK_DEPTH / 2]),
@@ -355,7 +346,6 @@ function addPlanarEnvelopes(
           category: "mechanism",
           placement,
           isStatic: false,
-          charRadius: m.collar_radius,
           mechanismId: id,
           ...link("follower"),
           envelope: makeCylinder(
@@ -382,7 +372,6 @@ function addPlanarEnvelopes(
           category: "mechanism",
           placement,
           isStatic: false,
-          charRadius: m.crank_radius * 1.1,
           mechanismId: id,
           ...link("slider"),
           envelope: makeObb(
@@ -406,7 +395,6 @@ function addPlanarEnvelopes(
           category: "mechanism",
           placement,
           isStatic: false,
-          charRadius: Math.hypot(sx, sy) / 2,
           mechanismId: id,
           ...link("slider"),
           envelope: makeObb(
@@ -488,7 +476,6 @@ export function collectEnvelopesAt(
       category: "shaft",
       placement: s.placement,
       isStatic: true,
-      charRadius: s.diameter / 2,
       shaftIds: [s.id],
       envelope: makeCylinder(center, ax, s.diameter / 2, halfH),
     });
@@ -515,7 +502,6 @@ export function collectEnvelopesAt(
           category: "transmission",
           placement: driver.placement,
           isStatic: true,
-          charRadius: geom.gears[0].tipRadius,
           meshPairId: t.id,
           transmissionId: t.id,
           rigidId: `tx:${t.id}:driver`,
@@ -529,7 +515,6 @@ export function collectEnvelopesAt(
           category: "transmission",
           placement: driven.placement,
           isStatic: true,
-          charRadius: geom.gears[1].tipRadius,
           meshPairId: t.id,
           transmissionId: t.id,
           rigidId: `tx:${t.id}:driven`,
@@ -569,7 +554,6 @@ export function collectEnvelopesAt(
           category: "transmission",
           placement,
           isStatic: true,
-          charRadius: tipR,
           meshPairId: t.id,
           transmissionId: t.id,
           rigidId: `tx:${t.id}:${suffix}`,
@@ -626,7 +610,6 @@ export function collectEnvelopesAt(
           category: "transmission",
           placement: driver.placement,
           isStatic: true,
-          charRadius: geom.pinion.tipRadius,
           meshPairId: t.id,
           transmissionId: t.id,
           rigidId: `tx:${t.id}:pinion`,
@@ -640,7 +623,6 @@ export function collectEnvelopesAt(
           category: "transmission",
           placement: driver.placement,
           isStatic: false,
-          charRadius: t.rack_length / 2,
           meshPairId: t.id,
           transmissionId: t.id,
           rigidId: `tx:${t.id}:rack`,
@@ -682,7 +664,6 @@ export function collectEnvelopesAt(
         category: "mechanism",
         placement: m.placement,
         isStatic: true,
-        charRadius: camRadius,
         mechanismId: m.id,
         ...camLinkInfo(m.id, m.shaft_id).cam,
         envelope: makeCylinder(planeFrame.origin, planeFrame.w, camRadius, CAM_DEPTH / 2),
@@ -698,7 +679,6 @@ export function collectEnvelopesAt(
             category: "mechanism",
             placement: m.placement,
             isStatic: false,
-            charRadius: m.follower.roller_radius,
             mechanismId: m.id,
             ...camLinkInfo(m.id, m.shaft_id).follower,
             envelope: makeCylinder(fOrigin, planeFrame.w, m.follower.roller_radius, CAM_DEPTH / 2),
@@ -766,7 +746,7 @@ export function collectEnvelopesAt(
     if (p.placement === "mount") return;
     const frame = partWorldFrame(doc, graph, p, thetaDeg, { layerStepMm });
     if (!frame) return;
-    const { envelope, charRadius } = partEnvelope(frame, p);
+    const envelope = partEnvelope(frame, p);
     const isStatic = "mount" in p.attach;
     let shaftIds: readonly string[] = [];
     let mechanismId: string | undefined;
@@ -791,7 +771,6 @@ export function collectEnvelopesAt(
       category: "part",
       placement: p.placement,
       isStatic,
-      charRadius,
       mechanismId,
       transmissionId,
       shaftIds: shaftIds.length ? shaftIds : undefined,

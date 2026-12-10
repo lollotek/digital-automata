@@ -75,12 +75,19 @@ function hasFastCamPhase(
     const phiA = crankAngleDeg(graph, m, thetaA);
     const phiB = crankAngleDeg(graph, m, thetaB);
     if (phiA === null || phiB === null) continue;
-    const normDeg = (x: number) => ((x % 360) + 360) % 360;
-    const a = normDeg(phiA);
-    const b = normDeg(phiB);
+    const lo = Math.min(phiA, phiB);
+    const hi = Math.max(phiA, phiB);
+    const fullTurn = hi - lo >= 360;
+    const shift = Math.floor(lo / 360) * 360;
+    const s0 = lo - shift;
+    const s1 = hi - shift;
     for (const ph of m.phases) {
       if (ph.law !== "drop" && ph.law !== "snap") continue;
-      if ((a >= ph.from_deg && a <= ph.to_deg) || (b >= ph.from_deg && b <= ph.to_deg)) {
+      if (
+        fullTurn ||
+        (s0 <= ph.to_deg && s1 >= ph.from_deg) ||
+        (s0 <= ph.to_deg + 360 && s1 >= ph.from_deg + 360)
+      ) {
         return true;
       }
     }

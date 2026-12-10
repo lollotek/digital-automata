@@ -40,6 +40,7 @@ export function parseReferenceMesh(buffer: ArrayBuffer, fileName: string): Loade
     group.traverse((obj) => {
       if (obj instanceof THREE.Mesh && obj.geometry instanceof THREE.BufferGeometry) {
         const g = obj.geometry.index ? obj.geometry.toNonIndexed() : obj.geometry.clone();
+        obj.geometry.dispose();
         // Mantieni solo position per evitare conflitti di attributi durante il merge
         for (const attr of Object.keys(g.attributes)) {
           if (attr !== "position") g.deleteAttribute(attr);

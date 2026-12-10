@@ -386,5 +386,65 @@ describe("esclusione delle coppie: solo corpi collegati direttamente", () => {
           (e.target_id === "leg_4bar" && e.other_id === "part_rocker_block")),
     );
     expect(hit).toBeDefined();
+    // Il percorso del secondo corpo serve alla PWA per evidenziarlo in allarme.
+    const legIdx = doc.mechanisms.findIndex((m) => m.id === "leg_4bar");
+    const partPath = `parts[${doc.parts.length - 1}]`;
+    expect([hit?.path, hit?.other_path].sort()).toEqual([`mechanisms[${legIdx}]`, partPath].sort());
+  });
+});
+
+describe("copertura aggiuntiva M4: fase snap stretta, supporto wall e proxy plane", () => {
+  it("campionamento adattivo intercetta una fase snap stretta compresa tra due campioni base", () => {
+    // Con baseStepDeg = 20 i campioni base cadono a 0, 20, 40, ..., 340°. Salita e ricaduta
+    // stanno tutte dentro [180, 200] e il cedente ha alzata 0 su entrambi gli estremi: lo
+    // spostamento tra i due campioni base è nullo, quindi solo il controllo sull'arco delle fasi
+    // `drop`/`snap` può far infittire l'intervallo. Con `cycloidal` al posto di `snap` non si infittisce.
+    const sampleWith = (law: "snap" | "cycloidal") => {
+      const doc = loadJson("benchmark_woodpecker.automa.json") as ReturnType<typeof example>;
+      const cam = doc.mechanisms.find((m) => m.kind === "radial_cam");
+      expect(cam?.kind).toBe("radial_cam");
+      if (cam?.kind === "radial_cam") {
+        cam.phases = [
+          { from_deg: 0, to_deg: 184, law: "dwell", to_lift: 0 },
+          { from_deg: 184, to_deg: 187, law: "cycloidal", to_lift: 2 },
+          { from_deg: 187, to_deg: 190, law, to_lift: 0 },
+          { from_deg: 190, to_deg: 360, law: "dwell", to_lift: 0 },
+        ];
+      }
+      return analyzeProject(doc, { baseStepDeg: 20 }).derived?.collisions;
+    };
+    const snap = sampleWith("snap");
+    expect(snap?.adaptive_refinements).toBeGreaterThan(0);
+    expect(snap?.min_step_deg).toBeLessThan(20);
+    const control = sampleWith("cycloidal");
+    expect(control?.adaptive_refinements).toBe(0);
+  });
+
+  it("segnala violazioni su supporto wall e su parti con proxy plane", () => {
+    const wall = loadJson("wall_bevel_and_linkages.automa.json") as ReturnType<typeof example>;
+    // Parte esterna a piastra (`plane`) posizionata dentro il pannello della parete (y = 2)
+    wall.parts.push({
+      id: "part_wall_plane_hit",
+      placement: "external",
+      attach: { mount: true },
+      joint_type: "fixed",
+      proxy: {
+        shape: "plane",
+        size: [20, 20],
+        normal: [0, 1, 0],
+        anchor: "center",
+        offset: [0, 2, 0],
+      },
+      imported_mesh: null,
+      fabrication: { process: "fdm", exports: ["stl"] },
+      blender: { split: false, locked_manual_edits: false },
+    });
+    const report = analyzeProject(wall);
+    expect(report.valid).toBe(false);
+    expect(
+      report.issues.some(
+        (i) => i.code === "mount_collision" && i.message.includes("part_wall_plane_hit"),
+      ),
+    ).toBe(true);
   });
 });

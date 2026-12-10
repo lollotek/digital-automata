@@ -194,10 +194,17 @@ function SceneContent({
     [report, explode, showZones, cache],
   );
 
-  const issuePaths = useMemo(
-    () => report.issues.map((d) => parsePath(d.path)).filter((p) => p.length > 0),
-    [report.issues],
-  );
+  const issuePaths = useMemo(() => {
+    const paths = report.issues.map((d) => parsePath(d.path)).filter((p) => p.length > 0);
+    // Per `part_collision`, `report.issues` porta solo il primo corpo: evidenzia anche il secondo.
+    for (const ev of report.derived?.collisions.events ?? []) {
+      if (ev.code === "part_collision" && ev.other_path) {
+        const otherPath = parsePath(ev.other_path);
+        if (otherPath.length > 0) paths.push(otherPath);
+      }
+    }
+    return paths;
+  }, [report.issues, report.derived?.collisions.events]);
 
   const isSelected = (path: Path) =>
     selection !== null && (isPrefix(path, selection) || isPrefix(selection, path));
