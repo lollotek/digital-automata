@@ -315,6 +315,9 @@ importers:
       manifold-3d:
         specifier: ^3.0.0
         version: 3.5.5(@gltf-transform/core@4.5.1)(@gltf-transform/extensions@4.5.1)(@gltf-transform/functions@4.5.1(@types/node@26.6.11))(esbuild-wasm@0.27.7)
+      sculta-3d:
+        specifier: ^0.4.6
+        version: 0.4.6
 
   packages/schema:
     dependencies:
@@ -4175,6 +4178,11 @@ packages:
 
   scheduler@0.28.0:
     resolution: {integrity: sha512-juorfCmIkIw8tT+p5BXSm6PJjQF/ycEYmKyzURCIt/RaZIhL+PulbQ9Yu2z1HdOJDdqDTlxA1+xKBmHXJsczAw==}
+
+  sculta-3d@0.4.6:
+    resolution: {integrity: sha512-RX7CRVzm3YJAaUkHTI7aRFLA+DwK/mBAJDiuO6fm9vUTT/U7Yosb4D7TSc0BLl2ytF/lDrQ+Mni5nTBeM0BETw==}
+    engines: {node: '>=18.0.0'}
+    hasBin: true
 
   semver@6.3.2:
     resolution: {integrity: sha512-GYrCADwpu6yV5OAvchkQ27Z5wwMxWAEMg5NNWjyHh/5DboFFqbdbvYNIvZouQpxXyeMPoTOh0vdPYKlf0ZswdQ==}
@@ -8635,6 +8643,8 @@ snapshots:
       is-regex: 1.2.1
 
   scheduler@0.28.0: {}
+
+  sculta-3d@0.4.6: {}
 
   semver@6.3.2: {}
 

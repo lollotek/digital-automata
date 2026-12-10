@@ -2,7 +2,7 @@
 
 ## 1. Scopo
 
-Funzionalità **escluse dall'MVP** (`spec.md` / `roadmap.md` v0.5), tracciate per non perderle. Ogni voce indica la decisione da cui deriva l'esclusione (`decisions.md`) e, se nota, la condizione per riprenderla.
+Funzionalità **escluse dall'MVP** (`spec.md` / `roadmap.md` v0.5), tracciate per non perderle. Ogni voce indica la decisione da cui deriva l'esclusione (`decisions.md`) e, se nota, la condizione per riprenderla. La §10 raccoglie invece le note non bloccanti emerse dalle revisioni delle PR (debito tecnico), da riprendere quando si torna sul codice interessato.
 
 ---
 
@@ -68,3 +68,15 @@ Nell'MVP il grafo cinematico resta a un solo livello (`drive → alberi a rotazi
 * **Nesting automatico** dei fogli SVG/DXF per laser (rotazioni, area del foglio configurabile) al posto dell'impaginazione a scaffali a larghezza fissa.
 * **Esportazione 3MF** con più corpi, materiali e orientamento di stampa suggerito per ciascun pezzo.
 * **Si riprende quando:** la fabbricazione M5 è verificata fisicamente e il flusso di export è stabile.
+
+## 10. Note di revisione e debito tecnico
+
+Osservazioni non bloccanti emerse dalla revisione delle PR: non impediscono il merge, ma vanno riprese quando si torna sul codice interessato.
+
+### 10.1 Spike M5b — adapter Forma / Sculta (PR #28, D014)
+
+* **Testo in rilievo dei provini:** Forma usa `text3d` (centrato in XY) al posto delle cifre vettoriali a 7 segmenti di M5a, quindi il tratto minimo di `0,8 mm` non è garantito; verificare la leggibilità in stampa prima di usare Forma sui provini.
+* **Benchmark in `pnpm check`:** i test dello spike restano rapidi e silenziosi (log solo con `FORMA_BENCH_LOG=1`), ma se dovessero crescere in tempo di esecuzione in CI andranno spostati in uno script di benchmark separato.
+* **Dipendenza GPL:** `sculta-3d` (GPL-3.0-or-later) è nelle `dependencies` di `@da/fabrication`, quindi viene sempre installata (pur restando esclusa dal bundle Vite della PWA); se il tool venisse distribuito, spostarla in `optionalDependencies` insieme al subpath `@da/fabrication/forma`.
+* **3MF in slicer:** D014 è accettata con la sola validazione strutturale del `.3mf` (ZIP/XML, `unit="millimeter"`); l'apertura in uno slicer reale resta nelle verifiche fisiche di M5.
+* **Si riprende quando:** l'adapter Forma viene collegato alla PWA (pannello **Esporta**) o si tocca `packages/fabrication` per il 3MF.

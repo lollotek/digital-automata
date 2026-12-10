@@ -5,7 +5,7 @@ Ogni decisione ha un numero stabile. Le decisioni si **sostituiscono** (stato `s
 | ID | Stato | Data |
 | --- | --- | --- |
 | D001–D013 | accettate | 2026-12-03 |
-| D014 | proposta | 2026-12-03 |
+| D014 | accettata | 2026-12-10 |
 | D015–D016 | accettate | 2026-12-03 |
 | D017 | accettata | 2026-12-07 |
 
@@ -50,8 +50,14 @@ Il repository fornisce all'AI istruzioni, comandi, permessi, skill di progetto, 
 ### D013 — Remote GitHub e CI
 Remote `origin`: `git@github.com:lollotek/digital-automata.git`. Le feature arrivano su `main` tramite PR dal branch del worktree; GitHub Actions ripete `pnpm check` e i test E2E su ogni PR. Nessun merge con CI rossa.
 
-### D014 — Forma come adapter di fabbricazione opzionale (proposta, da confermare con uno spike in M5)
-[Forma](https://github.com/wrong-nebula/forma) (kernel mesh in Rust, WASM ~0,8 MB, GPL-3.0) **non** sostituisce `manifold-3d` né il backend `build123d`: produce solo mesh poliedriche e STEP sfaccettati, e il progetto è molto giovane. Si valuta come **adapter opzionale** dietro l'IR di fabbricazione (parti decorative, gusci, testo in rilievo dei provini, export 3MF, anteprime PNG/SVG per le verifiche dell'AI) e come server MCP per lo sviluppo. La geometria dei componenti meccanici resta nel core TS (D008). Licenza: compatibile con l'uso personale (D001); se un giorno il tool venisse distribuito includendo Forma, andrebbe distribuito sotto GPL-3.0.
+### D014 — Forma / Sculta come adapter di fabbricazione opzionale (accettata dopo spike M5b)
+[Forma](https://github.com/wrong-nebula/forma) — rinominato su npm e GitHub in **Sculta** ([`sculta-3d`](https://www.npmjs.com/package/sculta-3d), `0.4.6`, kernel mesh in Rust, GPL-3.0-or-later) — **non** sostituisce `manifold-3d` né il backend `build123d`: resta un **adapter opzionale** dietro lo stesso `FabricationIR` (`@da/fabrication/forma`, caricato on-demand senza appesantire il bundle base della PWA). La geometria dei componenti meccanici resta esclusivamente nel core TS (D008).
+
+**Esito dello spike M5b (`packages/fabrication/test/forma-spike.test.ts`):**
+- **Tenuta stagna e fedeltà al profilo:** 100% watertight (`non_manifold_edges = 0`, `boundary_edges = 0`) su coppia di ingranaggi evolventi, camma standard, camma positiva a canale, provino `embossed` (`text3d`) e guscio `bevel` + `shell`; scostamento dal profilo 2D ≤ `0,0001 mm` e volume identico a `manifold-3d` (`0,000%` di scarto sulle parti da profilo).
+- **Prestazioni:** `manifold-3d` è nettamente più veloce sulle parti meccaniche da profilo 2D (ordine di grandezza `~3×–10×` a seconda del numero di vertici/operazioni), quindi resta il kernel primario per lo STL. Forma/Sculta eccelle su operazioni assenti in `manifold-3d`: guscio `bevel` + `shell` (pochi millisecondi), testo `text3d` leggibile, export **`.3mf`** valido (`unit="millimeter"`), anteprime PNG zero-GPU (`~14 KB`) e blueprint SVG.
+- **Peso WASM:** `sculta.wasm` pesa `1.273 KB` raw (`521 KB` gzip) contro `530 KB` raw (`202 KB` gzip) di `manifold.wasm` (~`2,6×`): confermato il caricamento opzionale on-demand tramite subpath dedicato `@da/fabrication/forma`.
+- **Licenza:** `GPL-3.0-or-later`, compatibile con l'uso personale (D001); se il tool venisse mai distribuito includendo `sculta-3d`, andrebbe distribuito sotto GPL-3.0 (oppure escluso il subpath opzionale).
 
 ### D015 — Merge delle PR solo su ok esplicito dell'utente
 Gli agenti AI possono aprire PR, correggere la CI e preparare il merge, ma eseguono `gh pr merge` **solo** dopo un ok esplicito dell'utente nella conversazione, dato per quella PR. Un ok non vale per le PR successive. In `.claude/settings.json` `git push` e `gh pr merge` sono in lista `ask`.

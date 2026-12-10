@@ -4,12 +4,14 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./forma": "./src/forma.ts"
   },
   "dependencies": {
     "@da/core": "workspace:*",
     "@da/schema": "workspace:*",
     "@tarikjabiri/dxf": "^2.9.0",
-    "manifold-3d": "^3.0.0"
+    "manifold-3d": "^3.0.0",
+    "sculta-3d": "^0.4.6"
   }
 }
