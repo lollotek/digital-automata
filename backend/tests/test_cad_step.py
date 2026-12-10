@@ -11,9 +11,10 @@ import zipfile
 from pathlib import Path
 
 import pytest
-from build123d import import_step
+from build123d import Pos, Rot, import_step
 from fastapi.testclient import TestClient
 
+from app.cad.bevel import build_bevel_gear_solid
 from app.cad.builder import build_part_solid
 from app.cad.export import export_part_step, export_part_stl
 from app.main import create_app
@@ -298,6 +299,77 @@ def test_bevel_gear_backlash_step_and_stl() -> None:
     tri_count = struct.unpack_from("<I", stl_res.data, 80)[0]
     assert tri_count > 100
     assert len(stl_res.data) == 84 + tri_count * 50
+
+
+def _bevel_params(z: int, z_mate: int, m: float = 1.5, backlash: float = 0.1) -> BevelGearParamsIR:
+    delta = math.atan2(z, z_mate)
+    r_cone = 0.5 * m * math.hypot(z, z_mate)
+    return BevelGearParamsIR(
+        module=m,
+        teeth=z,
+        mating_teeth=z_mate,
+        pressure_angle_deg=20.0,
+        pitch_angle_deg=math.degrees(delta),
+        cone_distance_mm=r_cone,
+        heel_distance_mm=r_cone * math.cos(delta),
+        tip_radius_mm=0.5 * m * z + m * math.cos(delta),
+        face_width_mm=5.0,
+        backlash_circular_mm=backlash,
+        bore_diameter_mm=5.8,
+        d_flat_depth_mm=None,
+    )
+
+
+@pytest.mark.parametrize(
+    ("z", "z_mate"),
+    [(10, 40), (16, 24), (20, 20), (24, 16), (40, 10)],
+    ids=["delta14", "delta34", "delta45", "delta56", "delta76"],
+)
+def test_bevel_gear_tip_and_root_radii_at_heel(z: int, z_mate: int) -> None:
+    """Testa e piede al tallone sul cono posteriore, per angoli primitivi sotto, a e sopra 45°."""
+    params = _bevel_params(z, z_mate)
+    solid = build_bevel_gear_solid(params)
+    assert solid.is_valid
+    assert len(solid.solids()) == 1
+
+    delta = math.radians(params.pitch_angle_deg)
+    r_pitch = 0.5 * params.module * z
+    h_f = 1.25 * params.module
+    root_rho = r_pitch - h_f * math.cos(delta)
+    root_z = -h_f * math.sin(delta)
+    tip_z = params.module * math.sin(delta)
+
+    verts = [(math.hypot(v.X, v.Y), v.Z) for v in solid.vertices()]
+    rho_max = max(r for r, _ in verts)
+    assert rho_max == pytest.approx(params.tip_radius_mm, abs=0.01)
+    # Lo spigolo di testa più esterno sta sul cono posteriore al tallone
+    assert any(abs(r - params.tip_radius_mm) < 0.01 and abs(zz - tip_z) < 0.01 for r, zz in verts)
+    # Il piede del dente al tallone è a r_pitch - h_f·cos(delta), quindi i denti esistono
+    assert any(abs(r - root_rho) < 0.02 and abs(zz - root_z) < 0.02 for r, zz in verts)
+
+
+def test_bevel_pair_meshes_without_interference() -> None:
+    """Coppia 16/24 montata a 90° con vertici coincidenti: fasata ingrana, sfasata interferisce."""
+    p1 = _bevel_params(16, 24)
+    p2 = _bevel_params(24, 16)
+    pinion = build_bevel_gear_solid(p1)
+    gear = build_bevel_gear_solid(p2)
+
+    def mounted(phase_deg: float):
+        # Asse della ruota (tallone → vertice) lungo -X, vertice nel vertice del pignone
+        return (
+            Pos(0, 0, p1.heel_distance_mm)
+            * Rot(0, -90, 0)
+            * Pos(0, 0, -p2.heel_distance_mm)
+            * Rot(0, 0, phase_deg)
+            * gear
+        )
+
+    half_pitch = 180.0 / p2.teeth
+    in_mesh = pinion & mounted(180.0 + half_pitch)
+    tooth_on_tooth = pinion & mounted(180.0)
+    assert in_mesh.volume == pytest.approx(0.0, abs=0.05)
+    assert tooth_on_tooth.volume > 10.0
 
 
 def test_api_export_endpoints() -> None:
