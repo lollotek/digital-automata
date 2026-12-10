@@ -112,32 +112,13 @@ export async function exportReportFile(report: ProjectReport): Promise<string | 
   const text = `${JSON.stringify(payload, null, 2)}\n`;
   const rawName = report.data?.meta.name ?? "automa";
   const safeName = rawName.replace(/[^a-zA-Z0-9._-]+/g, "_") || "automa";
-  const suggestedName = `${safeName}.report.json`;
-  const show = picker().showSaveFilePicker;
-  if (show) {
-    try {
-      const handle = await show({
-        types: [
-          { description: "Report Digital Automata", accept: { "application/json": [".json"] } },
-        ],
-        suggestedName,
-      });
-      const writable = await handle.createWritable();
-      await writable.write(text);
-      await writable.close();
-      return handle.name;
-    } catch (e) {
-      if (isAbort(e)) return null;
-      throw e;
-    }
-  }
-  const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = suggestedName;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-  return suggestedName;
+  return saveExportFile(
+    text,
+    `${safeName}.report.json`,
+    "application/json",
+    "Report Digital Automata",
+    ".json",
+  );
 }
 
 /**

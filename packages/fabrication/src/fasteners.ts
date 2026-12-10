@@ -2,7 +2,55 @@
  * Raccordi stampabili e primitive 2D per fori calibrati (`d_shaft`, `circlip`,
  * denti a incastro per pannelli) — docs/spec.md §3.6, M5.
  */
-import type { Automa, V2 } from "./types";
+import type { Automa, FabricationPartIR, V2 } from "./types";
+
+export interface Bounds2D {
+  readonly minX: number;
+  readonly minY: number;
+  readonly maxX: number;
+  readonly maxY: number;
+}
+
+/** Bounding box 2D di una `FabricationPartIR` (condiviso da SVG, DXF e test). */
+export function partBounds2D(part: FabricationPartIR): Bounds2D {
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  const visit = (pts: readonly V2[]) => {
+    for (const [x, y] of pts) {
+      if (x < minX) minX = x;
+      if (y < minY) minY = y;
+      if (x > maxX) maxX = x;
+      if (y > maxY) maxY = y;
+    }
+  };
+  visit(part.outer);
+  for (const h of part.holes) visit(h);
+  if (!Number.isFinite(minX)) return { minX: 0, minY: 0, maxX: 10, maxY: 10 };
+  return { minX, minY, maxX, maxY };
+}
+
+/**
+ * Contorno 2D a stadio (biella/leva arrotondata) tra `(0, 0)` e `(length, 0)`
+ * con larghezza `width` (raggio estremità = `width / 2`).
+ */
+export function linkContour2D(length: number, width: number, arcSegments = 16): V2[] {
+  const r = width / 2;
+  const len = Math.max(0.5, length);
+  const pts: V2[] = [];
+  // Semicerchio destro centrato in (len, 0) da -π/2 a +π/2
+  for (let i = 0; i <= arcSegments; i++) {
+    const a = -Math.PI / 2 + (Math.PI * i) / arcSegments;
+    pts.push([len + r * Math.cos(a), r * Math.sin(a)]);
+  }
+  // Semicerchio sinistro centrato in (0, 0) da +π/2 a +3π/2
+  for (let i = 0; i <= arcSegments; i++) {
+    const a = Math.PI / 2 + (Math.PI * i) / arcSegments;
+    pts.push([r * Math.cos(a), r * Math.sin(a)]);
+  }
+  return orientContour2D(pts, true);
+}
 
 /** Area con segno di un poligono chiuso (positivo = antiorario / CCW). */
 export function signedArea2D(pts: readonly V2[]): number {

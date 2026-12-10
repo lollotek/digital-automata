@@ -20,12 +20,12 @@ import {
   activeDFlatDepth,
   calibratedBore2D,
   circleContour2D,
-  dProfileContour2D,
+  linkContour2D,
   orientContour2D,
   rectContour2D,
   stableParamsHash,
 } from "./fasteners";
-import { buildMountPanelsIR } from "./panels";
+import { buildDrillingTemplatesIR, buildMountPanelsIR } from "./panels";
 import {
   type FabricationIR,
   type FabricationPartIR,
@@ -35,6 +35,9 @@ import {
 } from "./types";
 
 const DEFAULT_CAM_THICKNESS_MM = 5.0;
+const DEFAULT_LINK_THICKNESS_MM = 4.0;
+const DEFAULT_LINK_WIDTH_MM = 8.0;
+const DEFAULT_PIN_DIAMETER_MM = 3.0;
 
 /**
  * Costruisce l'IR completo di fabbricazione a partire da un `ProjectReport` del core.
@@ -48,17 +51,22 @@ export function buildFabricationIR(report: ProjectReport): FabricationIR {
       project_name: "invalid",
       schema_version: report.schemaVersion ?? "0.6.0",
       parts: [],
+      warnings: ["Il progetto non rispetta lo schema o il grafo cinematico non è valido."],
     };
   }
 
   const parts: FabricationPartIR[] = [];
+  const warnings: string[] = [];
   const shaftsById = new Map(doc.shafts.map((s) => [s.id, s]));
 
-  // 1. Ingranaggi cilindrici (`spur_pair`) e pignone-cremagliera (`rack_pinion`)
+  // 1. Trasmissioni: `spur_pair`, `bevel_pair_90` (parametri IR per M7), `rack_pinion`
   for (const t of doc.transmissions) {
     if (t.kind === "spur_pair") {
       const geom = report.transmissions?.spur.get(t.id);
-      if (!geom) continue;
+      if (!geom) {
+        warnings.push(`Trasmissione "${t.id}": geometria non calcolabile, esclusa dall'export.`);
+        continue;
+      }
       const backlash = effectiveTolerance(doc, t.id, "gear_backlash_circular", "gear_mesh");
       const shaftIds = [t.driver_shaft_id, t.driven_shaft_id] as const;
       const roles = ["driver", "driven"] as const;
@@ -71,7 +79,10 @@ export function buildFabricationIR(report: ProjectReport): FabricationIR {
         let profile: V2[];
         try {
           profile = orientContour2D(spurGearProfile(gear, { backlash: backlash / 2 }), true);
-        } catch {
+        } catch (e) {
+          warnings.push(
+            `Ruota ${labels[i]} "${t.id}": profilo non generabile (${e instanceof Error ? e.message : String(e)}).`,
+          );
           continue;
         }
         const fitClearance = effectiveTolerance(doc, t.id, "press_fit_radial", "press_fit");
@@ -101,10 +112,63 @@ export function buildFabricationIR(report: ProjectReport): FabricationIR {
       continue;
     }
 
+    if (t.kind === "bevel_pair_90") {
+      const geom = report.transmissions?.bevel.get(t.id);
+      if (!geom) {
+        warnings.push(`Coppia conica "${t.id}": geometria non calcolabile, esclusa dall'IR.`);
+        continue;
+      }
+      const backlash = effectiveTolerance(doc, t.id, "gear_backlash_circular", "gear_mesh");
+      const fitClearance = effectiveTolerance(doc, t.id, "press_fit_radial", "press_fit");
+      const shaftIds = [t.driver_shaft_id, t.driven_shaft_id] as const;
+      const roles = ["driver", "driven"] as const;
+      const labels = ["motrice", "condotta"] as const;
+      const teethPair = [t.teeth_driver, t.teeth_driven] as const;
+
+      for (let i = 0; i < 2; i++) {
+        const g = geom.gears[i];
+        const shaft = shaftsById.get(shaftIds[i] as string);
+        if (!g || !shaft) continue;
+        const boreDiam = Math.max(1, shaft.diameter + 2 * fitClearance);
+        const outer = circleContour2D(g.tipRadius, 48, [0, 0], true);
+        const bore = circleContour2D(boreDiam / 2, 36, [0, 0], false);
+        parts.push({
+          id: `${t.id}_${roles[i]}`,
+          label: `Conica ${labels[i]} ${t.id} (z=${g.teeth}, m=${t.module})`,
+          category: "bevel_gear",
+          process: "fdm",
+          exports: ["step"],
+          params_hash: stableParamsHash({ t, role: roles[i], backlash, boreDiam }),
+          thickness_mm: t.face_width,
+          outer,
+          holes: [bore],
+          operations: [{ kind: "extrude", depth_mm: t.face_width }],
+          bevel_params: {
+            module: t.module,
+            teeth: g.teeth,
+            mating_teeth: teethPair[1 - i] as number,
+            pressure_angle_deg: t.pressure_angle_deg,
+            pitch_angle_deg: g.pitchAngleDeg,
+            cone_distance_mm: geom.coneDistance,
+            heel_distance_mm: g.heelDistance,
+            tip_radius_mm: g.tipRadius,
+            face_width_mm: t.face_width,
+            backlash_circular_mm: backlash,
+            bore_diameter_mm: boreDiam,
+          },
+          note: "Ingombro 2D e parametri nell'IR; il solido 3D dentato conico viene generato dal backend STEP (M7).",
+        });
+      }
+      continue;
+    }
+
     if (t.kind === "rack_pinion") {
       const geom = report.transmissions?.rack.get(t.id);
       const shaft = shaftsById.get(t.driver_shaft_id);
-      if (!geom || !shaft) continue;
+      if (!geom || !shaft) {
+        warnings.push(`Cremagliera "${t.id}": geometria non calcolabile, esclusa dall'export.`);
+        continue;
+      }
       const backlash = effectiveTolerance(doc, t.id, "gear_backlash_circular", "gear_mesh");
       const fitClearance = effectiveTolerance(doc, t.id, "press_fit_radial", "press_fit");
       const dFlat = activeDFlatDepth(doc, shaft.id, t.axial_position);
@@ -148,72 +212,212 @@ export function buildFabricationIR(report: ProjectReport): FabricationIR {
           holes: [],
           operations: [{ kind: "extrude", depth_mm: t.face_width }],
         });
-      } catch {
-        // Profilo non generabile
+      } catch (e) {
+        warnings.push(
+          `Pignone-cremagliera "${t.id}": profilo non generabile (${e instanceof Error ? e.message : String(e)}).`,
+        );
       }
     }
   }
 
-  // 2. Camme radiali (`radial_cam`, incluso doppio contorno a canale per `return: "positive"`)
+  // 2. Meccanismi attivi: camme (`radial_cam`) e link fabbricabili (planari + `multi_phase_wave`)
   for (const m of doc.mechanisms) {
-    if (!m.enabled || m.kind !== "radial_cam") continue;
+    if (!m.enabled) continue;
     const shaft = shaftsById.get(m.shaft_id);
     if (!shaft) continue;
     const fitClearance = effectiveTolerance(doc, m.id, "press_fit_radial", "press_fit");
+    const runClearance = effectiveTolerance(doc, m.id, "running_clearance_radial", "running_fit");
     const dFlat = activeDFlatDepth(doc, shaft.id, m.axial_position);
-    const bore = calibratedBore2D(shaft.diameter, fitClearance, dFlat);
+    const shaftBore = calibratedBore2D(shaft.diameter, fitClearance, dFlat);
+    const pinHole = (cx: number) =>
+      circleContour2D(DEFAULT_PIN_DIAMETER_MM / 2 + runClearance, 28, [cx, 0], false);
 
-    if (m.follower.return === "positive") {
-      const slideClear = effectiveTolerance(doc, m.id, "sliding_clearance_radial", "sliding_fit");
-      const track = camPositiveTrack2D(m, { clearanceMm: slideClear, wallThicknessMm: 4.0 });
-      const totalDepth = DEFAULT_CAM_THICKNESS_MM + 3.0;
+    if (m.kind === "radial_cam") {
+      if (m.follower.return === "positive") {
+        const slideClear = effectiveTolerance(doc, m.id, "sliding_clearance_radial", "sliding_fit");
+        try {
+          const track = camPositiveTrack2D(m, { clearanceMm: slideClear, wallThicknessMm: 4.0 });
+          const totalDepth = DEFAULT_CAM_THICKNESS_MM + 3.0;
+          parts.push({
+            id: m.id,
+            label: `Camma a canale ${m.id} (positive)`,
+            category: "cam_positive",
+            process: "fdm",
+            exports: ["stl", "svg", "dxf", "step"],
+            params_hash: stableParamsHash({ m, fitClearance, slideClear, dFlat }),
+            thickness_mm: totalDepth,
+            outer: orientContour2D(track.outerDisk, true),
+            holes: [shaftBore],
+            operations: [
+              { kind: "extrude", depth_mm: totalDepth },
+              {
+                kind: "pocket",
+                outer: orientContour2D(track.outerTrack, true),
+                inner: orientContour2D(track.innerTrack, true),
+                depth_mm: DEFAULT_CAM_THICKNESS_MM,
+                from_z_mm: totalDepth - DEFAULT_CAM_THICKNESS_MM,
+              },
+            ],
+          });
+        } catch (e) {
+          warnings.push(
+            `Camma "${m.id}": impossibile generare il canale positivo (${e instanceof Error ? e.message : String(e)}).`,
+          );
+        }
+      } else {
+        const profile = orientContour2D(camProfile2D(m, 180).profile, true);
+        parts.push({
+          id: m.id,
+          label: `Camma ${m.id}`,
+          category: "cam",
+          process: "fdm",
+          exports: ["stl", "svg", "dxf", "step"],
+          params_hash: stableParamsHash({ m, fitClearance, dFlat }),
+          thickness_mm: DEFAULT_CAM_THICKNESS_MM,
+          outer: profile,
+          holes: [shaftBore],
+          operations: [{ kind: "extrude", depth_mm: DEFAULT_CAM_THICKNESS_MM }],
+        });
+      }
+      continue;
+    }
+
+    const pushBar = (id: string, label: string, length: number, holes: V2[][], note?: string) => {
+      const width = Math.max(DEFAULT_LINK_WIDTH_MM, shaft.diameter + 4);
       parts.push({
-        id: m.id,
-        label: `Camma a canale ${m.id} (positive)`,
-        category: "cam_positive",
+        id,
+        label,
+        category: "link",
         process: "fdm",
         exports: ["stl", "svg", "dxf", "step"],
-        params_hash: stableParamsHash({ m, fitClearance, slideClear, dFlat }),
-        thickness_mm: totalDepth,
-        outer: orientContour2D(track.outerDisk, true),
-        holes: [bore],
-        operations: [
-          { kind: "extrude", depth_mm: totalDepth },
-          {
-            kind: "pocket",
-            outer: orientContour2D(track.outerTrack, true),
-            inner: orientContour2D(track.innerTrack, true),
-            depth_mm: DEFAULT_CAM_THICKNESS_MM,
-            from_z_mm: totalDepth - DEFAULT_CAM_THICKNESS_MM,
-          },
-        ],
+        params_hash: stableParamsHash({ id, length, width, holesCount: holes.length }),
+        thickness_mm: DEFAULT_LINK_THICKNESS_MM,
+        outer: linkContour2D(length, width),
+        holes,
+        operations: [{ kind: "extrude", depth_mm: DEFAULT_LINK_THICKNESS_MM }],
+        ...(note ? { note } : {}),
       });
-    } else {
-      const profile = orientContour2D(camProfile2D(m, 180).profile, true);
+    };
+
+    if (m.kind === "crank_direct") {
+      pushBar(`${m.id}_crank`, `Manovella ${m.id} (r=${m.radius} mm)`, m.radius, [
+        shaftBore,
+        pinHole(m.radius),
+      ]);
+    } else if (m.kind === "eccentric") {
+      const eccBore = circleContour2D(
+        Math.max(0.5, shaft.diameter / 2 + fitClearance),
+        36,
+        [-m.eccentricity, 0],
+        false,
+      );
       parts.push({
-        id: m.id,
-        label: `Camma ${m.id}`,
-        category: "cam",
+        id: `${m.id}_disc`,
+        label: `Disco eccentrico ${m.id} (e=${m.eccentricity}, R=${m.collar_radius} mm)`,
+        category: "link",
         process: "fdm",
         exports: ["stl", "svg", "dxf", "step"],
-        params_hash: stableParamsHash({ m, fitClearance, dFlat }),
-        thickness_mm: DEFAULT_CAM_THICKNESS_MM,
-        outer: profile,
-        holes: [bore],
-        operations: [{ kind: "extrude", depth_mm: DEFAULT_CAM_THICKNESS_MM }],
+        params_hash: stableParamsHash({ m, fitClearance }),
+        thickness_mm: DEFAULT_LINK_THICKNESS_MM,
+        outer: circleContour2D(m.collar_radius, 48, [0, 0], true),
+        holes: [eccBore],
+        operations: [{ kind: "extrude", depth_mm: DEFAULT_LINK_THICKNESS_MM }],
       });
+    } else if (m.kind === "scotch_yoke") {
+      pushBar(`${m.id}_crank`, `Manovella ${m.id} (r=${m.crank_radius} mm)`, m.crank_radius, [
+        shaftBore,
+        pinHole(m.crank_radius),
+      ]);
+    } else if (m.kind === "slider_crank") {
+      pushBar(`${m.id}_crank`, `Manovella ${m.id} (r=${m.crank} mm)`, m.crank, [
+        shaftBore,
+        pinHole(m.crank),
+      ]);
+      pushBar(`${m.id}_rod`, `Biella ${m.id} (L=${m.rod} mm)`, m.rod, [pinHole(0), pinHole(m.rod)]);
+    } else if (m.kind === "slotted_lever") {
+      pushBar(`${m.id}_crank`, `Manovella ${m.id} (r=${m.crank} mm)`, m.crank, [
+        shaftBore,
+        pinHole(m.crank),
+      ]);
+      pushBar(`${m.id}_lever`, `Leva asolata ${m.id} (L=${m.lever_length} mm)`, m.lever_length, [
+        pinHole(0),
+      ]);
+    } else if (m.kind === "four_bar") {
+      pushBar(`${m.id}_crank`, `Manovella ${m.id} (L=${m.crank} mm)`, m.crank, [
+        shaftBore,
+        pinHole(m.crank),
+      ]);
+      pushBar(`${m.id}_coupler`, `Biella ${m.id} (L=${m.coupler} mm)`, m.coupler, [
+        pinHole(0),
+        pinHole(m.coupler),
+      ]);
+      pushBar(`${m.id}_rocker`, `Bilanciere ${m.id} (L=${m.rocker} mm)`, m.rocker, [
+        pinHole(0),
+        pinHole(m.rocker),
+      ]);
+    } else if (m.kind === "multi_phase_wave") {
+      const qtyNote = `Pezzo tipo da fabbricare in ${m.segment_count} copie (stadi dell'onda).`;
+      if (m.stage.kind === "eccentric") {
+        const eccBore = circleContour2D(
+          Math.max(0.5, shaft.diameter / 2 + fitClearance),
+          36,
+          [-m.stage.eccentricity, 0],
+          false,
+        );
+        parts.push({
+          id: `${m.id}_stage_disc`,
+          label: `Disco onda ${m.id} (×${m.segment_count})`,
+          category: "link",
+          process: "fdm",
+          exports: ["stl", "svg", "dxf", "step"],
+          params_hash: stableParamsHash({ m, fitClearance }),
+          thickness_mm: DEFAULT_LINK_THICKNESS_MM,
+          outer: circleContour2D(m.stage.collar_radius, 48, [0, 0], true),
+          holes: [eccBore],
+          operations: [{ kind: "extrude", depth_mm: DEFAULT_LINK_THICKNESS_MM }],
+          note: qtyNote,
+        });
+      } else if (m.stage.kind === "scotch_yoke") {
+        pushBar(
+          `${m.id}_stage_crank`,
+          `Manovella onda ${m.id} (×${m.segment_count})`,
+          m.stage.crank_radius,
+          [shaftBore, pinHole(m.stage.crank_radius)],
+          qtyNote,
+        );
+      } else {
+        pushBar(
+          `${m.id}_stage_crank`,
+          `Manovella onda ${m.id} (×${m.segment_count})`,
+          m.stage.crank,
+          [shaftBore, pinHole(m.stage.crank)],
+          qtyNote,
+        );
+        pushBar(
+          `${m.id}_stage_coupler`,
+          `Biella onda ${m.id} (×${m.segment_count})`,
+          m.stage.coupler,
+          [pinHole(0), pinHole(m.stage.coupler)],
+          qtyNote,
+        );
+        pushBar(
+          `${m.id}_stage_rocker`,
+          `Bilanciere onda ${m.id} (×${m.segment_count})`,
+          m.stage.rocker,
+          [pinHole(0), pinHole(m.stage.rocker)],
+          qtyNote,
+        );
+      }
     }
   }
 
-  // 3. Alberi stampati (`material: "printed"`) con `d_shaft` e gole `circlip`
+  // 3. Alberi stampati (`material: "printed"`) con `d_flat` sul solo `span` e gole `circlip`
   for (const s of doc.shafts) {
     if (s.material !== "printed") continue;
     const length = Math.max(1, s.span[1] - s.span[0]);
     const retainers = doc.fasteners.printable_retainers.filter((r) => r.target_shaft_id === s.id);
-    const dRetainer = retainers.find((r) => r.kind === "d_shaft");
-    const outer = dRetainer
-      ? dProfileContour2D(s.diameter / 2, dRetainer.flat_depth, 48, [0, 0], true)
-      : circleContour2D(s.diameter / 2, 48, [0, 0], true);
+    // Sezione base circolare piena; i piatti `d_shaft` vengono sottratti in 3D sul loro `span` reale
+    const outer = circleContour2D(s.diameter / 2, 48, [0, 0], true);
     const operations: OperationIR[] = [{ kind: "extrude", depth_mm: length }];
     for (const r of retainers) {
       if (r.kind === "d_shaft") {
@@ -248,8 +452,9 @@ export function buildFabricationIR(report: ProjectReport): FabricationIR {
     });
   }
 
-  // 4. Pannelli 2D del supporto (`mount.panels`) con denti a incastro e fori `exit_ports`
+  // 4. Pannelli 2D del supporto (`mount.panels`) e dime di foratura 2D (`templates`)
   parts.push(...buildMountPanelsIR(doc));
+  parts.push(...buildDrillingTemplatesIR(doc));
 
   // 5. Parti proxy non-mount (collocate via `partWorldFrame` — D017)
   for (const p of doc.parts) {
@@ -292,5 +497,6 @@ export function buildFabricationIR(report: ProjectReport): FabricationIR {
     project_name: doc.meta.name,
     schema_version: doc.schema_version,
     parts,
+    warnings,
   };
 }

@@ -7,14 +7,16 @@ import { GRASHOF_LABELS, type ProjectReport, proposeBevelAxialPosition } from "@
 import {
   applyCalibrationToTolerances,
   buildCalibrationTestIR,
+  type CalibrationOverrideTarget,
   exportPartToStl,
   exportPartToSvg,
 } from "@da/fabrication";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { saveExportFile } from "../project/files";
 import type { ProjectDoc } from "../project/io";
 import type { Path } from "../project/paths";
+import { useProject } from "../project/store";
 
 const fmt = (x: number, digits = 2) =>
   (Math.round(x * 10 ** digits) / 10 ** digits).toLocaleString("it-IT", {
@@ -49,6 +51,10 @@ export function DerivedPanel({
   path: Path;
   onEdit: (path: Path, value: unknown) => void;
 }) {
+  const replaceDoc = useProject((s) => s.replaceDoc);
+  const [overrideTargetId, setOverrideTargetId] = useState("");
+  const [overrideJoint, setOverrideJoint] =
+    useState<CalibrationOverrideTarget["joint_type"]>("running_fit");
   const d = report.derived;
   const [section, index] = path;
   const item =
@@ -313,8 +319,23 @@ export function DerivedPanel({
         if (!report.data) return;
         const { doc: updatedDoc, updated } = applyCalibrationToTolerances(report.data, testDoc.id);
         if (updated.length === 0) return;
-        onEdit(["tolerances", "global"], updatedDoc.tolerances.global);
-        onEdit(["calibration_tests", index, "applied_to_global"], true);
+        replaceDoc(updatedDoc as unknown as ProjectDoc);
+      };
+      const overrideTargets = [
+        ...report.data.shafts.map((s) => s.id),
+        ...report.data.transmissions.map((t) => t.id),
+        ...report.data.mechanisms.map((m) => m.id),
+        ...report.data.parts.map((p) => p.id),
+      ];
+      const activeTarget = overrideTargetId || overrideTargets[0] || "";
+      const applyCalibrationOverride = () => {
+        if (!report.data || !activeTarget) return;
+        const { doc: updatedDoc, updated } = applyCalibrationToTolerances(report.data, testDoc.id, {
+          target_id: activeTarget,
+          joint_type: overrideJoint,
+        });
+        if (updated.length === 0) return;
+        replaceDoc(updatedDoc as unknown as ProjectDoc);
       };
       const exportTestSvg = async () => {
         const part = buildCalibrationTestIR(testDoc);
@@ -332,32 +353,75 @@ export function DerivedPanel({
         await saveExportFile(res.stl, `${part.id}.stl`, "model/stl", "Provino STL", ".stl");
       };
       extra = (
-        <div className="mt-2 flex flex-wrap items-center gap-1.5">
-          <Button
-            size="xs"
-            variant="secondary"
-            disabled={selectedCount === 0}
-            onClick={applyCalibration}
-            data-testid="apply-calibration"
-          >
-            Applica alle tolleranze globali
-          </Button>
-          <Button
-            size="xs"
-            variant="outline"
-            onClick={() => void exportTestSvg()}
-            data-testid="export-calibration-svg"
-          >
-            SVG provino
-          </Button>
-          <Button
-            size="xs"
-            variant="outline"
-            onClick={() => void exportTestStl()}
-            data-testid="export-calibration-stl"
-          >
-            STL provino
-          </Button>
+        <div className="mt-2 grid gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Button
+              size="xs"
+              variant="secondary"
+              disabled={selectedCount === 0}
+              onClick={applyCalibration}
+              data-testid="apply-calibration"
+            >
+              Applica alle tolleranze globali
+            </Button>
+            <Button
+              size="xs"
+              variant="outline"
+              onClick={() => void exportTestSvg()}
+              data-testid="export-calibration-svg"
+            >
+              SVG provino
+            </Button>
+            <Button
+              size="xs"
+              variant="outline"
+              onClick={() => void exportTestStl()}
+              data-testid="export-calibration-stl"
+            >
+              STL provino
+            </Button>
+          </div>
+          {overrideTargets.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5 border-t border-rule pt-2 text-xs">
+              <select
+                aria-label="Elemento per override tolleranza"
+                value={activeTarget}
+                onChange={(e) => setOverrideTargetId(e.target.value)}
+                className="h-7 rounded border border-input bg-transparent px-1.5 text-xs"
+                data-testid="calibration-override-target"
+              >
+                {overrideTargets.map((tid) => (
+                  <option key={tid} value={tid}>
+                    {tid}
+                  </option>
+                ))}
+              </select>
+              <select
+                aria-label="Tipo giunto per override"
+                value={overrideJoint}
+                onChange={(e) =>
+                  setOverrideJoint(e.target.value as CalibrationOverrideTarget["joint_type"])
+                }
+                className="h-7 rounded border border-input bg-transparent px-1.5 text-xs"
+                data-testid="calibration-override-joint"
+              >
+                <option value="running_fit">running_fit</option>
+                <option value="sliding_fit">sliding_fit</option>
+                <option value="press_fit">press_fit</option>
+                <option value="gear_mesh">gear_mesh</option>
+                <option value="fixed">fixed</option>
+              </select>
+              <Button
+                size="xs"
+                variant="outline"
+                disabled={selectedCount === 0 || !activeTarget}
+                onClick={applyCalibrationOverride}
+                data-testid="apply-calibration-override"
+              >
+                Applica override
+              </Button>
+            </div>
+          )}
         </div>
       );
     }

@@ -531,7 +531,7 @@ export interface CamPositiveTrack2D {
   outerTrack: V2[];
   /** Disco esterno di contenimento della camma a canale (orientamento antiorario). */
   outerDisk: V2[];
-  /** Semilarghezza effettiva del canale (raggio rullo + gioco / 2). */
+  /** Semilarghezza effettiva del canale (raggio rullo + gioco radiale per lato). */
   halfTrackWidthMm: number;
 }
 
@@ -542,17 +542,24 @@ function ensureCcw(pts: V2[]): V2[] {
 /**
  * Doppio contorno a canale per camme desmodromiche (`return: "positive"`, D008, M5):
  * genera il contorno interno del canale, il contorno esterno del canale e il disco
- * esterno di contenimento a partire dalla curva di passo del cedente.
+ * esterno di contenimento a partire dalla curva di passo del cedente a rullo.
+ * `clearanceMm` è il gioco radiale per lato (`sliding_clearance_radial`), coerente
+ * con i fori calibrati: la larghezza totale del canale è `2·(r_rullo + clearanceMm)`.
+ * Lancia `RangeError` se il cedente non ha contatto `"roller"`.
  */
 export function camPositiveTrack2D(
   cam: RadialCam,
   options: { clearanceMm?: number; wallThicknessMm?: number; samples?: number } = {},
 ): CamPositiveTrack2D {
+  if (cam.follower.contact !== "roller" || cam.follower.roller_radius === undefined) {
+    throw new RangeError(
+      `camma "${cam.id}": il doppio contorno a canale (return: "positive") richiede un cedente con contatto "roller"`,
+    );
+  }
   const n = Math.max(36, options.samples ?? 180);
   const clearance = Math.max(0, options.clearanceMm ?? 0.15);
   const wall = Math.max(2, options.wallThicknessMm ?? 4);
-  const rollerR = cam.follower.contact === "roller" ? (cam.follower.roller_radius ?? 1.5) : 1.5;
-  const halfTrack = rollerR + clearance / 2;
+  const halfTrack = cam.follower.roller_radius + clearance;
 
   const innerRaw: V2[] = [];
   const outerRaw: V2[] = [];

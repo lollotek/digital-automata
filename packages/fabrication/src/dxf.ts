@@ -3,22 +3,8 @@
  * Layer dedicati: `CUT_OUTER` (contorni esterni), `CUT_INNER` (fori), `ENGRAVE` (canali/marcatori).
  */
 import { Colors, DxfWriter, LWPolylineFlags, point2d, point3d, Units } from "@tarikjabiri/dxf";
+import { partBounds2D } from "./fasteners";
 import type { FabricationPartIR, V2 } from "./types";
-
-function partBounds2D(part: FabricationPartIR) {
-  let minX = Infinity;
-  let minY = Infinity;
-  let maxX = -Infinity;
-  let maxY = -Infinity;
-  for (const [x, y] of part.outer) {
-    if (x < minX) minX = x;
-    if (y < minY) minY = y;
-    if (x > maxX) maxX = x;
-    if (y > maxY) maxY = y;
-  }
-  if (!Number.isFinite(minX)) return { minX: 0, minY: 0, maxX: 10, maxY: 10 };
-  return { minX, minY, maxX, maxY };
-}
 
 function addClosedPoly(
   dxf: DxfWriter,

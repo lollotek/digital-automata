@@ -10,16 +10,33 @@ export const IR_VERSION = 1;
 
 export type FabricationCategory =
   | "gear"
+  | "bevel_gear"
   | "rack"
   | "cam"
   | "cam_positive"
+  | "link"
   | "shaft"
   | "panel"
+  | "template"
   | "part"
   | "calibration_test";
 
 export type FabricationProcess = "fdm" | "resin" | "laser_panels" | "cnc" | "commercial";
 export type ExportFormat = "stl" | "3mf" | "step" | "svg" | "dxf" | "blender";
+
+export interface BevelGearParamsIR {
+  readonly module: number;
+  readonly teeth: number;
+  readonly mating_teeth: number;
+  readonly pressure_angle_deg: number;
+  readonly pitch_angle_deg: number;
+  readonly cone_distance_mm: number;
+  readonly heel_distance_mm: number;
+  readonly tip_radius_mm: number;
+  readonly face_width_mm: number;
+  readonly backlash_circular_mm: number;
+  readonly bore_diameter_mm: number;
+}
 
 export type OperationIR =
   | { readonly kind: "extrude"; readonly depth_mm: number }
@@ -68,6 +85,10 @@ export interface FabricationPartIR {
   readonly operations: readonly OperationIR[];
   /** Eventuale posa 3D nello spazio mondo a `θ = 0` (D017). */
   readonly frame?: RigidFrame3D;
+  /** Parametri conici completi per il backend STEP M7 (`category: "bevel_gear"`). */
+  readonly bevel_params?: BevelGearParamsIR;
+  /** Eventuale nota informativa per la UI (es. solido dentato conico in M7). */
+  readonly note?: string;
 }
 
 export interface FabricationIR {
@@ -75,4 +96,6 @@ export interface FabricationIR {
   readonly project_name: string;
   readonly schema_version: string;
   readonly parts: readonly FabricationPartIR[];
+  /** Eventuali avvisi o parti non esportabili (mai ingoiati in silenzio). */
+  readonly warnings: readonly string[];
 }

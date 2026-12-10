@@ -27,23 +27,29 @@ import {
 import { saveExportFile } from "../project/files";
 
 const CATEGORY_LABELS: Record<FabricationCategory, string> = {
-  gear: "Ingranaggi",
+  gear: "Ingranaggi cilindrici",
+  bevel_gear: "Ingranaggi conici (parametri IR → STEP in M7)",
   rack: "Cremagliere",
   cam: "Camme",
   cam_positive: "Camme a canale (positive)",
+  link: "Membri e leveraggi",
   shaft: "Alberi stampati",
   panel: "Pannelli supporto",
+  template: "Dime di foratura 2D",
   part: "Parti",
   calibration_test: "Provini di calibrazione",
 };
 
 const CATEGORY_ORDER: readonly FabricationCategory[] = [
   "gear",
+  "bevel_gear",
   "rack",
   "cam",
   "cam_positive",
+  "link",
   "shaft",
   "panel",
+  "template",
   "part",
   "calibration_test",
 ];
@@ -197,6 +203,28 @@ export function ExportDialog({ report }: { report: ProjectReport }) {
           </Button>
         </div>
 
+        {!report.valid && (
+          <p
+            role="alert"
+            className="rounded-md border border-alarm/40 bg-alarm/5 px-2.5 py-1.5 text-xs text-alarm"
+            data-testid="export-invalid-warning"
+          >
+            Il progetto contiene errori di validazione: verifica la diagnostica prima di fabbricare
+            i pezzi esportati.
+          </p>
+        )}
+
+        {ir && ir.warnings.length > 0 && (
+          <ul
+            className="grid gap-1 rounded-md border border-amber-500/40 bg-amber-500/5 px-2.5 py-1.5 text-xs text-amber-800"
+            data-testid="export-ir-warnings"
+          >
+            {ir.warnings.map((w) => (
+              <li key={w}>{w}</li>
+            ))}
+          </ul>
+        )}
+
         {status && (
           <p
             role="status"
@@ -226,6 +254,9 @@ export function ExportDialog({ report }: { report: ProjectReport }) {
                         spessore {Math.round(part.thickness_mm * 10) / 10} mm · {part.holes.length}{" "}
                         fori · hash <code>{part.params_hash.slice(0, 8)}</code>
                       </div>
+                      {part.note && (
+                        <div className="text-[0.7rem] text-ink-soft italic">{part.note}</div>
+                      )}
                     </div>
                     <div className="flex items-center gap-1">
                       <Button
@@ -246,16 +277,18 @@ export function ExportDialog({ report }: { report: ProjectReport }) {
                         <Download className="size-3" />
                         DXF
                       </Button>
-                      <Button
-                        size="xs"
-                        variant="outline"
-                        disabled={busyId === part.id}
-                        onClick={() => void handleStl(part)}
-                        data-testid={`export-stl-${part.id}`}
-                      >
-                        <Download className="size-3" />
-                        {busyId === part.id ? "STL…" : "STL"}
-                      </Button>
+                      {part.exports.includes("stl") && (
+                        <Button
+                          size="xs"
+                          variant="outline"
+                          disabled={busyId === part.id}
+                          onClick={() => void handleStl(part)}
+                          data-testid={`export-stl-${part.id}`}
+                        >
+                          <Download className="size-3" />
+                          {busyId === part.id ? "STL…" : "STL"}
+                        </Button>
+                      )}
                     </div>
                   </li>
                 ))}

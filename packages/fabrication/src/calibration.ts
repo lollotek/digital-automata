@@ -7,6 +7,12 @@ import { circleContour2D, orientContour2D, rectContour2D, stableParamsHash } fro
 import type { Automa, FabricationPartIR, OperationIR, V2 } from "./types";
 
 type CalibrationTestDoc = Automa["calibration_tests"][number];
+type JointType = Automa["tolerances"]["overrides"][number]["joint_type"];
+
+export interface CalibrationOverrideTarget {
+  readonly target_id: string;
+  readonly joint_type: JointType;
+}
 
 const BASE_PIN_DIAMETER_MM = 6.0;
 const BASE_SLOT_WIDTH_MM = 5.0;
@@ -100,19 +106,38 @@ export function buildCalibrationTestIR(test: CalibrationTestDoc): FabricationPar
 }
 
 /**
- * Applica i valori `selected` (non null) di un provino di calibrazione alle tolleranze
- * globali (`tolerances.global`), mantenendo intatti tutti gli `overrides` per elemento.
- * Restituisce una copia aggiornata del documento e l'elenco dei parametri aggiornati.
+ * Applica i valori `selected` (non null) di un provino di calibrazione:
+ * - se `overrideTarget` è omesso, aggiorna `tolerances.global` preservando gli `overrides`
+ *   e imposta `applied_to_global = true`;
+ * - se `overrideTarget` è specificato, crea o aggiorna l'override corrispondente in
+ *   `tolerances.overrides` per `(target_id, joint_type)` lasciando intatto `tolerances.global`.
  */
 export function applyCalibrationToTolerances(
   doc: Automa,
   testId: string,
+  overrideTarget?: CalibrationOverrideTarget,
 ): { doc: Automa; updated: readonly { name: string; value: number }[] } {
   const next = structuredClone(doc);
   const test = next.calibration_tests.find((t) => t.id === testId);
   if (!test) return { doc: next, updated: [] };
 
   const updated: { name: string; value: number }[] = [];
+  if (overrideTarget) {
+    let ov = next.tolerances.overrides.find(
+      (o) => o.target_id === overrideTarget.target_id && o.joint_type === overrideTarget.joint_type,
+    );
+    if (!ov) {
+      ov = { target_id: overrideTarget.target_id, joint_type: overrideTarget.joint_type };
+      next.tolerances.overrides.push(ov);
+    }
+    for (const param of test.parameters) {
+      if (param.selected === null) continue;
+      ov[param.name] = param.selected;
+      updated.push({ name: param.name, value: param.selected });
+    }
+    return { doc: next, updated };
+  }
+
   for (const param of test.parameters) {
     if (param.selected === null) continue;
     next.tolerances.global[param.name] = param.selected;

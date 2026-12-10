@@ -3,33 +3,8 @@
  * Ogni coordinata dell'IR è espressa in mm; il file usa `width="...mm"`,
  * `height="...mm"` e `viewBox` corrispondente per taglio laser / stampa 1:1.
  */
+import { partBounds2D } from "./fasteners";
 import type { FabricationPartIR, V2 } from "./types";
-
-interface Bounds2D {
-  minX: number;
-  minY: number;
-  maxX: number;
-  maxY: number;
-}
-
-function partBounds2D(part: FabricationPartIR): Bounds2D {
-  let minX = Infinity;
-  let minY = Infinity;
-  let maxX = -Infinity;
-  let maxY = -Infinity;
-  const visit = (pts: readonly V2[]) => {
-    for (const [x, y] of pts) {
-      if (x < minX) minX = x;
-      if (y < minY) minY = y;
-      if (x > maxX) maxX = x;
-      if (y > maxY) maxY = y;
-    }
-  };
-  visit(part.outer);
-  for (const h of part.holes) visit(h);
-  if (!Number.isFinite(minX)) return { minX: 0, minY: 0, maxX: 10, maxY: 10 };
-  return { minX, minY, maxX, maxY };
-}
 
 const fmt = (x: number) => (Math.round(x * 1000) / 1000).toString();
 

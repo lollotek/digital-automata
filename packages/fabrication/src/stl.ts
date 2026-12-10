@@ -39,9 +39,89 @@ function maxRadiusOf(pts: readonly V2[]): number {
 }
 
 /**
+ * Font vettoriale geometrico a 7 segmenti (cifre `0–9`, `.`, `-`) per estrudere testo
+ * leggibile in rilievo (`marker_emboss`) sui provini stampati in STL.
+ * Segmenti: a=top, b=top-right, c=bot-right, d=bottom, e=bot-left, f=top-left, g=middle.
+ */
+const SEG_MAP: Record<string, readonly string[]> = {
+  "0": ["a", "b", "c", "d", "e", "f"],
+  "1": ["b", "c"],
+  "2": ["a", "b", "g", "e", "d"],
+  "3": ["a", "b", "g", "c", "d"],
+  "4": ["f", "g", "b", "c"],
+  "5": ["a", "f", "g", "c", "d"],
+  "6": ["a", "f", "e", "d", "c", "g"],
+  "7": ["a", "b", "c"],
+  "8": ["a", "b", "c", "d", "e", "f", "g"],
+  "9": ["a", "b", "c", "d", "f", "g"],
+  "-": ["g"],
+};
+
+function addEmbossedLabel(
+  ManifoldCls: ManifoldToplevel["Manifold"],
+  solid: Manifold,
+  label: string,
+  center: V2,
+  charHeight: number,
+  depth: number,
+  baseZ: number,
+): Manifold {
+  const chW = charHeight * 0.56;
+  const stroke = Math.max(0.32, charHeight * 0.16);
+  const pitch = chW + stroke * 1.4;
+  const chars = [...label].filter((c) => c === "." || c in SEG_MAP);
+  if (chars.length === 0) return solid;
+
+  const totalW = chars.reduce((acc, c) => acc + (c === "." ? stroke * 2.2 : pitch), -stroke * 1.4);
+  let cursorX = center[0] - totalW / 2;
+  const cy = center[1];
+  const halfH = charHeight / 2;
+  const zMid = baseZ + depth / 2 - 0.05;
+  const pieces: Manifold[] = [];
+
+  const pushBox = (cx: number, y: number, w: number, h: number) => {
+    const b = ManifoldCls.cube([w, h, depth + 0.1], true);
+    pieces.push(b.translate([cx, y, zMid]));
+    b.delete();
+  };
+
+  for (const ch of chars) {
+    if (ch === ".") {
+      pushBox(cursorX + stroke * 0.6, cy - halfH + stroke * 0.6, stroke * 1.2, stroke * 1.2);
+      cursorX += stroke * 2.2;
+      continue;
+    }
+    const segs = SEG_MAP[ch] ?? [];
+    const xL = cursorX + stroke / 2;
+    const xR = cursorX + chW - stroke / 2;
+    const xM = cursorX + chW / 2;
+    const vLen = halfH + stroke * 0.5;
+    for (const s of segs) {
+      if (s === "a") pushBox(xM, cy + halfH - stroke / 2, chW, stroke);
+      else if (s === "d") pushBox(xM, cy - halfH + stroke / 2, chW, stroke);
+      else if (s === "g") pushBox(xM, cy, chW, stroke);
+      else if (s === "b") pushBox(xR, cy + halfH / 2, stroke, vLen);
+      else if (s === "c") pushBox(xR, cy - halfH / 2, stroke, vLen);
+      else if (s === "f") pushBox(xL, cy + halfH / 2, stroke, vLen);
+      else if (s === "e") pushBox(xL, cy - halfH / 2, stroke, vLen);
+    }
+    cursorX += pitch;
+  }
+
+  if (pieces.length === 0) return solid;
+  const textUnion = ManifoldCls.union(pieces);
+  for (const p of pieces) p.delete();
+  const next = solid.add(textUnion);
+  textUnion.delete();
+  solid.delete();
+  return next;
+}
+
+/**
  * Costruisce il solido `Manifold` 3D a partire da una `FabricationPartIR`, applicando
- * estrusione, fori passanti, tasche/canali (`pocket` per camme `positive`), gole `circlip`
- * e marcatori fisici dei provini (`marker_emboss`, `marker_notch`).
+ * estrusione, fori passanti, tasche/canali (`pocket` per camme `positive`), piatto `d_flat`
+ * limitato al suo `span_offset_mm`, gole `circlip` e marcatori fisici dei provini
+ * (`marker_emboss` con cifre vettoriali leggibili, `marker_notch`).
  */
 export async function buildPartManifold(part: FabricationPartIR): Promise<Manifold> {
   const wasm = await initManifold();
@@ -69,6 +149,21 @@ export async function buildPartManifold(part: FabricationPartIR): Promise<Manifo
       pMoved.delete();
       solid.delete();
       solid = next;
+    } else if (op.kind === "d_flat" && part.category === "shaft") {
+      const [z0, z1] = op.span_offset_mm;
+      const spanLen = z1 - z0;
+      if (spanLen > 1e-3 && op.flat_depth_mm > 0 && op.flat_depth_mm < shaftMaxR * 1.8) {
+        const cutX = shaftMaxR - op.flat_depth_mm;
+        const boxW = op.flat_depth_mm + 2.0;
+        const boxY = shaftMaxR * 2.4;
+        const cut = ManifoldCls.cube([boxW, boxY, spanLen + 0.02], true);
+        const moved = cut.translate([cutX + boxW / 2, 0, (z0 + z1) / 2]);
+        cut.delete();
+        const next = solid.subtract(moved);
+        moved.delete();
+        solid.delete();
+        solid = next;
+      }
     } else if (op.kind === "groove" && part.category === "shaft") {
       const innerR = Math.max(0.5, shaftMaxR - op.depth_mm);
       const outerR = shaftMaxR + 1.0;
@@ -84,17 +179,15 @@ export async function buildPartManifold(part: FabricationPartIR): Promise<Manifo
       solid.delete();
       solid = next;
     } else if (op.kind === "marker_emboss") {
-      const boss = ManifoldCls.cube([op.size_mm * 1.6, op.size_mm * 0.7, op.depth_mm], true);
-      const moved = boss.translate([
-        op.position[0],
-        op.position[1],
-        part.thickness_mm + op.depth_mm / 2 - 0.05,
-      ]);
-      boss.delete();
-      const next = solid.add(moved);
-      moved.delete();
-      solid.delete();
-      solid = next;
+      solid = addEmbossedLabel(
+        ManifoldCls,
+        solid,
+        op.label,
+        op.position,
+        op.size_mm,
+        op.depth_mm,
+        part.thickness_mm,
+      );
     } else if (op.kind === "marker_notch") {
       const cut = ManifoldCls.cube([op.size_mm, op.size_mm * 1.4, op.depth_mm + 0.2], true);
       const moved = cut.translate([
@@ -120,7 +213,6 @@ export function meshToBinaryStl(mesh: Mesh, headerText = "Digital Automata STL")
   const view = new DataView(buffer);
   const bytes = new Uint8Array(buffer);
 
-  // Header ASCII 80 byte
   const encoder = new TextEncoder();
   const headerBytes = encoder.encode(headerText.slice(0, 80));
   bytes.set(headerBytes, 0);
@@ -146,7 +238,6 @@ export function meshToBinaryStl(mesh: Mesh, headerText = "Digital Automata STL")
     const cy = verts[i2 + 1] ?? 0;
     const cz = verts[i2 + 2] ?? 0;
 
-    // Normale del triangolo (b - a) × (c - a)
     const ux = bx - ax;
     const uy = by - ay;
     const uz = bz - az;
