@@ -29,6 +29,8 @@ interface ProjectState {
   load: (doc: ProjectDoc, file: FileRef | null, migratedFrom?: string | null) => void;
   /** Imposta il valore a `path`; `undefined` toglie un campo facoltativo. */
   edit: (path: Path, value: unknown) => void;
+  /** Sostituisce atomicamente l'intero documento in un solo passo di undo. */
+  replaceDoc: (next: ProjectDoc) => void;
   removeItem: (path: Path) => void;
   duplicateItem: (path: Path) => void;
   /** Nuovo elemento in fondo a un elenco del progetto (`shafts`, `mechanisms`, …), selezionato. */
@@ -116,6 +118,10 @@ export const useProject = create<ProjectState>()(
         if (!doc) return;
         if (Object.is(getIn(doc, path), value)) return;
         set({ doc: setIn(doc, path, value) });
+      },
+      replaceDoc: (next) => {
+        if (!get().doc) return;
+        set({ doc: next });
       },
       removeItem: (path) => {
         const { doc, selection } = get();

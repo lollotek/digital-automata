@@ -4,10 +4,20 @@
  * scostamento dei moti. Per le coppie coniche propone la quota corretta della ruota.
  */
 import { GRASHOF_LABELS, type ProjectReport, proposeBevelAxialPosition } from "@da/core";
-import type { ReactNode } from "react";
+import {
+  applyCalibrationToTolerances,
+  buildCalibrationTestIR,
+  type CalibrationOverrideTarget,
+  exportPartToStl,
+  exportPartToSvg,
+} from "@da/fabrication";
+import type { Automa } from "@da/schema";
+import { type ReactNode, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { saveExportFile } from "../project/files";
 import type { ProjectDoc } from "../project/io";
 import type { Path } from "../project/paths";
+import { useProject } from "../project/store";
 
 const fmt = (x: number, digits = 2) =>
   (Math.round(x * 10 ** digits) / 10 ** digits).toLocaleString("it-IT", {
@@ -42,6 +52,11 @@ export function DerivedPanel({
   path: Path;
   onEdit: (path: Path, value: unknown) => void;
 }) {
+  const replaceDoc = useProject((s) => s.replaceDoc);
+  const [overrideTargetId, setOverrideTargetId] = useState("");
+  const [calibrationStatus, setCalibrationStatus] = useState<string | null>(null);
+  const [overrideJoint, setOverrideJoint] =
+    useState<CalibrationOverrideTarget["joint_type"]>("running_fit");
   const d = report.derived;
   const [section, index] = path;
   const item =
@@ -287,6 +302,157 @@ export function DerivedPanel({
           </Item>,
         );
       }
+    }
+  }
+  if (section === "calibration_tests" && report.data && id && typeof index === "number") {
+    const testDoc = report.data.calibration_tests[index];
+    if (testDoc) {
+      const selectedCount = testDoc.parameters.filter((p) => p.selected !== null).length;
+      for (const p of testDoc.parameters) {
+        const curGlobal = report.data.tolerances.global[p.name];
+        rows.push(
+          <Item key={p.name} label={p.name}>
+            {p.selected === null ? "nessuna scelta" : `${fmt(p.selected, 3)} mm`} (globale:{" "}
+            {fmt(curGlobal, 3)})
+          </Item>,
+        );
+      }
+      // Si parte sempre dal documento corrente dello store (non da `report.data`, che è la
+      // copia analizzata e normalizzata da Zod e può essere in ritardo rispetto all'ultima modifica).
+      const currentDoc = () => useProject.getState().doc as unknown as Automa | null;
+      const applyCalibration = () => {
+        const cur = currentDoc();
+        if (!cur) return;
+        const { doc: updatedDoc, updated } = applyCalibrationToTolerances(cur, testDoc.id);
+        if (updated.length === 0) return;
+        replaceDoc(updatedDoc as unknown as ProjectDoc);
+        setCalibrationStatus(
+          `Tolleranze globali aggiornate: ${updated.map((u) => u.name).join(", ")}`,
+        );
+      };
+      const overrideTargets = [
+        ...report.data.shafts.map((s) => s.id),
+        ...report.data.transmissions.map((t) => t.id),
+        ...report.data.mechanisms.map((m) => m.id),
+        ...report.data.parts.map((p) => p.id),
+      ];
+      const activeTarget = overrideTargetId || overrideTargets[0] || "";
+      const applyCalibrationOverride = () => {
+        const cur = currentDoc();
+        if (!cur || !activeTarget) return;
+        const {
+          doc: updatedDoc,
+          updated,
+          skipped,
+        } = applyCalibrationToTolerances(cur, testDoc.id, {
+          target_id: activeTarget,
+          joint_type: overrideJoint,
+        });
+        const skippedText =
+          skipped.length > 0 ? ` (non pertinenti a ${overrideJoint}: ${skipped.join(", ")})` : "";
+        if (updated.length === 0) {
+          setCalibrationStatus(
+            `Nessun parametro del provino riguarda ${overrideJoint}${skippedText}`,
+          );
+          return;
+        }
+        replaceDoc(updatedDoc as unknown as ProjectDoc);
+        setCalibrationStatus(
+          `Override ${activeTarget}/${overrideJoint}: ${updated.map((u) => u.name).join(", ")}${skippedText}`,
+        );
+      };
+      const exportTestSvg = async () => {
+        const part = buildCalibrationTestIR(testDoc);
+        await saveExportFile(
+          exportPartToSvg(part),
+          `${part.id}.svg`,
+          "image/svg+xml",
+          "Provino SVG 1:1",
+          ".svg",
+        );
+      };
+      const exportTestStl = async () => {
+        const part = buildCalibrationTestIR(testDoc);
+        const res = await exportPartToStl(part);
+        await saveExportFile(res.stl, `${part.id}.stl`, "model/stl", "Provino STL", ".stl");
+      };
+      extra = (
+        <div className="mt-2 grid gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Button
+              size="xs"
+              variant="secondary"
+              disabled={selectedCount === 0}
+              onClick={applyCalibration}
+              data-testid="apply-calibration"
+            >
+              Applica alle tolleranze globali
+            </Button>
+            <Button
+              size="xs"
+              variant="outline"
+              onClick={() => void exportTestSvg()}
+              data-testid="export-calibration-svg"
+            >
+              SVG provino
+            </Button>
+            <Button
+              size="xs"
+              variant="outline"
+              onClick={() => void exportTestStl()}
+              data-testid="export-calibration-stl"
+            >
+              STL provino
+            </Button>
+          </div>
+          {overrideTargets.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5 border-t border-rule pt-2 text-xs">
+              <select
+                aria-label="Elemento per override tolleranza"
+                value={activeTarget}
+                onChange={(e) => setOverrideTargetId(e.target.value)}
+                className="h-7 rounded border border-input bg-transparent px-1.5 text-xs"
+                data-testid="calibration-override-target"
+              >
+                {overrideTargets.map((tid) => (
+                  <option key={tid} value={tid}>
+                    {tid}
+                  </option>
+                ))}
+              </select>
+              <select
+                aria-label="Tipo giunto per override"
+                value={overrideJoint}
+                onChange={(e) =>
+                  setOverrideJoint(e.target.value as CalibrationOverrideTarget["joint_type"])
+                }
+                className="h-7 rounded border border-input bg-transparent px-1.5 text-xs"
+                data-testid="calibration-override-joint"
+              >
+                <option value="running_fit">running_fit</option>
+                <option value="sliding_fit">sliding_fit</option>
+                <option value="press_fit">press_fit</option>
+                <option value="gear_mesh">gear_mesh</option>
+                <option value="fixed">fixed</option>
+              </select>
+              <Button
+                size="xs"
+                variant="outline"
+                disabled={selectedCount === 0 || !activeTarget}
+                onClick={applyCalibrationOverride}
+                data-testid="apply-calibration-override"
+              >
+                Applica override
+              </Button>
+            </div>
+          )}
+          {calibrationStatus && (
+            <p role="status" className="text-xs text-ink-soft" data-testid="calibration-status">
+              {calibrationStatus}
+            </p>
+          )}
+        </div>
+      );
     }
   }
 

@@ -112,18 +112,39 @@ export async function exportReportFile(report: ProjectReport): Promise<string | 
   const text = `${JSON.stringify(payload, null, 2)}\n`;
   const rawName = report.data?.meta.name ?? "automa";
   const safeName = rawName.replace(/[^a-zA-Z0-9._-]+/g, "_") || "automa";
-  const suggestedName = `${safeName}.report.json`;
+  return saveExportFile(
+    text,
+    `${safeName}.report.json`,
+    "application/json",
+    "Report Digital Automata",
+    ".json",
+  );
+}
+
+/**
+ * Salva un file di esportazione (SVG, DXF, STL, IR JSON) con File System Access API
+ * o download diretto nel browser (offline, docs/spec.md §3.8).
+ */
+export async function saveExportFile(
+  content: string | Uint8Array,
+  suggestedName: string,
+  mimeType: string,
+  description: string,
+  extension: string,
+): Promise<string | null> {
   const show = picker().showSaveFilePicker;
+  const blobPart: BlobPart =
+    typeof content === "string"
+      ? content
+      : new Uint8Array(content.buffer as ArrayBuffer, content.byteOffset, content.byteLength);
   if (show) {
     try {
       const handle = await show({
-        types: [
-          { description: "Report Digital Automata", accept: { "application/json": [".json"] } },
-        ],
+        types: [{ description, accept: { [mimeType]: [extension] } }],
         suggestedName,
       });
       const writable = await handle.createWritable();
-      await writable.write(text);
+      await writable.write(blobPart);
       await writable.close();
       return handle.name;
     } catch (e) {
@@ -131,7 +152,7 @@ export async function exportReportFile(report: ProjectReport): Promise<string | 
       throw e;
     }
   }
-  const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+  const url = URL.createObjectURL(new Blob([blobPart], { type: mimeType }));
   const a = document.createElement("a");
   a.href = url;
   a.download = suggestedName;

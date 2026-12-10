@@ -61,3 +61,10 @@ Nell'MVP il grafo cinematico resta a un solo livello (`drive → alberi a rotazi
 
 * **Animazione a scheletro in Blender:** estrazione con `bpy` di angoli e coordinate lungo i frame, ciclicizzazione su 0–360°, conversione in `motions`.
 * **Mocap da telefono:** FreeMoCap o addon di pose estimation; isolamento di 1–2 giunti chiave, filtro del rumore, poi stesso flusso verso `motions` e sintesi.
+
+## 9. Fabbricazione avanzata (oltre M5)
+
+* **Testo vettoriale completo:** font a tratti con lettere e simboli per marcare in rilievo o inciso i pezzi stampati e le dime (oggi in STL solo cifre `0–9`, `.` e `-` a 7 segmenti; le etichette con lettere restano su SVG/DXF).
+* **Nesting automatico** dei fogli SVG/DXF per laser (rotazioni, area del foglio configurabile) al posto dell'impaginazione a scaffali a larghezza fissa.
+* **Esportazione 3MF** con più corpi, materiali e orientamento di stampa suggerito per ciascun pezzo.
+* **Si riprende quando:** la fabbricazione M5 è verificata fisicamente e il flusso di export è stabile.

@@ -50,6 +50,14 @@ export function analyzeRadialCam(
   options: CamAnalyzeOptions,
 ): CamAnalysisResult {
   const diagnostics: Diagnostic[] = [];
+  if (cam.follower.return === "positive" && cam.follower.contact !== "roller") {
+    diagnostics.push({
+      code: "cam_positive_requires_roller",
+      severity: "error",
+      path: `${path}.follower`,
+      message: `"${cam.id}": il ritorno positivo (camma a canale) richiede un cedente a rullo ("roller")`,
+    });
+  }
   const phaseOffset = cam.phase_offset_deg ?? 0;
   const at = (psiDeg: number) => thetaForCrankAngle(k, phaseOffset, psiDeg);
   const kSign = k >= 0 ? 1 : -1;
