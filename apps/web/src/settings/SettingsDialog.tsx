@@ -184,15 +184,15 @@ export function SettingsDialog() {
               label={`Opacità spigoli nascosti (${Math.round(vp.hidden_edge_opacity * 100)}%)`}
               htmlFor={`${id}-opacity`}
             >
-              <Slider
+              <CommitSlider
                 id={`${id}-opacity`}
                 min={0}
                 max={1}
                 step={0.05}
-                value={[vp.hidden_edge_opacity]}
-                onValueChange={([v]) =>
+                value={vp.hidden_edge_opacity}
+                onCommit={(v) =>
                   update((s) => {
-                    s.viewport.hidden_edge_opacity = v ?? 0;
+                    s.viewport.hidden_edge_opacity = v;
                   })
                 }
               />

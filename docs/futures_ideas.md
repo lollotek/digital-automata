@@ -80,3 +80,18 @@ Osservazioni non bloccanti emerse dalla revisione delle PR: non impediscono il m
 * **Dipendenza GPL:** `sculta-3d` (GPL-3.0-or-later) è nelle `dependencies` di `@da/fabrication`, quindi viene sempre installata (pur restando esclusa dal bundle Vite della PWA); se il tool venisse distribuito, spostarla in `optionalDependencies` insieme al subpath `@da/fabrication/forma`.
 * **3MF in slicer:** D014 è accettata con la sola validazione strutturale del `.3mf` (ZIP/XML, `unit="millimeter"`); l'apertura in uno slicer reale resta nelle verifiche fisiche di M5.
 * **Si riprende quando:** l'adapter Forma viene collegato alla PWA (pannello **Esporta**) o si tocca `packages/fabrication` per il 3MF.
+
+### 10.2 Volumi, collisioni e mesh di riferimento (M4, PR #25–#26)
+
+* **Profondità massima del campionamento adattivo:** se `buildAdaptiveSamples` raggiunge `MAX_ADAPTIVE_DEPTH` (`4`) con uno spostamento ancora superiore a `MAX_LINEAR_STEP_MM` (`2,5 mm`), oggi non emette un avviso dedicato (avvisa solo al raggiungimento del tetto globale `MAX_COLLISION_SAMPLES`).
+* **Scalatura mesh su proxy cilindrico:** `fitMeshToProxy` scala la mesh sul prisma quadrato circoscritto (`2r × 2r × h`), quindi gli spigoli della mesh possono sporgere dal cilindro; valutare se tenere questa convenzione o scalare sul cilindro inscritto.
+* **Si riprende quando:** si toccano `packages/core/src/collisions/` o `apps/web/src/viewport/meshLoader.ts`.
+
+### 10.3 Viewport 3D, Web Worker e benchmark (M3, PR #15–#24)
+
+* **Scostamenti di fase nei moti dei benchmark (rilevante per M6):** nei 4 fixture benchmark (`benchmark_koi_wave`, `benchmark_dino_walk`, `benchmark_hand_crank_bird`, `benchmark_woodpecker`) gli scostamenti massimi dei `motions` restano alti per sfasamento tra curva voluta e ottenuta; prima di usarli come riferimento automatico nella sintesi M6 conviene riallineare le fasi oppure documentare che lo scarto atteso include la fase.
+* **Frame dei membri in `scene3d.ts`:** la viewport 3D calcola ancora direttamente i solutori di meccanismi/cremagliera e lo spostamento `layer * layerStep` (D017 lo consente per i membri, non per le `parts`), ma converrà derivare anche quelli da `resolveAttachFrame` per azzerare il rischio di divergenza.
+* **Vista esplosa:** i meccanismi si spostano di `(layer + 1) · 11,2 mm` lungo l'asse mentre le parti si spostano di `36 mm` lungo il proprio `w`, staccandosi dal membro a cui sono collegate; decidere se è l'effetto desiderato o se sommare lo spostamento del membro padre.
+* **Web Worker (`useAnalysis`):** nessuna attesa (debounce) e invio dell'intero `ProjectReport` via `postMessage` a ogni modifica; durante il ricalcolo resta brevemente visibile il report precedente (`null` al primo caricamento). Da rivedere se su progetti grandi cala la fluidità.
+* **Selezione e test E2E:** `isSelected` in `Viewport3D.tsx` evidenzia in entrambe le direzioni del prefisso (selezionando una sezione si illuminano tutti i figli); i test E2E di apertura file dipendono dal fallback senza `showOpenFilePicker` e il test sullo slider `setting-explode_default` dipende da `step = 0.05`.
+* **Si riprende quando:** si prepara M6 (per i benchmark) o si torna su `apps/web/src/viewport/` e `apps/web/src/project/analysis.ts`.

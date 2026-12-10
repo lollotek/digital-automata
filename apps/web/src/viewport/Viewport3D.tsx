@@ -194,10 +194,38 @@ function SceneContent({
     [report, explode, showZones, cache],
   );
 
-  const issuePaths = useMemo(
-    () => report.issues.map((d) => parsePath(d.path)).filter((p) => p.length > 0),
-    [report.issues],
-  );
+  const issuePaths = useMemo(() => {
+    const paths = report.issues.map((d) => parsePath(d.path)).filter((p) => p.length > 0);
+    // Per `part_collision`, `report.issues` porta solo il primo corpo: evidenzia anche `other_id`.
+    const doc = report.data;
+    const events = report.derived?.collisions.events;
+    if (doc && events?.length) {
+      const idToPath = new Map<string, Path>();
+      for (let i = 0; i < doc.shafts.length; i++) {
+        const s = doc.shafts[i];
+        if (s) idToPath.set(s.id, ["shafts", i]);
+      }
+      for (let i = 0; i < doc.transmissions.length; i++) {
+        const t = doc.transmissions[i];
+        if (t) idToPath.set(t.id, ["transmissions", i]);
+      }
+      for (let i = 0; i < doc.mechanisms.length; i++) {
+        const m = doc.mechanisms[i];
+        if (m) idToPath.set(m.id, ["mechanisms", i]);
+      }
+      for (let i = 0; i < doc.parts.length; i++) {
+        const p = doc.parts[i];
+        if (p) idToPath.set(p.id, ["parts", i]);
+      }
+      for (const ev of events) {
+        if (ev.code === "part_collision" && ev.other_id) {
+          const otherPath = idToPath.get(ev.other_id);
+          if (otherPath) paths.push(otherPath);
+        }
+      }
+    }
+    return paths;
+  }, [report.issues, report.data, report.derived?.collisions.events]);
 
   const isSelected = (path: Path) =>
     selection !== null && (isPrefix(path, selection) || isPrefix(selection, path));

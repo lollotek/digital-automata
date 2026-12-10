@@ -388,3 +388,51 @@ describe("esclusione delle coppie: solo corpi collegati direttamente", () => {
     expect(hit).toBeDefined();
   });
 });
+
+describe("copertura aggiuntiva M4: fase snap stretta, supporto wall e proxy plane", () => {
+  it("campionamento adattivo intercetta una fase snap stretta compresa tra due campioni base", () => {
+    const doc = loadJson("benchmark_woodpecker.automa.json") as ReturnType<typeof example>;
+    // Con baseStepDeg = 20 i campioni base cadono a 0, 20, 40, ..., 340°:
+    // una fase snap su [185, 190] sta interamente dentro [180, 200] senza toccare gli estremi.
+    const cam = doc.mechanisms.find((m) => m.kind === "radial_cam");
+    expect(cam).toBeDefined();
+    if (cam?.kind === "radial_cam") {
+      cam.phases = [
+        { from_deg: 0, to_deg: 185, law: "cycloidal", to_lift: 8 },
+        { from_deg: 185, to_deg: 190, law: "snap", to_lift: 0 },
+        { from_deg: 190, to_deg: 360, law: "dwell", to_lift: 0 },
+      ];
+    }
+    const report = analyzeProject(doc, { baseStepDeg: 20 });
+    expect(report.derived?.collisions.adaptive_refinements).toBeGreaterThan(0);
+    expect(report.derived?.collisions.min_step_deg).toBeLessThan(20);
+  });
+
+  it("segnala violazioni su supporto wall e su parti con proxy plane", () => {
+    const wall = loadJson("wall_bevel_and_linkages.automa.json") as ReturnType<typeof example>;
+    // Parte esterna a piastra (`plane`) posizionata dentro il pannello della parete (y = 2)
+    wall.parts.push({
+      id: "part_wall_plane_hit",
+      placement: "external",
+      attach: { mount: true },
+      joint_type: "fixed",
+      proxy: {
+        shape: "plane",
+        size: [20, 20],
+        normal: [0, 1, 0],
+        anchor: "center",
+        offset: [0, 2, 0],
+      },
+      imported_mesh: null,
+      fabrication: { process: "fdm", exports: ["stl"] },
+      blender: { split: false, locked_manual_edits: false },
+    });
+    const report = analyzeProject(wall);
+    expect(report.valid).toBe(false);
+    expect(
+      report.issues.some(
+        (i) => i.code === "mount_collision" && i.message.includes("part_wall_plane_hit"),
+      ),
+    ).toBe(true);
+  });
+});
