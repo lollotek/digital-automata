@@ -139,3 +139,43 @@ export async function exportReportFile(report: ProjectReport): Promise<string | 
   setTimeout(() => URL.revokeObjectURL(url), 1000);
   return suggestedName;
 }
+
+/**
+ * Salva un file di esportazione (SVG, DXF, STL, IR JSON) con File System Access API
+ * o download diretto nel browser (offline, docs/spec.md §3.8).
+ */
+export async function saveExportFile(
+  content: string | Uint8Array,
+  suggestedName: string,
+  mimeType: string,
+  description: string,
+  extension: string,
+): Promise<string | null> {
+  const show = picker().showSaveFilePicker;
+  const blobPart: BlobPart =
+    typeof content === "string"
+      ? content
+      : new Uint8Array(content.buffer as ArrayBuffer, content.byteOffset, content.byteLength);
+  if (show) {
+    try {
+      const handle = await show({
+        types: [{ description, accept: { [mimeType]: [extension] } }],
+        suggestedName,
+      });
+      const writable = await handle.createWritable();
+      await writable.write(blobPart);
+      await writable.close();
+      return handle.name;
+    } catch (e) {
+      if (isAbort(e)) return null;
+      throw e;
+    }
+  }
+  const url = URL.createObjectURL(new Blob([blobPart], { type: mimeType }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = suggestedName;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  return suggestedName;
+}

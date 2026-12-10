@@ -523,3 +523,56 @@ function evalOscillating(
     valid: true,
   };
 }
+
+export interface CamPositiveTrack2D {
+  /** Contorno interno del canale (lato verso il centro della camma, orientamento antiorario). */
+  innerTrack: V2[];
+  /** Contorno esterno del canale (lato verso il bordo della camma, orientamento antiorario). */
+  outerTrack: V2[];
+  /** Disco esterno di contenimento della camma a canale (orientamento antiorario). */
+  outerDisk: V2[];
+  /** Semilarghezza effettiva del canale (raggio rullo + gioco / 2). */
+  halfTrackWidthMm: number;
+}
+
+function ensureCcw(pts: V2[]): V2[] {
+  return signedPolygonArea(pts) < 0 ? [...pts].reverse() : pts;
+}
+
+/**
+ * Doppio contorno a canale per camme desmodromiche (`return: "positive"`, D008, M5):
+ * genera il contorno interno del canale, il contorno esterno del canale e il disco
+ * esterno di contenimento a partire dalla curva di passo del cedente.
+ */
+export function camPositiveTrack2D(
+  cam: RadialCam,
+  options: { clearanceMm?: number; wallThicknessMm?: number; samples?: number } = {},
+): CamPositiveTrack2D {
+  const n = Math.max(36, options.samples ?? 180);
+  const clearance = Math.max(0, options.clearanceMm ?? 0.15);
+  const wall = Math.max(2, options.wallThicknessMm ?? 4);
+  const rollerR = cam.follower.contact === "roller" ? (cam.follower.roller_radius ?? 1.5) : 1.5;
+  const halfTrack = rollerR + clearance / 2;
+
+  const innerRaw: V2[] = [];
+  const outerRaw: V2[] = [];
+  const diskRaw: V2[] = [];
+
+  for (let i = 0; i < n; i++) {
+    const psiDeg = (i * 360) / n;
+    const s = evaluateCamAt(cam, psiDeg);
+    if (!s.valid) continue;
+    const nCam = rotate2(s.normalWorld, -psiDeg * DEG2RAD);
+    const p = s.pitchPoint;
+    innerRaw.push([p[0] - halfTrack * nCam[0], p[1] - halfTrack * nCam[1]]);
+    outerRaw.push([p[0] + halfTrack * nCam[0], p[1] + halfTrack * nCam[1]]);
+    diskRaw.push([p[0] + (halfTrack + wall) * nCam[0], p[1] + (halfTrack + wall) * nCam[1]]);
+  }
+
+  return {
+    innerTrack: ensureCcw(trimSelfIntersectingLoops(innerRaw)),
+    outerTrack: ensureCcw(trimSelfIntersectingLoops(outerRaw)),
+    outerDisk: ensureCcw(trimSelfIntersectingLoops(diskRaw)),
+    halfTrackWidthMm: halfTrack,
+  };
+}

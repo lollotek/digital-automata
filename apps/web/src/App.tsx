@@ -6,6 +6,7 @@ import { BackendStatus } from "./BackendStatus";
 import { ItemEditor } from "./editor/ItemEditor";
 import { ProjectToolbar } from "./editor/ProjectToolbar";
 import { IssuesPanel, ProjectTree } from "./editor/ProjectTree";
+import { ExportDialog } from "./fabrication/ExportDialog";
 import { useAnalysis } from "./project/analysis";
 import { useProject } from "./project/store";
 import { HIDDEN_EDGE_LABELS, SettingsDialog } from "./settings/SettingsDialog";
@@ -72,6 +73,7 @@ export function App() {
                 <Box className="size-3.5" />
                 3D
               </Button>
+              <ExportDialog report={report} />
             </div>
           )}
           <BackendStatus />

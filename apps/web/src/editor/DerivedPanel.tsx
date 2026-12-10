@@ -4,8 +4,15 @@
  * scostamento dei moti. Per le coppie coniche propone la quota corretta della ruota.
  */
 import { GRASHOF_LABELS, type ProjectReport, proposeBevelAxialPosition } from "@da/core";
+import {
+  applyCalibrationToTolerances,
+  buildCalibrationTestIR,
+  exportPartToStl,
+  exportPartToSvg,
+} from "@da/fabrication";
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
+import { saveExportFile } from "../project/files";
 import type { ProjectDoc } from "../project/io";
 import type { Path } from "../project/paths";
 
@@ -287,6 +294,72 @@ export function DerivedPanel({
           </Item>,
         );
       }
+    }
+  }
+  if (section === "calibration_tests" && report.data && id && typeof index === "number") {
+    const testDoc = report.data.calibration_tests[index];
+    if (testDoc) {
+      const selectedCount = testDoc.parameters.filter((p) => p.selected !== null).length;
+      for (const p of testDoc.parameters) {
+        const curGlobal = report.data.tolerances.global[p.name];
+        rows.push(
+          <Item key={p.name} label={p.name}>
+            {p.selected === null ? "nessuna scelta" : `${fmt(p.selected, 3)} mm`} (globale:{" "}
+            {fmt(curGlobal, 3)})
+          </Item>,
+        );
+      }
+      const applyCalibration = () => {
+        if (!report.data) return;
+        const { doc: updatedDoc, updated } = applyCalibrationToTolerances(report.data, testDoc.id);
+        if (updated.length === 0) return;
+        onEdit(["tolerances", "global"], updatedDoc.tolerances.global);
+        onEdit(["calibration_tests", index, "applied_to_global"], true);
+      };
+      const exportTestSvg = async () => {
+        const part = buildCalibrationTestIR(testDoc);
+        await saveExportFile(
+          exportPartToSvg(part),
+          `${part.id}.svg`,
+          "image/svg+xml",
+          "Provino SVG 1:1",
+          ".svg",
+        );
+      };
+      const exportTestStl = async () => {
+        const part = buildCalibrationTestIR(testDoc);
+        const res = await exportPartToStl(part);
+        await saveExportFile(res.stl, `${part.id}.stl`, "model/stl", "Provino STL", ".stl");
+      };
+      extra = (
+        <div className="mt-2 flex flex-wrap items-center gap-1.5">
+          <Button
+            size="xs"
+            variant="secondary"
+            disabled={selectedCount === 0}
+            onClick={applyCalibration}
+            data-testid="apply-calibration"
+          >
+            Applica alle tolleranze globali
+          </Button>
+          <Button
+            size="xs"
+            variant="outline"
+            onClick={() => void exportTestSvg()}
+            data-testid="export-calibration-svg"
+          >
+            SVG provino
+          </Button>
+          <Button
+            size="xs"
+            variant="outline"
+            onClick={() => void exportTestStl()}
+            data-testid="export-calibration-stl"
+          >
+            STL provino
+          </Button>
+        </div>
+      );
     }
   }
 

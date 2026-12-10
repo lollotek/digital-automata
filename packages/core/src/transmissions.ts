@@ -89,9 +89,13 @@ export interface TransmissionAnalysis {
   rack: Map<string, RackPinionGeometry>;
 }
 
+/** Margine minimo (mm) tra cerchio di piede della ruota e raggio dell'albero (errore / avviso). */
+export const MIN_ROOT_SHAFT_ERROR_MM = 0.5;
+export const MIN_ROOT_SHAFT_WARN_MM = 1.5;
+
 export const TRANSMISSION_RULES = [
   "spur_pair: interasse calcolato = distanza tra gli alberi (scarto < 0,01 mm)",
-  "ingranaggi: sottotaglio, ricoprimento (errore < 1, avviso < 1,2), spessore in testa",
+  "ingranaggi: sottotaglio, ricoprimento (errore < 1, avviso < 1,2), spessore in testa, cerchio di piede > raggio albero + margine",
   "bevel_pair_90: tallone della ruota motrice alla distanza m·z2/2 dal vertice, fascia ≤ R/3",
   "rack_pinion: geometria ISO 53 del pignone, ricoprimento, corsa sul periodo rispetto a rack_length",
 ] as const;
@@ -167,6 +171,8 @@ function checkSpur(
   }
   const backlash = effectiveTolerance(doc, t.id, "gear_backlash_circular", "gear_mesh");
   checkGearTeeth(t.id, ["motrice", "condotta"], g.gears, t.module, backlash, warning, error);
+  checkGearRootVsShaft(t.id, "motrice", g.gears[0].rootRadius, driver.diameter, warning, error);
+  checkGearRootVsShaft(t.id, "condotta", g.gears[1].rootRadius, driven.diameter, warning, error);
   checkContactRatio(t.id, g.contactRatio, warning, error);
   out.derived.push({
     id: t.id,
@@ -271,6 +277,17 @@ function checkRackPinion(
 
   const backlash = effectiveTolerance(doc, t.id, "gear_backlash_circular", "gear_mesh");
   checkSingleGearTooth(t.id, "pignone", g.pinion, t.module, backlash, warning, error);
+  const driverShaft = doc.shafts.find((s) => s.id === t.driver_shaft_id);
+  if (driverShaft) {
+    checkGearRootVsShaft(
+      t.id,
+      "pignone",
+      g.pinion.rootRadius,
+      driverShaft.diameter,
+      warning,
+      error,
+    );
+  }
   checkContactRatio(t.id, g.contactRatio, warning, error);
 
   const shaft = graph?.shafts.get(t.driver_shaft_id);
@@ -343,6 +360,30 @@ function checkSingleGearTooth(
     error(
       "gear_backlash_invalid",
       `"${id}": gioco circolare ${fmt(backlashCircular)} mm incompatibile con i denti della ruota ${name}`,
+    );
+  }
+}
+
+/** Verifica che il cerchio di piede della ruota non intacchi l'albero (M5). */
+function checkGearRootVsShaft(
+  id: string,
+  name: string,
+  rootRadius: number,
+  shaftDiameter: number,
+  warning: (code: string, message: string) => void,
+  error: (code: string, message: string) => void,
+): void {
+  const shaftRadius = shaftDiameter / 2;
+  const wall = rootRadius - shaftRadius;
+  if (wall <= MIN_ROOT_SHAFT_ERROR_MM) {
+    error(
+      "gear_root_hits_shaft",
+      `"${id}": il cerchio di piede della ruota ${name} (r = ${fmt(rootRadius)} mm) intacca l'albero (r = ${fmt(shaftRadius)} mm, margine ${fmt(wall)} mm ≤ ${fmt(MIN_ROOT_SHAFT_ERROR_MM)} mm)`,
+    );
+  } else if (wall < MIN_ROOT_SHAFT_WARN_MM) {
+    warning(
+      "gear_root_margin_thin",
+      `"${id}": parete tra piede della ruota ${name} e albero sottile (${fmt(wall)} mm < ${fmt(MIN_ROOT_SHAFT_WARN_MM)} mm)`,
     );
   }
 }
