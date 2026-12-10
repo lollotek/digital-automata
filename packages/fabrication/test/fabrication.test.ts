@@ -266,6 +266,16 @@ describe("packages/fabrication: IR completo, meccanismi, coniche, calibrazione, 
     expect(bevel?.category).toBe("bevel_gear");
     expect(bevel?.bevel_params?.teeth).toBe(16);
     expect(bevel?.bevel_params?.mating_teeth).toBe(24);
+    expect(bevel?.bevel_params?.d_flat_depth_mm).toBeCloseTo(0.6, 5);
+
+    const pedIr = buildFabricationIR(
+      analyzeProject(loadFixture("pedestal_head_and_leg.automa.json")),
+    );
+    const driverGear = pedIr.parts.find((p) => p.id === "gear_main_to_cam_driver");
+    expect(driverGear?.operations.some((op) => op.kind === "boss")).toBe(true);
+    const bushing = pedIr.parts.find((p) => p.id === "bushing_shaft_main");
+    expect(bushing?.category).toBe("bushing");
+    expect(bushing?.operations.some((op) => op.kind === "boss")).toBe(true);
   });
 
   it("applyCalibrationToTolerances supporta sia tolerances.global sia overrides per elemento", () => {
