@@ -142,22 +142,18 @@ function BevelThumbnail({ part }: { part: FabricationPartIR }) {
   const shrink = bp
     ? Math.max(0.35, (bp.cone_distance_mm - bp.face_width_mm) / bp.cone_distance_mm)
     : 0.65;
-  const innerR = outerR * shrink;
-  const teeth = Math.min(28, Math.max(8, bp?.teeth ?? 16));
+  // Cerchio della punta mai oltre il piede al tallone: con fasce strette coprirebbe i denti
+  const rootR = bp?.heel_profile_mm.length
+    ? Math.min(...bp.heel_profile_mm.map(([x, y]) => Math.hypot(x, y)))
+    : outerR;
+  const innerR = Math.min(outerR * shrink, rootR * 0.95);
   const pad = outerR * 0.18;
   const side = (outerR + pad) * 2;
   const viewBox = `${(-outerR - pad).toFixed(2)} ${(-outerR - pad).toFixed(2)} ${side.toFixed(2)} ${side.toFixed(2)}`;
   const borePath = part.holes[0] ? loopToPath(part.holes[0]) : "";
 
-  const toothSpokes = Array.from({ length: teeth }, (_, i) => {
-    const a = (2 * Math.PI * i) / teeth;
-    return {
-      x1: innerR * Math.cos(a),
-      y1: -innerR * Math.sin(a),
-      x2: outerR * Math.cos(a),
-      y2: -outerR * Math.sin(a),
-    };
-  });
+  // Denti veri al tallone (contorno del core proiettato sul piano della ruota, D008)
+  const heelPath = bp ? loopToPath(bp.heel_profile_mm.map(([x, y]) => [x, y] as V2)) : "";
 
   return (
     <svg
@@ -166,28 +162,24 @@ function BevelThumbnail({ part }: { part: FabricationPartIR }) {
       aria-hidden="true"
       data-testid={`export-thumb-${part.id}`}
     >
-      {/* Corona esterna conica */}
-      <circle
-        cx={0}
-        cy={0}
-        r={outerR}
-        className="fill-muted/70 stroke-ink"
-        strokeWidth={1.1}
-        vectorEffect="non-scaling-stroke"
-      />
-      {/* Raggi dei denti conici */}
-      {toothSpokes.map((s) => (
-        <line
-          key={`sp-${s.x2.toFixed(2)}-${s.y2.toFixed(2)}`}
-          x1={s.x1}
-          y1={s.y1}
-          x2={s.x2}
-          y2={s.y2}
-          className="stroke-ink-soft/75"
-          strokeWidth={0.75}
+      {/* Dentatura al tallone (o cerchio d'ingombro se manca il profilo) */}
+      {heelPath ? (
+        <path
+          d={heelPath}
+          className="fill-muted/70 stroke-ink"
+          strokeWidth={1.1}
           vectorEffect="non-scaling-stroke"
         />
-      ))}
+      ) : (
+        <circle
+          cx={0}
+          cy={0}
+          r={outerR}
+          className="fill-muted/70 stroke-ink"
+          strokeWidth={1.1}
+          vectorEffect="non-scaling-stroke"
+        />
+      )}
       {/* Corona interna (punta del cono) */}
       <circle
         cx={0}

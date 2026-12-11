@@ -70,7 +70,7 @@ flowchart LR
 2. **`packages/core`** (TS puro, nessuna dipendenza da DOM o React, eseguibile in Node e in Web Worker):
    * **grafo cinematico**: drive → alberi → trasmissioni → meccanismi → uscite → parti; calcolo di rapporti, versi e periodo macchina;
    * **solutori** per ogni tipo di meccanismo (forma chiusa dove esiste), con diagnostica (Grashof, angolo di trasmissione, chiusura);
-   * **ingranaggi**: evolvente, spostamento di profilo, sottotaglio, ricoprimento, gioco; cremagliera; conici (cono primitivo, approssimazione di Tredgold; in M1–M5 inviluppo conico per cinematica/collisioni, in M7 solidi dentati 3D nel backend via parametri IR);
+   * **ingranaggi**: evolvente, spostamento di profilo, sottotaglio, ricoprimento, gioco; cremagliera; conici (cono primitivo, approssimazione di Tredgold; in M1–M5 inviluppo conico per cinematica/collisioni, contorno dei denti al tallone sul cono posteriore calcolato nel core con `bevelHeelProfile3D` e trasportato nell'IR, da cui il backend M7 costruisce i solidi dentati 3D);
    * **camme**: leggi di moto, profilo per ogni cedente, angolo di pressione, raggio di curvatura;
    * **gravità**: verifiche analitiche (D006);
    * **posa 3D unica (D017)**: `resolveAttachFrame` / `partWorldFrame` (`packages/core/src/pose3d.ts`) che restituiscono la terna rigida destrorsa nello spazio mondo per ogni `PartAttach` (incluso passo livelli `DEFAULT_LAYER_STEP_MM = 5 mm`), consumata da viewport 3D (M3), collisioni (M4), IR (M5) e Blender (M8);
@@ -109,7 +109,8 @@ flowchart LR
     FAB --> PKG["Pacchetto Blender<br/>(automa.json + mesh + manifest)"]
 ```
 
-* **IR di fabbricazione:** per ogni parte, profili 2D (polilinee ad alta risoluzione + archi dove esatti), operazioni (estrusione, fori calibrati, piatto a D, gola, smusso), materiale e processo. Il backend non ricalcola la cinematica e resta **stateless via HTTP**: la PWA invia l'IR (ed eventuali mesh) nel payload POST e riceve i file generati (STEP/zip) da salvare tramite File System Access API, senza dipendere da percorsi assoluti su disco.
+* **IR di fabbricazione:** per ogni parte, profili 2D (polilinee ad alta risoluzione + archi dove esatti), operazioni (estrusione, fori calibrati, piatto a D, gola, smusso), materiale e processo. Il backend non ricalcola né la cinematica né i profili dei denti (D008) e resta **stateless via HTTP**: la PWA invia l'IR (ed eventuali mesh) nel payload POST e riceve i file generati (STEP/zip) da salvare tramite File System Access API, senza dipendere da percorsi assoluti su disco.
+* **Contratto IR (`ir_version: 2`):** i tipi TS (`packages/fabrication/src/types.ts`) e i modelli Pydantic (`backend/app/models.py`, `extra="forbid"`) cambiano insieme e la versione sale a ogni modifica incompatibile. Dalla versione 2 i `bevel_params` delle ruote coniche portano `heel_profile_mm`: contorno chiuso CCW dei denti al tallone sul cono posteriore (Tredgold, gioco circolare `backlash_circular_mm / 2` per ruota), punti 3D in mm nel riferimento della ruota (asse `+Z` verso il vertice, primitivo al tallone su `z = 0`, vertice in `z = heel_distance_mm`). Il backend fa solo loft rigato verso il vertice, rifilatura con il grezzo di rivoluzione (da grandezze scalari), mozzo e foro. I golden in `backend/tests/golden/` (IR di tutti i fixture e casi conici) sono generati da `packages/fabrication/test/ir-golden.test.ts` e verificati da `pytest` (`test_ir_contract.py`); dopo una modifica voluta all'IR si rigenerano con `pnpm --filter @da/fabrication exec vitest run test/ir-golden.test.ts -u`.
 * Il **manifest** del pacchetto Blender elenca ogni parte con `id`, hash dei parametri che l'hanno generata e trasformazione: serve al report d'impatto.
 
 ---

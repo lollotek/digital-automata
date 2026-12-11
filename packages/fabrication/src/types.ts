@@ -6,7 +6,14 @@ import type { Automa } from "@da/schema";
 
 export type { Automa, RigidFrame3D, V2 };
 
-export const IR_VERSION = 1;
+/**
+ * Versione del contratto IR (TS ↔ modelli Pydantic del backend).
+ * 2: `bevel_params.heel_profile_mm` obbligatorio (contorno dei denti calcolato dal core, D008).
+ */
+export const IR_VERSION = 2;
+
+/** Punto 3D in mm. */
+export type V3 = readonly [number, number, number];
 
 export type FabricationCategory =
   | "gear"
@@ -39,6 +46,12 @@ export interface BevelGearParamsIR {
   readonly bore_diameter_mm: number;
   /** Eventuale profondità del piatto a D sull'albero alla quota della conica (mm). */
   readonly d_flat_depth_mm?: number | null;
+  /**
+   * Contorno chiuso CCW dei denti al tallone sul cono posteriore (Tredgold, gioco
+   * compreso), dal core (`bevelHeelProfile3D`, D008). Riferimento della ruota: asse `+Z`
+   * verso il vertice, primitivo al tallone su `z = 0`, vertice in `z = heel_distance_mm`.
+   */
+  readonly heel_profile_mm: readonly V3[];
 }
 
 export type OperationIR =

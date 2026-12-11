@@ -177,21 +177,29 @@ export function isSpurBacklashValid(gear: SpurGearGeometry, backlash: number): b
   return rootHalf > 0 && rootHalf < Math.PI / gear.teeth;
 }
 
+/** Semi-dente di una ruota a evolvente, in coordinate polari relative all'asse del dente. */
+export interface SpurToothHalf {
+  /** Raggi del fianco dal piede alla testa, con il semi-angolo del dente a ciascun raggio. */
+  flank: readonly { radius: number; halfAngle: number }[];
+  /** Il dente si appuntisce prima del cerchio di testa: l'ultimo punto del fianco è il vertice. */
+  pointed: boolean;
+  /** Semi-angolo del dente in testa (0 se appuntito). */
+  tipHalf: number;
+  /** Semi-angolo del dente al piede (inizio del fianco). */
+  rootHalf: number;
+}
+
 /**
- * Contorno chiuso della ruota nel suo piano, centrato sull'asse, in senso antiorario.
- * Il dente 0 è centrato sull'asse `+u`. Punti `[u, v]` in mm, senza ripetere il primo
- * né punti duplicati.
- *
- * Se il dente (gioco compreso) si appuntisce prima del cerchio di testa, i fianchi
- * si fermano al raggio in cui si incontrano e il dente termina con un vertice unico.
+ * Fianco a evolvente di un dente (gioco compreso), campionato dal piede alla testa.
+ * Vale anche per ruote virtuali con numero di denti non intero (Tredgold, conici).
  * Lancia `RangeError` se il dente è più largo del passo al piede o si appuntisce
  * già sul cerchio base.
  */
-export function spurGearProfile(
+export function spurToothHalf(
   gear: SpurGearGeometry,
-  options: ProfileOptions = {},
-): [number, number][] {
-  const { backlash = 0, flankPoints = 16, arcPoints = 4 } = options;
+  backlash: number,
+  flankPoints: number,
+): SpurToothHalf {
   const { teeth: z, pitchRadius: r, baseRadius: rb, tipRadius: ra, rootRadius: rf } = gear;
   const invAlpha = involute(Math.acos(rb / r));
   const halfPitchAngle = (gear.pitchThickness - backlash) / (2 * r);
@@ -218,30 +226,72 @@ export function spurGearProfile(
     }
     outer = lo;
   }
-  const tipHalf = pointed ? 0 : halfAngle(ra);
   const radii: number[] = [];
   if (rf < rb) radii.push(rf);
   for (let i = 0; i <= flankPoints; i++) {
     radii.push(flankStart + ((outer - flankStart) * i) / flankPoints);
   }
-  const flankAngle = (R: number) => (R <= rb ? rootHalf : halfAngle(R));
+  const flank = radii.map((radius, i) => ({
+    radius,
+    // Con il dente appuntito l'ultimo punto è il vertice, sull'asse del dente.
+    halfAngle: pointed && i === radii.length - 1 ? 0 : radius <= rb ? rootHalf : halfAngle(radius),
+  }));
+  return { flank, pointed, tipHalf: pointed ? 0 : halfAngle(ra), rootHalf };
+}
 
+/**
+ * Contorno di un dente e del vano successivo in coordinate polari `[R, φ]` relative
+ * all'asse del dente (`φ` crescente, senso antiorario): fianco destro, arco di testa,
+ * fianco sinistro, arco di piede fino al fianco del dente seguente (escluso).
+ */
+export function spurToothPolar(
+  gear: SpurGearGeometry,
+  options: ProfileOptions = {},
+): [number, number][] {
+  const { backlash = 0, flankPoints = 16, arcPoints = 4 } = options;
+  const { flank, pointed, tipHalf, rootHalf } = spurToothHalf(gear, backlash, flankPoints);
+  const toothPitch = (2 * Math.PI) / gear.teeth;
+  const ra = gear.tipRadius;
+  const rf = gear.rootRadius;
   const pts: [number, number][] = [];
-  const polar = (R: number, phi: number) => pts.push([R * Math.cos(phi), R * Math.sin(phi)]);
-  // Con il dente appuntito l'ultimo punto dei fianchi diventa il vertice, emesso una volta.
-  const flank = pointed ? radii.slice(0, -1) : radii;
-  for (let i = 0; i < z; i++) {
+  const side = pointed ? flank.slice(0, -1) : flank;
+  // Fianco destro dal piede alla testa (angolo crescente).
+  for (const f of side) pts.push([f.radius, -f.halfAngle]);
+  if (pointed) {
+    const tip = flank[flank.length - 1];
+    if (tip) pts.push([tip.radius, 0]);
+  } else {
+    for (let j = 1; j < arcPoints; j++) pts.push([ra, -tipHalf + (2 * tipHalf * j) / arcPoints]);
+  }
+  // Fianco sinistro dalla testa al piede.
+  for (const f of [...side].reverse()) pts.push([f.radius, f.halfAngle]);
+  // Arco di piede fino al dente successivo.
+  const from = rootHalf;
+  const to = toothPitch - rootHalf;
+  for (let j = 1; j < arcPoints; j++) pts.push([rf, from + ((to - from) * j) / arcPoints]);
+  return pts;
+}
+
+/**
+ * Contorno chiuso della ruota nel suo piano, centrato sull'asse, in senso antiorario.
+ * Il dente 0 è centrato sull'asse `+u`. Punti `[u, v]` in mm, senza ripetere il primo
+ * né punti duplicati.
+ *
+ * Se il dente (gioco compreso) si appuntisce prima del cerchio di testa, i fianchi
+ * si fermano al raggio in cui si incontrano e il dente termina con un vertice unico.
+ * Lancia `RangeError` se il dente è più largo del passo al piede o si appuntisce
+ * già sul cerchio base.
+ */
+export function spurGearProfile(
+  gear: SpurGearGeometry,
+  options: ProfileOptions = {},
+): [number, number][] {
+  const tooth = spurToothPolar(gear, options);
+  const toothPitch = (2 * Math.PI) / gear.teeth;
+  const pts: [number, number][] = [];
+  for (let i = 0; i < gear.teeth; i++) {
     const c = i * toothPitch;
-    // Fianco destro dal piede alla testa (angolo crescente).
-    for (const R of flank) polar(R, c - flankAngle(R));
-    if (pointed) polar(outer, c);
-    else for (let j = 1; j < arcPoints; j++) polar(ra, c - tipHalf + (2 * tipHalf * j) / arcPoints);
-    // Fianco sinistro dalla testa al piede.
-    for (const R of [...flank].reverse()) polar(R, c + flankAngle(R));
-    // Arco di piede fino al dente successivo.
-    const from = c + rootHalf;
-    const to = c + toothPitch - rootHalf;
-    for (let j = 1; j < arcPoints; j++) polar(rf, from + ((to - from) * j) / arcPoints);
+    for (const [R, phi] of tooth) pts.push([R * Math.cos(c + phi), R * Math.sin(c + phi)]);
   }
   return pts;
 }

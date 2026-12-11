@@ -7,7 +7,7 @@
   },
   "files": {
     "ignoreUnknown": true,
-    "includes": ["**", "!**/generated", "!**/pnpm-lock.yaml", "!**/*.md"]
+    "includes": ["**", "!**/generated", "!backend/tests/golden", "!**/pnpm-lock.yaml", "!**/*.md"]
   },
   "formatter": {
     "enabled": true,
