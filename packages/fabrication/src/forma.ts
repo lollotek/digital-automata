@@ -108,7 +108,15 @@ export function partToFormaPipe(part: FabricationPartIR): string {
     const op = part.operations[i];
     if (!op || op.kind === "extrude") continue;
 
-    if (op.kind === "pocket") {
+    if (op.kind === "boss") {
+      const z0 = op.from_z_mm > 0 ? Math.max(0, op.from_z_mm - 0.05) : 0;
+      const z1 = op.from_z_mm + op.height_mm;
+      if (z1 > z0 + 1e-3) {
+        const bOuter = formatLoop(op.outer);
+        lines.push(`_bs_${i} = extrude2d(${bOuter}, ${fmt(z0)}, ${fmt(z1)}${holesArg})`);
+        lines.push(`part = part | add(_bs_${i})`);
+      }
+    } else if (op.kind === "pocket") {
       const pOuter = formatLoop(op.outer);
       const pInner = op.inner && op.inner.length >= 3 ? `, holes=[${formatLoop(op.inner)}]` : "";
       const z0 = op.from_z_mm;

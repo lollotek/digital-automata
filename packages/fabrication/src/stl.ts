@@ -138,7 +138,25 @@ export async function buildPartManifold(part: FabricationPartIR): Promise<Manifo
   const shaftMaxR = part.category === "shaft" ? maxRadiusOf(part.outer) : 0;
 
   for (const op of part.operations) {
-    if (op.kind === "pocket") {
+    if (op.kind === "boss") {
+      const zStart = op.from_z_mm > 0 ? Math.max(0, op.from_z_mm - 0.05) : 0;
+      const extrudeH = op.height_mm + (op.from_z_mm - zStart);
+      if (extrudeH > 1e-3) {
+        const bContours: [number, number][][] = [
+          toVec2Array(op.outer),
+          ...part.holes.map(toVec2Array),
+        ];
+        const bSec = new CrossSection(bContours, "EvenOdd");
+        const bRaw = bSec.extrude(extrudeH);
+        bSec.delete();
+        const bMoved = zStart > 0 ? bRaw.translate([0, 0, zStart]) : bRaw;
+        if (bMoved !== bRaw) bRaw.delete();
+        const next = solid.add(bMoved);
+        bMoved.delete();
+        solid.delete();
+        solid = next;
+      }
+    } else if (op.kind === "pocket") {
       const pocketContours: [number, number][][] = [toVec2Array(op.outer)];
       if (op.inner) {
         pocketContours.push([...toVec2Array(op.inner)].reverse());

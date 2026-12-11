@@ -27,7 +27,7 @@ import {
   stableParamsHash,
   translateContour2D,
 } from "./fasteners";
-import { buildDrillingTemplatesIR, buildMountPanelsIR } from "./panels";
+import { buildDrillingTemplatesIR, buildMountPanelsIR, bushingSpec } from "./panels";
 import {
   type FabricationIR,
   type FabricationPartIR,
@@ -94,6 +94,22 @@ export function buildFabricationIR(report: ProjectReport): FabricationIR {
         const fitClearance = effectiveTolerance(doc, t.id, "press_fit_radial", "press_fit");
         const dFlat = activeDFlatDepth(doc, shaft.id, t.axial_position);
         const bore = calibratedBore2D(shaft.diameter, fitClearance, dFlat);
+        const boreRadius = Math.max(0.5, shaft.diameter / 2 + fitClearance);
+        const operations: OperationIR[] = [{ kind: "extrude", depth_mm: t.face_width }];
+        const hubRadius = Math.min(gear.rootRadius - 0.75, boreRadius + 3.0);
+        const hubHeight = Math.round(Math.min(4.0, t.face_width * 0.6) * 100) / 100;
+        if (
+          gear.rootRadius - boreRadius >= 2.5 &&
+          hubRadius > boreRadius + 1.2 &&
+          hubHeight >= 1.0
+        ) {
+          operations.push({
+            kind: "boss",
+            outer: circleContour2D(hubRadius, 48, [0, 0], true),
+            height_mm: hubHeight,
+            from_z_mm: t.face_width,
+          });
+        }
 
         parts.push({
           id: `${t.id}_${roles[i]}`,
@@ -108,11 +124,13 @@ export function buildFabricationIR(report: ProjectReport): FabricationIR {
             fitClearance,
             dFlat,
             shaftDiam: shaft.diameter,
+            hubRadius: operations.length > 1 ? hubRadius : 0,
+            hubHeight: operations.length > 1 ? hubHeight : 0,
           }),
           thickness_mm: t.face_width,
           outer: profile,
           holes: [bore],
-          operations: [{ kind: "extrude", depth_mm: t.face_width }],
+          operations,
         });
       }
       continue;
@@ -136,15 +154,16 @@ export function buildFabricationIR(report: ProjectReport): FabricationIR {
         const shaft = shaftsById.get(shaftIds[i] as string);
         if (!g || !shaft) continue;
         const boreDiam = Math.max(1, shaft.diameter + 2 * fitClearance);
+        const dFlat = activeDFlatDepth(doc, shaft.id, t.axial_position);
         const outer = circleContour2D(g.tipRadius, 48, [0, 0], true);
-        const bore = circleContour2D(boreDiam / 2, 36, [0, 0], false);
+        const bore = calibratedBore2D(shaft.diameter, fitClearance, dFlat, 36);
         parts.push({
           id: `${t.id}_${roles[i]}`,
           label: `Conica ${labels[i]} ${t.id} (z=${g.teeth}, m=${t.module})`,
           category: "bevel_gear",
           process: "fdm",
           exports: ["step"],
-          params_hash: stableParamsHash({ t, role: roles[i], backlash, boreDiam }),
+          params_hash: stableParamsHash({ t, role: roles[i], backlash, boreDiam, dFlat }),
           thickness_mm: t.face_width,
           outer,
           holes: [bore],
@@ -161,8 +180,9 @@ export function buildFabricationIR(report: ProjectReport): FabricationIR {
             face_width_mm: t.face_width,
             backlash_circular_mm: backlash,
             bore_diameter_mm: boreDiam,
+            d_flat_depth_mm: dFlat,
           },
-          note: "Ingombro 2D e parametri nell'IR; il solido 3D dentato conico viene generato dal backend STEP (M7).",
+          note: "Solido 3D dentato conico generato dal backend locale (STEP / STL).",
         });
       }
       continue;
@@ -185,17 +205,41 @@ export function buildFabricationIR(report: ProjectReport): FabricationIR {
           true,
         );
         const bore = calibratedBore2D(shaft.diameter, fitClearance, dFlat);
+        const boreRadius = Math.max(0.5, shaft.diameter / 2 + fitClearance);
+        const pinionOps: OperationIR[] = [{ kind: "extrude", depth_mm: t.face_width }];
+        const hubRadius = Math.min(geom.pinion.rootRadius - 0.75, boreRadius + 3.0);
+        const hubHeight = Math.round(Math.min(4.0, t.face_width * 0.6) * 100) / 100;
+        if (
+          geom.pinion.rootRadius - boreRadius >= 2.5 &&
+          hubRadius > boreRadius + 1.2 &&
+          hubHeight >= 1.0
+        ) {
+          pinionOps.push({
+            kind: "boss",
+            outer: circleContour2D(hubRadius, 48, [0, 0], true),
+            height_mm: hubHeight,
+            from_z_mm: t.face_width,
+          });
+        }
         parts.push({
           id: `${t.id}_pinion`,
           label: `Pignone ${t.id} (z=${t.teeth_pinion}, m=${t.module})`,
           category: "gear",
           process: "fdm",
           exports: ["stl", "svg", "dxf", "step"],
-          params_hash: stableParamsHash({ t, role: "pinion", backlash, fitClearance, dFlat }),
+          params_hash: stableParamsHash({
+            t,
+            role: "pinion",
+            backlash,
+            fitClearance,
+            dFlat,
+            hubRadius: pinionOps.length > 1 ? hubRadius : 0,
+            hubHeight: pinionOps.length > 1 ? hubHeight : 0,
+          }),
           thickness_mm: t.face_width,
           outer: pinionOuter,
           holes: [bore],
-          operations: [{ kind: "extrude", depth_mm: t.face_width }],
+          operations: pinionOps,
         });
 
         const driverNode = graph.shafts.get(t.driver_shaft_id);
@@ -514,6 +558,34 @@ export function buildFabricationIR(report: ProjectReport): FabricationIR {
       outer,
       holes: [],
       operations,
+    });
+  }
+
+  // 3b. Boccole di scorrimento calibrate per ogni albero del progetto: flangia di battuta
+  // su z ∈ [0, flangeHeight], manicotto lungo quanto lo spessore della parete. Il foro in
+  // parete (dime di foratura) usa le stesse quote via `bushingSpec`.
+  for (const s of doc.shafts) {
+    const b = bushingSpec(doc, s);
+    const d = (r: number) => Math.round(r * 20) / 10;
+    parts.push({
+      id: `bushing_${s.id}`,
+      label: `Boccola ${s.id} (Ø${d(b.boreRadius)} / Ø${d(b.outerRadius)} × ${b.sleeveLength} mm + flangia)`,
+      category: "bushing",
+      process: "fdm",
+      exports: ["stl", "step"],
+      params_hash: stableParamsHash({ shaftId: s.id, shaftDiam: s.diameter, ...b }),
+      thickness_mm: b.totalLength,
+      outer: circleContour2D(b.outerRadius, 48, [0, 0], true),
+      holes: [circleContour2D(b.boreRadius, 48, [0, 0], false)],
+      operations: [
+        { kind: "extrude", depth_mm: b.totalLength },
+        {
+          kind: "boss",
+          outer: circleContour2D(b.flangeRadius, 48, [0, 0], true),
+          height_mm: b.flangeHeight,
+          from_z_mm: 0,
+        },
+      ],
     });
   }
 

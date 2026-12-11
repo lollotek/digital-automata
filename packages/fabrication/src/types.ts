@@ -16,6 +16,7 @@ export type FabricationCategory =
   | "cam_positive"
   | "link"
   | "shaft"
+  | "bushing"
   | "panel"
   | "template"
   | "part"
@@ -36,10 +37,19 @@ export interface BevelGearParamsIR {
   readonly face_width_mm: number;
   readonly backlash_circular_mm: number;
   readonly bore_diameter_mm: number;
+  /** Eventuale profondità del piatto a D sull'albero alla quota della conica (mm). */
+  readonly d_flat_depth_mm?: number | null;
 }
 
 export type OperationIR =
   | { readonly kind: "extrude"; readonly depth_mm: number }
+  | {
+      readonly kind: "boss";
+      /** Contorno esterno 2D CCW del mozzo/flangia (attraversato dai fori della parte). */
+      readonly outer: readonly V2[];
+      readonly height_mm: number;
+      readonly from_z_mm: number;
+    }
   | {
       readonly kind: "pocket";
       /** Poligoni del canale/tasca (`outer` CCW, eventuale `inner` isola CCW da preservare). */
