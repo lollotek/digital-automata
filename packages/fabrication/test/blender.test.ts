@@ -102,4 +102,26 @@ describe("M8: buildBlenderManifest", () => {
     const leg2 = m2.objects.find((o) => o.automa_id === "leg_4bar_crank");
     expect(leg1?.params_hash).toBe(leg2?.params_hash);
   });
+
+  it("posiziona il pivot dei dischi eccentrici sull'asse dell'albero con local_mesh_offset = +e (PR #33 #3)", () => {
+    const raw = JSON.parse(
+      readFileSync(resolve(FIXTURES_DIR, "pedestal_head_and_leg.automa.json"), "utf8"),
+    ) as { mechanisms: Array<{ id: string; enabled: boolean }> };
+    // Attiva `tail_wave` (multi_phase_wave con stage `eccentric`, eccentricity = 4.0)
+    const wave = raw.mechanisms.find((m) => m.id === "tail_wave");
+    expect(wave).toBeDefined();
+    if (wave) wave.enabled = true;
+
+    const report = analyzeProject(raw);
+    const manifest = buildBlenderManifest(report);
+    const seg0 = manifest.objects.find((o) => o.automa_id === "tail_wave_seg0_disc");
+    expect(seg0).toBeDefined();
+    // Pivot sull'asse di `shaft_main` ([0, -15, 20] + [-60, 0, 0] = [-60, -15, 20])
+    expect(seg0?.frame.origin[0]).toBeCloseTo(-60, 4);
+    expect(seg0?.frame.origin[1]).toBeCloseTo(-15, 4);
+    expect(seg0?.frame.origin[2]).toBeCloseTo(20, 4);
+    // Offset locale lungo +X pari a eccentricity (4.0 mm) così il foro sta sul pivot dell'albero
+    expect(seg0?.local_mesh_offset[0]).toBeCloseTo(4.0, 4);
+    expect(seg0?.local_mesh_offset[1]).toBeCloseTo(0, 4);
+  });
 });

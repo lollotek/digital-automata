@@ -10,6 +10,7 @@ from .state import ObjectDecision, PreserveReason
 
 EPS_MM = 1e-3
 EPS_DEG = 1e-2
+SHELL_COLLISION_CODES = frozenset({"mount_collision", "exit_port_violation", "safe_zone_violation"})
 
 
 def _vec3_dist(a: list[float] | tuple[float, ...], b: list[float] | tuple[float, ...]) -> float:
@@ -403,7 +404,7 @@ def compute_impact_report(
             max_penetration_mm=float(e.get("max_penetration_mm", 0.0)),
         )
         for e in new_events
-        if _collision_key(e) not in old_keys
+        if _collision_key(e) not in old_keys and str(e.get("code", "")) in SHELL_COLLISION_CODES
     )
     resolved_collisions = tuple(
         CollisionImpact(
@@ -414,7 +415,7 @@ def compute_impact_report(
             max_penetration_mm=float(e.get("max_penetration_mm", 0.0)),
         )
         for e in old_events
-        if _collision_key(e) not in new_keys
+        if _collision_key(e) not in new_keys and str(e.get("code", "")) in SHELL_COLLISION_CODES
     )
 
     return ImpactReport(

@@ -113,9 +113,9 @@ def main() -> None:
     root_obj.update_tag()
     dg = bpy.context.evaluated_depsgraph_get()
     dg.update()
-    angle_v1_deg = abs(math.degrees(driven_v1.evaluated_get(dg).rotation_euler[2]))
+    angle_v1_deg = math.degrees(driven_v1.evaluated_get(dg).rotation_euler[2])
     assert abs(angle_v1_deg - 45.0) < 0.5, (
-        f"Atteso ~45° per rapporto 18/36, ottenuto {angle_v1_deg}"
+        f"Atteso +45° per rapporto +0.5 (18/36, ccw), ottenuto {angle_v1_deg}"
     )
 
     # 3. Scultura + split di part_head
@@ -138,9 +138,9 @@ def main() -> None:
     root_obj.update_tag()
     dg = bpy.context.evaluated_depsgraph_get()
     dg.update()
-    angle_v2_deg = abs(math.degrees(driven_v2.evaluated_get(dg).rotation_euler[2]))
+    angle_v2_deg = math.degrees(driven_v2.evaluated_get(dg).rotation_euler[2])
     assert abs(angle_v2_deg - 54.0) < 0.5, (
-        f"Atteso ~54° per rapporto 18/30, ottenuto {angle_v2_deg}"
+        f"Atteso +54° per rapporto +0.6 (18/30, ccw), ottenuto {angle_v2_deg}"
     )
 
     # Verifica scultura e split conservati

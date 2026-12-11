@@ -38,29 +38,16 @@ class ObjectDecision:
 def find_split_children(
     automa_id: str,
     scene_objects: list[SceneObjectState],
-    known_manifest_ids: set[str],
 ) -> list[SceneObjectState]:
     """Trova i pezzi derivati dallo split in Blender di `automa_id`.
 
-    Un oggetto è riconosciuto come figlio di uno split se:
-    - porta esplicitamente `split_parent == automa_id`, oppure
-    - il suo `automa_id` eredita quello del padre con suffisso (`<id>_*` o `<id>.*`)
-      e non coincide con un altro ID dichiarato nel manifest (architecture.md §6.2).
+    Usa esclusivamente la proprietà esplicita `automa_split_parent == automa_id`,
+    evitando falsi positivi da prefissi condivisi tra ID generati (es. `shaft_cam`
+    rispetto a `shaft_cam_crank`).
     """
-    prefix_under = f"{automa_id}_"
-    prefix_dot = f"{automa_id}."
-    children: list[SceneObjectState] = []
-    for obj in scene_objects:
-        if obj.automa_id == automa_id:
-            continue
-        if obj.split_parent == automa_id:
-            children.append(obj)
-            continue
-        if obj.automa_id in known_manifest_ids:
-            continue
-        if obj.automa_id.startswith(prefix_under) or obj.automa_id.startswith(prefix_dot):
-            children.append(obj)
-    return children
+    return [
+        obj for obj in scene_objects if obj.automa_id != automa_id and obj.split_parent == automa_id
+    ]
 
 
 def _is_sculpted_or_edited(obj: SceneObjectState) -> bool:
@@ -109,16 +96,17 @@ def plan_reimport(
         manifest_locked = bool(blender_meta.get("locked_manual_edits", False))
 
         existing = existing_by_id.get(aid)
-        split_children = find_split_children(aid, scene_objects, manifest_ids)
+        split_children = find_split_children(aid, scene_objects)
         for ch in split_children:
             handled_children.add(ch.automa_id)
 
         old_obj = old_by_id.get(aid)
         frame_changed = old_obj is not None and old_obj.get("frame") != m_obj.get("frame")
+        driver_changed = old_obj is not None and old_obj.get("driver") != m_obj.get("driver")
         hash_changed = (existing is not None and existing.params_hash != new_hash) or (
             old_obj is not None and old_obj.get("params_hash") != new_hash
         )
-        has_pending = bool(hash_changed or frame_changed)
+        has_pending = bool(hash_changed or frame_changed or driver_changed)
 
         # Caso 1: figli di uno split presenti in Blender → la parte è stata sezionata, preservala!
         if split_children:

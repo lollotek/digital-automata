@@ -13,7 +13,9 @@ from bpy_extras.io_utils import ImportHelper
 from .importer import (
     PROP_ID,
     PROP_LAST_IMPACT,
+    PROP_LAST_IMPACT_MD,
     PROP_LOCKED,
+    PROP_PROJECT,
     PROP_SPLIT_PARENT,
     apply_blender_package,
     export_impact_report_files,
@@ -22,6 +24,19 @@ from .importer import (
 
 def _find_da_collections() -> list[bpy.types.Collection]:
     return [c for c in bpy.data.collections if c.name.startswith("DA_") and PROP_LAST_IMPACT in c]
+
+
+def _find_active_da_collection(context: bpy.types.Context) -> bpy.types.Collection | None:
+    colls = _find_da_collections()
+    if not colls:
+        return None
+    active = context.active_object
+    if active is not None and PROP_PROJECT in active:
+        target = f"DA_{active[PROP_PROJECT]}"
+        for coll in colls:
+            if coll.name == target:
+                return coll
+    return colls[0]
 
 
 def _find_da_root(scene: bpy.types.Scene) -> bpy.types.Object | None:
@@ -90,20 +105,36 @@ class DA_OT_MarkSplitChild(bpy.types.Operator):
     parent_id: StringProperty(name="ID padre", default="")
 
     def execute(self, context: bpy.types.Context) -> set[str]:
-        obj = context.active_object
-        if obj is None:
+        active = context.active_object
+        if active is None:
             self.report({"WARNING"}, "Nessun oggetto attivo.")
             return {"CANCELLED"}
-        parent = self.parent_id or str(obj.get(PROP_SPLIT_PARENT, "") or obj.get(PROP_ID, ""))
+        parent = self.parent_id or str(active.get(PROP_SPLIT_PARENT, "") or active.get(PROP_ID, ""))
         if not parent:
             self.report({"WARNING"}, "Specifica un automa_id padre.")
             return {"CANCELLED"}
-        for sel in context.selected_objects:
+
+        # Esclude l'oggetto attivo quando funge da padre (es. dopo `Separate` in Blender).
+        targets = [sel for sel in context.selected_objects if sel != active]
+        if not targets and self.parent_id:
+            targets = [active]
+        if not targets:
+            self.report(
+                {"WARNING"},
+                "Seleziona i pezzi sezionati e tieni il padre come oggetto attivo.",
+            )
+            return {"CANCELLED"}
+
+        for sel in targets:
             sel[PROP_SPLIT_PARENT] = parent
             sel[PROP_LOCKED] = True
-            if PROP_ID not in sel:
-                sel[PROP_ID] = f"{parent}_{sel.name}"
-        self.report({"INFO"}, f"Oggetti selezionati marcati come split di '{parent}'.")
+            # Dopo `Separate` i pezzi ereditano `automa_id` del padre: assegna sempre un suffisso.
+            current_id = str(sel.get(PROP_ID, ""))
+            if not current_id or current_id == parent or not current_id.startswith(f"{parent}_"):
+                safe_suffix = sel.name.replace(".", "_")
+                sel[PROP_ID] = f"{parent}_{safe_suffix}"
+
+        self.report({"INFO"}, f"{len(targets)} pezzi marcati come split di '{parent}'.")
         return {"FINISHED"}
 
 
@@ -114,15 +145,20 @@ class DA_OT_ExportImpactReport(bpy.types.Operator):
     bl_label = "Salva report d'impatto"
 
     def execute(self, context: bpy.types.Context) -> set[str]:
-        colls = _find_da_collections()
-        if not colls:
+        coll = _find_active_da_collection(context)
+        if coll is None:
             self.report({"WARNING"}, "Nessun progetto Digital Automata importato.")
             return {"CANCELLED"}
-        raw = json.loads(str(colls[0][PROP_LAST_IMPACT]))
+        raw = json.loads(str(coll[PROP_LAST_IMPACT]))
+        md_text = str(coll.get(PROP_LAST_IMPACT_MD, ""))
         out_dir = Path(bpy.path.abspath("//")) if bpy.data.filepath else Path.home()
-        json_path = out_dir / f"{raw.get('project_name', 'automa')}_impact_report.json"
+        proj = str(raw.get("project_name", "automa"))
+        json_path = out_dir / f"{proj}_impact_report.json"
+        md_path = out_dir / f"{proj}_impact_report.md"
         json_path.write_text(json.dumps(raw, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-        self.report({"INFO"}, f"Report salvato in {json_path}")
+        if md_text:
+            md_path.write_text(md_text.rstrip() + "\n", encoding="utf-8")
+        self.report({"INFO"}, f"Report salvato in {json_path} e {md_path}")
         return {"FINISHED"}
 
 
@@ -156,10 +192,11 @@ class VIEW3D_PT_DigitalAutomataBridge(bpy.types.Panel):
                 text="Sblocca modifiche" if locked else "Blocca modifiche manuali",
                 icon="LOCKED" if locked else "UNLOCKED",
             )
+            box.operator(DA_OT_MarkSplitChild.bl_idname, icon="MOD_EXPLODE")
 
-        colls = _find_da_collections()
-        if colls:
-            raw = json.loads(str(colls[0][PROP_LAST_IMPACT]))
+        coll = _find_active_da_collection(context)
+        if coll is not None:
+            raw = json.loads(str(coll[PROP_LAST_IMPACT]))
             box = layout.box()
             box.label(text="Ultimo report d'impatto", icon="INFO")
             box.label(

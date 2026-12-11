@@ -12,7 +12,8 @@ Addon unidirezionale per Blender **4.2+ / 5.x** che importa il pacchetto `.zip` 
 
 - **Unità 1:1 mm:** `scale_length = 0.001`, `length_unit = 'MILLIMETERS'` (1 unità Blender = 1 mm, identico agli STL e a `automa.json`).
 - **Proprietà personalizzate:** ogni oggetto gestito porta `automa_id`, `params_hash`, `role` (`mechanical` | `shell` | `control`), `automa_locked`, `automa_imported_mesh_digest`.
-- **Protezione scultura e split:** una parte non viene mai sovrascritta alla reimportazione se `locked_manual_edits: true` (nel progetto o in Blender), se ha figli di uno split (`automa_split_parent == <id>` o suffisso `<id>_*` / `<id>.*`), o se la mesh è stata modificata/scolpita rispetto all'import originale.
+- **Protezione scultura e split:** una parte non viene mai sovrascritta alla reimportazione se `locked_manual_edits: true` (nel progetto o in Blender), se ha figli di uno split marcati con `automa_split_parent == <id>` (usando il pulsante **Marca come pezzo sezionato (split)** nel pannello dopo `Separate`), o se la mesh è stata modificata/scolpita rispetto all'import originale.
+- **Animazione parziale (`theta_deg`):** nell'MVP lo slider `θ (gradi)` pilota tramite driver *Simple Expressions* solo gli elementi a rotazione continua (alberi, ingranaggi, camme, manovelle e dischi eccentrici). Bielle, bilancieri, gioghi, cremagliere e parti attaccate a membri restano alla posa di montaggio `θ = 0` (l'animazione completa via posa campionata è tracciata in `docs/futures_ideas.md` §10.0b).
 
 ## Verifica automatizzata su Blender reale e Blender MCP
 

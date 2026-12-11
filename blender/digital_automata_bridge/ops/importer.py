@@ -26,6 +26,7 @@ PROP_SPLIT_PARENT = "automa_split_parent"
 PROP_IMPORTED_DIGEST = "automa_imported_mesh_digest"
 PROP_LAST_MANIFEST = "da_last_manifest_json"
 PROP_LAST_IMPACT = "da_last_impact_json"
+PROP_LAST_IMPACT_MD = "da_last_impact_md"
 
 
 def _frame_to_matrix(frame: dict[str, Any]) -> Matrix:
@@ -448,7 +449,7 @@ def apply_blender_package(
             obj[PROP_LOCKED] = bool(blender_meta.get("locked_manual_edits", False))
             obj[PROP_IMPORTED_DIGEST] = digest
 
-    # 3. Rimuovi gli oggetti non protetti eliminati dal progetto
+    # 3. Rimuovi gli oggetti non protetti eliminati dal progetto (e i relativi pivot orfani)
     for aid, dec in decisions.items():
         if dec.action != "remove":
             continue
@@ -458,9 +459,13 @@ def apply_blender_package(
             bpy.data.objects.remove(obj, do_unlink=True)
             if old_mesh and old_mesh.users == 0:
                 bpy.data.meshes.remove(old_mesh)
+        orphan_pivot = bpy.data.objects.get(f"DA_Pivot_{aid}")
+        if orphan_pivot is not None and len(orphan_pivot.children) == 0:
+            bpy.data.objects.remove(orphan_pivot, do_unlink=True)
 
     root_coll[PROP_LAST_MANIFEST] = json.dumps(manifest, ensure_ascii=False)
     root_coll[PROP_LAST_IMPACT] = json.dumps(impact.to_dict(), ensure_ascii=False)
+    root_coll[PROP_LAST_IMPACT_MD] = impact.to_markdown()
     return impact
 
 

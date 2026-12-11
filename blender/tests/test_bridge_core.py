@@ -311,3 +311,112 @@ def test_reimport_respects_locked_manual_edits() -> None:
     decisions = plan_reimport(scene, m2, old_manifest=m1)
     assert decisions["part_head"].action == "preserve"
     assert decisions["part_head"].preserve_reason == "locked_manual_edits"
+
+
+def test_reimport_updates_when_only_driver_ratio_changes() -> None:
+    """Regressione PR #33 #1: cambio rapporto a parità di interasse/frame/params_hash."""
+    m1 = _sample_manifest(teeth_driven=36, center_distance=33.75)
+    m2 = _sample_manifest(teeth_driven=36, center_distance=33.75)
+    m1["objects"][0]["driver"] = {
+        "kind": "shaft_rotation",
+        "shaft_id": "shaft_cam",
+        "ratio": -0.5,
+        "sense": 1,
+    }
+    m2["objects"][0]["driver"] = {
+        "kind": "shaft_rotation",
+        "shaft_id": "shaft_cam",
+        "ratio": -0.8,
+        "sense": 1,
+    }
+    scene = [
+        SceneObjectState(
+            name="gear_main_to_cam_driver",
+            automa_id="gear_main_to_cam_driver",
+            params_hash=m1["objects"][0]["params_hash"],
+            role="mechanical",
+            mesh_digest="d1",
+            imported_mesh_digest="d1",
+        )
+    ]
+    decisions = plan_reimport(scene, m2, old_manifest=m1)
+    assert decisions["gear_main_to_cam_driver"].action == "update"
+
+
+def test_removed_object_with_shared_prefix_is_not_treated_as_split() -> None:
+    """Regressione PR #33 #2: `shaft_cam_crank` rimosso non è uno split di `shaft_cam`."""
+    m1 = _sample_manifest()
+    m2 = _sample_manifest()
+    m1["objects"].append(
+        {
+            "automa_id": "shaft_cam",
+            "label": "Albero camma",
+            "role": "mechanical",
+            "category": "shaft",
+            "params_hash": "hash_shaft_v1",
+            "ir_part_id": None,
+            "mesh_file": None,
+            "frame": {"origin": [0, 0, 0], "u": [1, 0, 0], "v": [0, 1, 0], "w": [0, 0, 1]},
+            "local_mesh_offset": [0, 0, 0],
+        }
+    )
+    m2["objects"].append(
+        {
+            "automa_id": "shaft_cam",
+            "label": "Albero camma",
+            "role": "mechanical",
+            "category": "shaft",
+            "params_hash": "hash_shaft_v2",
+            "ir_part_id": None,
+            "mesh_file": None,
+            "frame": {"origin": [0, 0, 0], "u": [1, 0, 0], "v": [0, 1, 0], "w": [0, 0, 1]},
+            "local_mesh_offset": [0, 0, 0],
+        }
+    )
+    scene = [
+        SceneObjectState(
+            name="shaft_cam",
+            automa_id="shaft_cam",
+            params_hash="hash_shaft_v1",
+            role="mechanical",
+            mesh_digest="s1",
+            imported_mesh_digest="s1",
+        ),
+        SceneObjectState(
+            name="shaft_cam_crank",
+            automa_id="shaft_cam_crank",
+            params_hash="hash_crank_old",
+            role="mechanical",
+            split_parent=None,
+            mesh_digest="c1",
+            imported_mesh_digest="c1",
+        ),
+    ]
+    decisions = plan_reimport(scene, m2, old_manifest=m1)
+    assert decisions["shaft_cam"].action == "update"
+    assert decisions["shaft_cam_crank"].action == "remove"
+
+
+def test_new_shell_collisions_excludes_part_to_part_collisions() -> None:
+    m1 = _sample_manifest(collisions=[])
+    m2 = _sample_manifest(
+        collisions=[
+            {
+                "code": "part_collision",
+                "target_id": "part_a",
+                "other_id": "part_b",
+                "theta_deg": 40.0,
+                "max_penetration_mm": 0.5,
+            },
+            {
+                "code": "exit_port_violation",
+                "target_id": "part_head",
+                "other_id": None,
+                "theta_deg": 120.0,
+                "max_penetration_mm": 1.0,
+            },
+        ]
+    )
+    report = compute_impact_report(m1, m2, {})
+    assert len(report.new_shell_collisions) == 1
+    assert report.new_shell_collisions[0].code == "exit_port_violation"

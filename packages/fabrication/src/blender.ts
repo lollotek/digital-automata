@@ -714,6 +714,7 @@ export function buildBlenderManifest(
       } else if (m.kind === "eccentric") {
         const irDisc = irById.get(`${m.id}_disc`);
         if (irDisc) {
+          // Origine del pivot sull'asse dell'albero; il disco (foro a −e nell'IR) è spostato di +e.
           objects.push({
             automa_id: irDisc.id,
             label: irDisc.label,
@@ -722,13 +723,8 @@ export function buildBlenderManifest(
             params_hash: irDisc.params_hash,
             ir_part_id: irDisc.id,
             mesh_file: safeMeshFilename(irDisc.id),
-            frame: planeFrameAt(
-              plane,
-              layerOffset,
-              [m.eccentricity * Math.cos(phi * DEG2RAD), m.eccentricity * Math.sin(phi * DEG2RAD)],
-              phi,
-            ),
-            local_mesh_offset: [0, 0, round6(-irDisc.thickness_mm / 2)],
+            frame: planeFrameAt(plane, layerOffset, [0, 0], phi),
+            local_mesh_offset: [round6(m.eccentricity), 0, round6(-irDisc.thickness_mm / 2)],
             driver: { kind: "shaft_rotation", shaft_id: m.shaft_id, ratio, sense: 1 },
           });
         }
@@ -758,6 +754,8 @@ export function buildBlenderManifest(
         const extraAxial = segIdx * m.pitch;
         for (const sp of stageParts) {
           const suffix = sp.id.slice(stagePrefix.length);
+          const eccOffset =
+            m.stage.kind === "eccentric" && suffix === "disc" ? m.stage.eccentricity : 0;
           objects.push({
             automa_id: `${m.id}_seg${segIdx}_${suffix}`,
             label: `${sp.label} #${segIdx + 1}`,
@@ -767,7 +765,7 @@ export function buildBlenderManifest(
             ir_part_id: sp.id,
             mesh_file: safeMeshFilename(sp.id),
             frame: planeFrameAt(plane, layerOffset, [0, 0], segPhi, extraAxial),
-            local_mesh_offset: [0, 0, round6(-sp.thickness_mm / 2)],
+            local_mesh_offset: [round6(eccOffset), 0, round6(-sp.thickness_mm / 2)],
             ...(suffix === "crank" || suffix === "disc"
               ? {
                   driver: {

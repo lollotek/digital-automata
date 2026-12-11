@@ -119,9 +119,9 @@ flowchart LR
 
 ### 6.1 MVP: unidirezionale
 
-1. La PWA esporta il pacchetto; l'addon crea o aggiorna una collezione per progetto.
-2. Ogni oggetto porta come proprietà personalizzate `automa_id`, `params_hash`, `role` (`mechanical` / `shell` / `control`).
-3. Alla reimportazione: le parti meccaniche non bloccate si sostituiscono; quelle bloccate o sezionate restano, e l'addon produce un **report d'impatto** (assi spostati, interassi cambiati, punti di attacco mossi, nuove collisioni con il guscio).
+1. La PWA (tramite `POST /api/export/blender-bundle` sul backend locale) esporta `<progetto>_blender.zip` contenente `automa.json`, `manifest.json` (`blender_manifest_version: 1`, unità `mm` 1:1, oggetti con `automa_id`, `params_hash`, `role`, `frame` a `θ = 0`, `local_mesh_offset`, eventuale `driver`, lista `controls[]`, riepilogo `transmissions[]` e `collisions`) e `meshes/*.stl` generati da `build123d` (inclusi i conici dentati 3D).
+2. L'addon crea o aggiorna una collezione per progetto (`DA_<progetto>`) con sottocollezioni `Mechanical`, `Shell` e `Controls`, impostando la scena in millimetri 1:1 (`scale_length = 0.001`). Ogni oggetto porta come proprietà personalizzate `automa_id`, `params_hash`, `role` (`mechanical` / `shell` / `control`), `automa_locked`, `automa_imported_mesh_digest` ed eventuale `automa_split_parent`.
+3. Alla reimportazione: le parti meccaniche non bloccate con `params_hash`, `frame` o `driver` variati si sostituiscono; quelle bloccate (`locked_manual_edits`), scolpite o sezionate (figli marcati con `automa_split_parent`) restano intatte, e l'addon produce un **report d'impatto** JSON/Markdown (assi spostati, interassi/rapporti cambiati, punti di attacco mossi, parti conservate, nuove collisioni con il guscio).
 
 ### 6.2 Quali modifiche in Blender toccano la struttura
 

@@ -6,4 +6,4 @@ tagline = "Importa e aggiorna progetti Digital Automata con report d'impatto"
 maintainer = "Digital Automata"
 type = "add-on"
 blender_version_min = "4.2.0"
-license = ["SPDX:MIT"]
+license = ["SPDX:GPL-3.0-or-later"]
