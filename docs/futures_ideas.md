@@ -73,6 +73,15 @@ Nell'MVP il grafo cinematico resta a un solo livello (`drive → alberi a rotazi
 
 Osservazioni non bloccanti emerse dalla revisione delle PR: non impediscono il merge, ma vanno riprese quando si torna sul codice interessato.
 
+### 10.0b Bridge Blender unidirezionale (M8, PR #33)
+
+* **Unificazione delle pose 3D nel core (estensione D017):** `packages/fabrication/src/blender.ts` ricalcola le pose dei membri con `solvePlanar`, `mechanismPlane`, `spurPairPlane` e `bevelLayout`, duplicando parte della logica di `apps/web/src/viewport/scene3d.ts`. Estendere `packages/core/src/pose3d.ts` per esporre anche le pose 3D di corpo camma, ruote cilindriche/coniche, cremagliere e stadi delle onde, condividendo un'unica implementazione tra viewport e Blender (con test di parità tra le due viste).
+* **Animazione completa in Blender (pose campionate / bake):** lo slider `theta_deg` anima solo gli oggetti con driver `shaft_rotation` (alberi, ingranaggi, camme, manovelle/dischi); bielle, bilancieri, gioghi, cremagliere e parti attaccate a membri restano a `θ = 0`. In futuro esportare curve/keyframe campionati sul periodo macchina oppure un driver tabellare.
+* **Ruolo `shell` esplicito nello schema:** oggi `role: "shell"` è derivato con un'euristica (`placement === "mount" || blender.split || exports.includes("blender")`). Alla prossima migrazione di schema aggiungere un campo esplicito `parts[].blender.role`.
+* **Offset dei proxy e documento originale nel pacchetto:** unificare gli offset dei proxy tra parti con e senza IR (incluso `plane`) e valutare se includere nel pacchetto `.zip` il JSON originale oltre al documento migrato `report.data`.
+* **Gestione errori OpenCascade nel backend:** estendere la gestione errori oltre `ValueError`/`RuntimeError` (già tracciato in M7) e formalizzare il versionamento di `blender_manifest_version` in `docs/decisions.md` quando si introdurrà la versione 2 (fase bidirezionale D009).
+* **Si riprende quando:** si affronta il round-trip bidirezionale con Blender (D009) o si estende `pose3d.ts` nel core.
+
 ### 10.0a Profilo dei conici dal core e contratto IR v2 (M7, PR #32)
 
 * **Peso e manutenzione dei golden IR:** `backend/tests/golden/ir/` contiene l'IR completo di tutti i fixture (~650 KB di JSON). La garanzia sul contratto TS ↔ Pydantic è forte, ma qualunque modifica a `@da/fabrication` (anche pannelli, camme o risoluzioni non legate ai conici) fa fallire `ir-golden.test.ts` finché non si rigenerano gli snapshot con `pnpm --filter @da/fabrication exec vitest run test/ir-golden.test.ts -u`. Se i diff diventassero rumorosi, tenere i golden completi solo su un sottoinsieme rappresentativo di fixture oppure generarli a runtime in CI (job Node prima di `pytest`).

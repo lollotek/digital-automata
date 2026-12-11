@@ -46,9 +46,13 @@ const steps = [
     cmd: node("tsc", ["--noEmit", "-p", p]),
   })),
   { group: "ts", label: "Test TS (Vitest)", cmd: node("vitest", ["run"]) },
-  { group: "py", label: "Ruff lint", cmd: uv(["ruff", "check", "."]) },
-  { group: "py", label: "Ruff format", cmd: uv(["ruff", "format", "--check", "."]) },
-  { group: "py", label: "Test Python (pytest)", cmd: uv(["pytest", "-q"]) },
+  { group: "py", label: "Ruff lint", cmd: uv(["ruff", "check", ".", "../blender"]) },
+  { group: "py", label: "Ruff format", cmd: uv(["ruff", "format", "--check", ".", "../blender"]) },
+  {
+    group: "py",
+    label: "Test Python (pytest)",
+    cmd: uv(["pytest", "-q", "tests", "../blender/tests"]),
+  },
 ];
 
 const only = process.argv[2];

@@ -112,3 +112,53 @@ def export_ir_step_zip(ir: FabricationIR, part_ids: list[str] | None = None) -> 
         zf.writestr("manifest.json", json.dumps(manifest, indent=2, ensure_ascii=False) + "\n")
 
     return buf.getvalue()
+
+
+def export_blender_bundle_zip(
+    ir: FabricationIR,
+    manifest: dict[str, object],
+    automa: dict[str, object],
+    *,
+    include_step: bool = False,
+) -> bytes:
+    """Genera il pacchetto `.zip` per l'addon Blender (M8).
+
+    Include `automa.json`, `manifest.json` e tutte le mesh `meshes/*.stl` (inclusi gli
+    ingranaggi conici 3D costruiti da `build123d`). Se `include_step` è vero, allega
+    anche gli `.step` delle parti meccaniche in `step/`.
+    """
+    ir_by_id = {p.id: p for p in ir.parts}
+    raw_objects = manifest.get("objects")
+    if not isinstance(raw_objects, list):
+        raise ValueError("manifest.objects mancante o non valido.")
+
+    written_meshes: set[str] = set()
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, mode="w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("automa.json", json.dumps(automa, indent=2, ensure_ascii=False) + "\n")
+        zf.writestr("manifest.json", json.dumps(manifest, indent=2, ensure_ascii=False) + "\n")
+
+        for obj in raw_objects:
+            if not isinstance(obj, dict):
+                continue
+            mesh_file = obj.get("mesh_file")
+            ir_part_id = obj.get("ir_part_id")
+            if not isinstance(mesh_file, str) or not mesh_file or not isinstance(ir_part_id, str):
+                continue
+            if mesh_file in written_meshes:
+                continue
+            part = ir_by_id.get(ir_part_id)
+            if part is None:
+                raise ValueError(
+                    f"Parte IR '{ir_part_id}' referenziata da '{obj.get('automa_id')}' non trovata."
+                )
+
+            stl_res = export_part_stl(part)
+            zf.writestr(mesh_file, stl_res.data)
+            written_meshes.add(mesh_file)
+
+            if include_step and "step" in part.exports:
+                step_res = export_part_step(part)
+                zf.writestr(f"step/{safe_filename(part.id)}.step", step_res.data)
+
+    return buf.getvalue()

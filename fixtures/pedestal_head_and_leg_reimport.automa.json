@@ -1,0 +1,369 @@
+{
+  "schema_version": "0.6.0",
+  "meta": {
+    "name": "pedestal_head_and_leg",
+    "created_at": "2026-12-11",
+    "notes": "Variante M8 di pedestal_head_and_leg con rapporto gear_main_to_cam cambiato da 18/36 a 18/30 (interasse 30.0 mm) per testare la reimportazione in Blender"
+  },
+  "world": {
+    "gravity": {
+      "direction": [0.0, 0.0, -1.0],
+      "magnitude_mm_s2": 9810.0
+    }
+  },
+  "mount": {
+    "kind": "pedestal",
+    "size": [180.0, 110.0, 70.0],
+    "panels": {
+      "thickness": 5.0,
+      "finger_width": 12.0
+    },
+    "safe_zone": {
+      "min": [-80.0, -48.0, 5.0],
+      "max": [80.0, 48.0, 65.0]
+    },
+    "forbidden_zones": [
+      {
+        "id": "battery_bay",
+        "box": {
+          "min": [40.0, -48.0, 5.0],
+          "max": [80.0, -30.0, 25.0]
+        }
+      }
+    ],
+    "exit_ports": [
+      {
+        "id": "port_follower_rod",
+        "mode": "boolean_subtract",
+        "shape": "cylinder",
+        "radius": 4.0,
+        "length": 12.0,
+        "position": [0.0, 11.0, 70.0],
+        "axis": [0.0, 0.0, 1.0]
+      },
+      {
+        "id": "port_shaft_right",
+        "mode": "boolean_subtract",
+        "shape": "cylinder",
+        "radius": 5.0,
+        "length": 12.0,
+        "position": [90.0, -15.0, 20.0],
+        "axis": [1.0, 0.0, 0.0]
+      },
+      {
+        "id": "port_shaft_left",
+        "mode": "boolean_subtract",
+        "shape": "cylinder",
+        "radius": 5.0,
+        "length": 12.0,
+        "position": [-90.0, -15.0, 20.0],
+        "axis": [1.0, 0.0, 0.0]
+      }
+    ]
+  },
+  "timeline": {
+    "master_shaft_id": "shaft_main",
+    "base_step_deg": 2.0
+  },
+  "tolerances": {
+    "global": {
+      "running_clearance_radial": 0.2,
+      "running_clearance_axial": 0.3,
+      "sliding_clearance_radial": 0.15,
+      "press_fit_radial": -0.1,
+      "panel_slot_clearance": 0.12,
+      "gear_backlash_circular": 0.15
+    },
+    "overrides": [
+      {
+        "target_id": "gear_main_to_cam",
+        "joint_type": "gear_mesh",
+        "gear_backlash_circular": 0.18
+      },
+      {
+        "target_id": "cam_head",
+        "joint_type": "press_fit",
+        "press_fit_radial": -0.05
+      }
+    ]
+  },
+  "fasteners": {
+    "printable_retainers": [
+      {
+        "id": "dflat_main",
+        "target_shaft_id": "shaft_main",
+        "kind": "d_shaft",
+        "flat_depth": 0.8,
+        "span": [-40.0, 100.0]
+      },
+      {
+        "id": "circlip_main_right",
+        "target_shaft_id": "shaft_main",
+        "kind": "circlip",
+        "axial_position": 78.0,
+        "groove_width": 1.4,
+        "groove_depth": 0.6
+      }
+    ]
+  },
+  "calibration_tests": [
+    {
+      "id": "test_sheet_01",
+      "process": "fdm",
+      "marker_style": "embossed",
+      "parameters": [
+        {
+          "name": "running_clearance_radial",
+          "series": [0.1, 0.15, 0.2, 0.25, 0.3],
+          "selected": 0.2
+        },
+        {
+          "name": "panel_slot_clearance",
+          "series": [0.08, 0.1, 0.12, 0.14],
+          "selected": 0.12
+        }
+      ],
+      "applied_to_global": true
+    }
+  ],
+  "drives": [
+    {
+      "id": "drive_crank",
+      "kind": "crank",
+      "shaft_id": "shaft_main",
+      "shaft_end": "min",
+      "rpm": 12.0,
+      "direction": "cw"
+    }
+  ],
+  "shafts": [
+    {
+      "id": "shaft_main",
+      "position": [0.0, -15.0, 20.0],
+      "axis": [1.0, 0.0, 0.0],
+      "span": [-100.0, 100.0],
+      "diameter": 8.0,
+      "material": "printed",
+      "placement": "internal"
+    },
+    {
+      "id": "shaft_cam",
+      "position": [0.0, 9.0, 38.0],
+      "axis": [1.0, 0.0, 0.0],
+      "span": [-40.0, 20.0],
+      "diameter": 4.0,
+      "material": "steel_rod",
+      "placement": "internal"
+    }
+  ],
+  "transmissions": [
+    {
+      "id": "gear_main_to_cam",
+      "kind": "spur_pair",
+      "driver_shaft_id": "shaft_main",
+      "driven_shaft_id": "shaft_cam",
+      "axial_position": -30.0,
+      "design_mode": "from_teeth",
+      "module": 1.25,
+      "teeth_driver": 18,
+      "teeth_driven": 30,
+      "profile_shift_driver": 0.0,
+      "profile_shift_driven": 0.0,
+      "pressure_angle_deg": 20.0,
+      "face_width": 6.0
+    }
+  ],
+  "mechanisms": [
+    {
+      "id": "cam_head",
+      "kind": "radial_cam",
+      "enabled": true,
+      "placement": "internal",
+      "shaft_id": "shaft_cam",
+      "axial_position": 0.0,
+      "u_axis": [0.0, 1.0, 0.0],
+      "layer": 0,
+      "base_radius": 12.0,
+      "follower": {
+        "motion": "translating",
+        "contact": "roller",
+        "roller_radius": 3.0,
+        "offset": 2.0,
+        "direction": [0.0, 1.0],
+        "return": "gravity"
+      },
+      "phases": [
+        {
+          "from_deg": 0,
+          "to_deg": 90,
+          "law": "dwell",
+          "to_lift": 0.0
+        },
+        {
+          "from_deg": 90,
+          "to_deg": 180,
+          "law": "cycloidal",
+          "to_lift": 6.0
+        },
+        {
+          "from_deg": 180,
+          "to_deg": 210,
+          "law": "drop",
+          "to_lift": 0.0
+        },
+        {
+          "from_deg": 210,
+          "to_deg": 360,
+          "law": "dwell",
+          "to_lift": 0.0
+        }
+      ]
+    },
+    {
+      "id": "leg_4bar",
+      "kind": "four_bar",
+      "enabled": true,
+      "placement": "external",
+      "shaft_id": "shaft_main",
+      "axial_position": 96.0,
+      "u_axis": [0.0, 1.0, 0.0],
+      "layer": 0,
+      "crank": 10.0,
+      "coupler": 40.0,
+      "rocker": 30.0,
+      "ground_pivot": [38.0, 0.0],
+      "assembly_branch": "open",
+      "coupler_point": {
+        "along": 20.0,
+        "normal": -12.0
+      },
+      "phase_offset_deg": 0.0
+    },
+    {
+      "id": "tail_wave",
+      "kind": "multi_phase_wave",
+      "enabled": false,
+      "placement": "external",
+      "shaft_id": "shaft_main",
+      "axial_position": -60.0,
+      "u_axis": [0.0, 1.0, 0.0],
+      "stage": {
+        "kind": "eccentric",
+        "eccentricity": 4.0,
+        "collar_radius": 9.0,
+        "direction": [0.0, 1.0]
+      },
+      "segment_count": 4,
+      "phase_step_deg": 45.0,
+      "pitch": 8.0
+    }
+  ],
+  "motions": [
+    {
+      "id": "head_lift",
+      "target": {
+        "mechanism_id": "cam_head",
+        "member": "follower"
+      },
+      "kind": "translate",
+      "params": {
+        "amplitude_mm": 6.0,
+        "period_deg": 600.0
+      }
+    },
+    {
+      "id": "leg_swing",
+      "target": {
+        "mechanism_id": "leg_4bar",
+        "member": "rocker"
+      },
+      "kind": "oscillate",
+      "params": {
+        "amplitude_deg": 43.0,
+        "period_deg": 360.0
+      }
+    }
+  ],
+  "parts": [
+    {
+      "id": "part_head",
+      "placement": "external",
+      "attach": {
+        "mechanism_id": "cam_head",
+        "member": "follower"
+      },
+      "joint_type": "fixed",
+      "proxy": {
+        "shape": "box",
+        "size": [40.0, 36.0, 40.0],
+        "anchor": "center",
+        "offset": [45.0, 0.0, 0.0]
+      },
+      "imported_mesh": null,
+      "fabrication": {
+        "process": "fdm",
+        "exports": ["stl", "blender"]
+      },
+      "blender": {
+        "split": true,
+        "locked_manual_edits": false
+      }
+    },
+    {
+      "id": "part_leg",
+      "placement": "external",
+      "attach": {
+        "mechanism_id": "leg_4bar",
+        "member": "coupler"
+      },
+      "joint_type": "fixed",
+      "proxy": {
+        "shape": "box",
+        "size": [12.0, 50.0, 8.0],
+        "anchor": "center",
+        "offset": [0.0, 0.0, 12.0]
+      },
+      "imported_mesh": null,
+      "fabrication": {
+        "process": "fdm",
+        "exports": ["stl", "step"]
+      },
+      "blender": {
+        "split": false,
+        "locked_manual_edits": false
+      }
+    },
+    {
+      "id": "part_pedestal_shell",
+      "placement": "mount",
+      "attach": {
+        "mount": true
+      },
+      "joint_type": "fixed",
+      "proxy": {
+        "shape": "box",
+        "size": [180.0, 110.0, 70.0],
+        "anchor": "min_corner",
+        "offset": [-90.0, -55.0, 0.0]
+      },
+      "imported_mesh": {
+        "source_path": "",
+        "scale_to_proxy": true
+      },
+      "fabrication": {
+        "process": "laser_panels",
+        "exports": ["dxf", "svg"]
+      },
+      "blender": {
+        "split": false,
+        "locked_manual_edits": false
+      }
+    }
+  ],
+  "simulation_overrides": {
+    "pressure_angle_warn_deg": 30.0,
+    "pressure_angle_critical_deg": 45.0,
+    "transmission_angle_min_deg": 40.0,
+    "gravity_margin": 0.5
+  }
+}

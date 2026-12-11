@@ -68,6 +68,8 @@ pnpm wt:rm gears-spur --type feat --delete-branch
 | `pnpm check:ts` / `pnpm check:py` | solo la parte TypeScript / Python |
 | `pnpm test:e2e` | Playwright sulla build di produzione |
 | `pnpm validate <file…> [--json]` | valida un `automa.json` con il core: migrazione, schema, regole strutturali e cinematiche, valori derivati (rapporti, periodo macchina); exit 0 / 1 / 2 (gli avvisi non cambiano l'exit code) |
+| `pnpm export-blender <file> [-o out.zip \| --payload out.json]` | genera il manifest/payload Blender o scarica il pacchetto `.zip` dal backend locale (M8) |
+| `pnpm verify:blender` | esegue lo scenario completo M8 su Blender reale leggendo `BLENDER_PATH` da `.env.local` (vedi `.env.example`) |
 | `pnpm schema:gen` | rigenera i JSON Schema in `packages/schema/generated/` (un test segnala se non sono aggiornati) |
 | `pnpm format` | formatta con Biome |
 | `pnpm wt:new <nome>` / `pnpm wt:rm <nome>` / `pnpm wt:list` | gestione worktree |

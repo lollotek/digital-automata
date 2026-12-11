@@ -5,6 +5,7 @@
  */
 import type { ProjectReport } from "@da/core";
 import {
+  buildBlenderManifest,
   buildFabricationIR,
   exportPartToDxf,
   exportPartToStl,
@@ -14,7 +15,7 @@ import {
   type FabricationCategory,
   type FabricationPartIR,
 } from "@da/fabrication";
-import { Archive, Download, FileCode2, Layers, Package, RefreshCw } from "lucide-react";
+import { Archive, Box, Download, FileCode2, Layers, Package, RefreshCw } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -26,6 +27,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import {
+  exportBlenderBundleZip,
   exportBundleToStepZip,
   exportPartToBackendStl,
   exportPartToStep,
@@ -213,6 +215,32 @@ export function ExportDialog({ report }: { report: ProjectReport }) {
     }
   };
 
+  const handleBlenderBundle = async () => {
+    if (!ir || !report.data) return;
+    setBusyKey("blender-bundle");
+    setStatus(null);
+    try {
+      const manifest = buildBlenderManifest(report, ir);
+      const bytes = await exportBlenderBundleZip(backendUrl, ir, manifest, report.data);
+      const saved = await saveExportFile(
+        bytes,
+        `${safeProject}_blender.zip`,
+        "application/zip",
+        "Pacchetto Blender (.zip)",
+        ".zip",
+      );
+      if (saved) {
+        setStatus(
+          `Esportato ${saved} (${manifest.objects.length} oggetti, ${manifest.controls.length} controlli + manifest.json)`,
+        );
+      }
+    } catch (e) {
+      setStatus(`Errore pacchetto Blender: ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
   const handleSheetSvg = async () => {
     if (!ir) return;
     const svg = exportSheetToSvg(ir.parts);
@@ -313,6 +341,21 @@ export function ExportDialog({ report }: { report: ProjectReport }) {
           </Button>
           <Button
             size="sm"
+            variant="secondary"
+            onClick={() => void handleBlenderBundle()}
+            disabled={!backendOnline || !ir || !report.data || busyKey === "blender-bundle"}
+            title={
+              backendOnline
+                ? "Esporta il pacchetto completo per l'addon Blender (automa.json, manifest.json, meshes/*.stl)"
+                : "Richiede il backend locale attivo (pnpm dev)"
+            }
+            data-testid="export-blender-bundle"
+          >
+            <Box className="size-3.5" />
+            {busyKey === "blender-bundle" ? "Blender (.zip)…" : "Pacchetto Blender (.zip)"}
+          </Button>
+          <Button
+            size="sm"
             variant="outline"
             onClick={() => void handleIrJson()}
             disabled={!ir}
@@ -330,7 +373,7 @@ export function ExportDialog({ report }: { report: ProjectReport }) {
           >
             <span>
               Backend locale non raggiungibile: SVG, DXF e STL funzionano offline; avvia{" "}
-              <code>pnpm dev</code> per abilitare STEP e STL conici.
+              <code>pnpm dev</code> per abilitare STEP, STL conici e pacchetto Blender.
             </span>
             <Button
               size="xs"
