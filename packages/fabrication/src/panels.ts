@@ -17,6 +17,50 @@ import {
 import { circleContour2D, orientContour2D, stableParamsHash } from "./fasteners";
 import type { Automa, FabricationPartIR, V2 } from "./types";
 
+/** Parete radiale della boccola stampata attorno al foro di scorrimento (mm). */
+export const BUSHING_WALL_MM = 2.0;
+/** Sporgenza radiale e spessore della flangia di battuta della boccola (mm). */
+export const BUSHING_FLANGE_WIDTH_MM = 1.5;
+export const BUSHING_FLANGE_HEIGHT_MM = 1.5;
+
+/** Quote di una boccola di scorrimento e del foro che la accoglie nella parete del supporto. */
+export interface BushingSpec {
+  /** Raggio del foro di scorrimento: albero + `running_clearance_radial` dell'albero. */
+  readonly boreRadius: number;
+  /** Raggio esterno del manicotto inserito nella parete. */
+  readonly outerRadius: number;
+  readonly flangeRadius: number;
+  readonly flangeHeight: number;
+  /** Lunghezza del manicotto oltre la flangia: pari allo spessore della parete. */
+  readonly sleeveLength: number;
+  /** Lunghezza totale della boccola (flangia + manicotto). */
+  readonly totalLength: number;
+  /** Raggio del foro in parete / dima: manicotto + `press_fit_radial` del supporto. */
+  readonly panelHoleRadius: number;
+}
+
+/**
+ * Unica fonte delle quote delle boccole (M7): la usano sia le parti `bushing` dell'IR
+ * sia le dime di foratura, così il foro in parete accoglie sempre il manicotto con
+ * l'interferenza `press_fit_radial` del supporto (`target_id: "mount"`).
+ */
+export function bushingSpec(doc: Automa, shaft: Automa["shafts"][number]): BushingSpec {
+  const runClear = effectiveTolerance(doc, shaft.id, "running_clearance_radial", "running_fit");
+  const pressFit = effectiveTolerance(doc, "mount", "press_fit_radial", "press_fit");
+  const boreRadius = Math.max(0.5, shaft.diameter / 2 + runClear);
+  const outerRadius = boreRadius + BUSHING_WALL_MM;
+  const sleeveLength = Math.max(3.0, doc.mount.panels?.thickness ?? 5.0);
+  return {
+    boreRadius,
+    outerRadius,
+    flangeRadius: outerRadius + BUSHING_FLANGE_WIDTH_MM,
+    flangeHeight: BUSHING_FLANGE_HEIGHT_MM,
+    sleeveLength,
+    totalLength: sleeveLength + BUSHING_FLANGE_HEIGHT_MM,
+    panelHoleRadius: Math.max(boreRadius + 0.5, outerRadius + pressFit),
+  };
+}
+
 export type EdgeJointKind = "male" | "female";
 
 export interface FaceSpec {
@@ -383,7 +427,6 @@ export function buildMountPanelsIR(doc: Automa): FabricationPartIR[] {
  */
 export function buildDrillingTemplatesIR(doc: Automa): FabricationPartIR[] {
   const faces = mountFaceSpecs(doc);
-  const runClear = effectiveTolerance(doc, "mount", "running_clearance_radial", "running_fit");
   const out: FabricationPartIR[] = [];
 
   for (const face of faces) {
@@ -404,8 +447,10 @@ export function buildDrillingTemplatesIR(doc: Automa): FabricationPartIR[] {
       const u = dot(d, face.uWorld);
       const v = dot(d, face.vWorld);
       if (Math.abs(u) > face.width / 2 - 2 || Math.abs(v) > face.height / 2 - 2) continue;
-      holes.push(circleContour2D(shaft.diameter / 2 + runClear, 36, [u, v], false));
-      labels.push({ label: shaft.id, pos: [u, v + shaft.diameter / 2 + 3] });
+      // Foro per la boccola stampata (M7), non per l'albero nudo: stesse quote della parte `bushing`
+      const holeR = bushingSpec(doc, shaft).panelHoleRadius;
+      holes.push(circleContour2D(holeR, 48, [u, v], false));
+      labels.push({ label: shaft.id, pos: [u, v + holeR + 3] });
     }
 
     // 2. Perni fissi a telaio dei meccanismi il cui asse è parallelo alla normale della faccia

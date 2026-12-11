@@ -27,7 +27,7 @@ import {
   stableParamsHash,
   translateContour2D,
 } from "./fasteners";
-import { buildDrillingTemplatesIR, buildMountPanelsIR } from "./panels";
+import { buildDrillingTemplatesIR, buildMountPanelsIR, bushingSpec } from "./panels";
 import {
   type FabricationIR,
   type FabricationPartIR,
@@ -561,36 +561,28 @@ export function buildFabricationIR(report: ProjectReport): FabricationIR {
     });
   }
 
-  // 3b. Boccole di scorrimento calibrate per ogni albero del progetto
-  const bushingLength = Math.max(3.0, doc.mount.panels?.thickness ?? 5.0);
-  const bushingFlangeH = 1.5;
+  // 3b. Boccole di scorrimento calibrate per ogni albero del progetto: flangia di battuta
+  // su z ∈ [0, flangeHeight], manicotto lungo quanto lo spessore della parete. Il foro in
+  // parete (dime di foratura) usa le stesse quote via `bushingSpec`.
   for (const s of doc.shafts) {
-    const runClear = effectiveTolerance(doc, s.id, "running_clearance_radial", "running_fit");
-    const boreR = Math.max(0.5, s.diameter / 2 + runClear);
-    const outerR = boreR + 2.0;
-    const flangeR = outerR + 1.5;
+    const b = bushingSpec(doc, s);
+    const d = (r: number) => Math.round(r * 20) / 10;
     parts.push({
       id: `bushing_${s.id}`,
-      label: `Boccola ${s.id} (Ø${Math.round(boreR * 20) / 10} / Ø${Math.round(outerR * 20) / 10} × ${bushingLength} mm)`,
+      label: `Boccola ${s.id} (Ø${d(b.boreRadius)} / Ø${d(b.outerRadius)} × ${b.sleeveLength} mm + flangia)`,
       category: "bushing",
       process: "fdm",
       exports: ["stl", "step"],
-      params_hash: stableParamsHash({
-        shaftId: s.id,
-        shaftDiam: s.diameter,
-        runClear,
-        bushingLength,
-        flangeR,
-      }),
-      thickness_mm: bushingLength,
-      outer: circleContour2D(outerR, 48, [0, 0], true),
-      holes: [circleContour2D(boreR, 48, [0, 0], false)],
+      params_hash: stableParamsHash({ shaftId: s.id, shaftDiam: s.diameter, ...b }),
+      thickness_mm: b.totalLength,
+      outer: circleContour2D(b.outerRadius, 48, [0, 0], true),
+      holes: [circleContour2D(b.boreRadius, 48, [0, 0], false)],
       operations: [
-        { kind: "extrude", depth_mm: bushingLength },
+        { kind: "extrude", depth_mm: b.totalLength },
         {
           kind: "boss",
-          outer: circleContour2D(flangeR, 48, [0, 0], true),
-          height_mm: bushingFlangeH,
+          outer: circleContour2D(b.flangeRadius, 48, [0, 0], true),
+          height_mm: b.flangeHeight,
           from_z_mm: 0,
         },
       ],

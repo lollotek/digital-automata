@@ -8,6 +8,7 @@ import {
   buildCalibrationTestIR,
   buildFabricationIR,
   buildMountPanelsIR,
+  bushingSpec,
   exportPartToDxf,
   exportPartToStl,
   exportPartToSvg,
@@ -276,6 +277,40 @@ describe("packages/fabrication: IR completo, meccanismi, coniche, calibrazione, 
     const bushing = pedIr.parts.find((p) => p.id === "bushing_shaft_main");
     expect(bushing?.category).toBe("bushing");
     expect(bushing?.operations.some((op) => op.kind === "boss")).toBe(true);
+  });
+
+  it("le dime di foratura accolgono le boccole: foro = manicotto + press_fit, manicotto = parete", () => {
+    const doc = loadFixture("benchmark_koi_wave.automa.json");
+    const ir = buildFabricationIR(analyzeProject(doc));
+    const shaft = doc.shafts.find((s) => s.id === "shaft_main");
+    if (!shaft || !doc.mount.panels) throw new Error("fixture senza shaft_main o pannelli");
+    const spec = bushingSpec(doc, shaft);
+    const pressFit = doc.tolerances.global.press_fit_radial;
+
+    // Parte boccola: foro di scorrimento, manicotto e flangia coerenti con `bushingSpec`
+    const bushing = ir.parts.find((p) => p.id === "bushing_shaft_main");
+    expect(bushing?.thickness_mm).toBeCloseTo(doc.mount.panels.thickness + spec.flangeHeight, 6);
+    const radiusOf = (pts: readonly (readonly [number, number])[]) => {
+      const cx = pts.reduce((a, p) => a + p[0], 0) / pts.length;
+      const cy = pts.reduce((a, p) => a + p[1], 0) / pts.length;
+      return Math.max(...pts.map((p) => Math.hypot(p[0] - cx, p[1] - cy)));
+    };
+    expect(radiusOf(bushing?.outer ?? [])).toBeCloseTo(spec.outerRadius, 6);
+    expect(radiusOf(bushing?.holes[0] ?? [])).toBeCloseTo(spec.boreRadius, 6);
+    expect(spec.sleeveLength).toBe(doc.mount.panels.thickness);
+
+    // Dima: il foro dell'albero è quello della boccola (manicotto + interferenza), non dell'albero
+    const templates = ir.parts.filter(
+      (p) =>
+        p.category === "template" &&
+        p.operations.some((op) => op.kind === "marker_emboss" && op.label === "shaft_main"),
+    );
+    expect(templates.length).toBeGreaterThan(0);
+    for (const t of templates) {
+      const radii = t.holes.map(radiusOf);
+      expect(radii.some((r) => Math.abs(r - (spec.outerRadius + pressFit)) < 1e-6)).toBe(true);
+      expect(radii.some((r) => Math.abs(r - spec.boreRadius) < 1e-6)).toBe(false);
+    }
   });
 
   it("applyCalibrationToTolerances supporta sia tolerances.global sia overrides per elemento", () => {
