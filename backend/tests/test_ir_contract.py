@@ -12,9 +12,10 @@ import json
 from pathlib import Path
 
 import pytest
+from pydantic import ValidationError
 
 from app.cad.bevel import build_bevel_gear_solid
-from app.models import FabricationIR
+from app.models import BevelGearParamsIR, FabricationIR
 
 GOLDEN_IR_DIR = Path(__file__).parent / "golden" / "ir"
 GOLDEN_IR_FILES = sorted(GOLDEN_IR_DIR.glob("*.ir.json"))
@@ -54,3 +55,24 @@ def test_backend_builds_fixture_bevels_from_core_profile() -> None:
         assert len(solid.solids()) == 1
         rho_max = max((v.X**2 + v.Y**2) ** 0.5 for v in solid.vertices())
         assert rho_max == pytest.approx(params.tip_radius_mm, abs=0.01)
+
+
+def _wall_bevel_params() -> dict:
+    raw = json.loads((GOLDEN_IR_DIR / "wall_bevel_and_linkages.ir.json").read_text("utf-8"))
+    return next(p["bevel_params"] for p in raw["parts"] if p.get("bevel_params"))
+
+
+def test_heel_profile_rejects_too_few_points_per_tooth() -> None:
+    params = _wall_bevel_params()
+    teeth = params["teeth"]
+    one_per_tooth = [params["heel_profile_mm"][0]] * (teeth * 3)
+    with pytest.raises(ValidationError, match="per dente"):
+        BevelGearParamsIR.model_validate({**params, "heel_profile_mm": one_per_tooth})
+
+
+def test_heel_profile_rejects_points_beyond_apex() -> None:
+    params = _wall_bevel_params()
+    profile = [list(p) for p in params["heel_profile_mm"]]
+    profile[0][2] = params["heel_distance_mm"] + 1.0
+    with pytest.raises(ValidationError, match="vertice"):
+        BevelGearParamsIR.model_validate({**params, "heel_profile_mm": profile})

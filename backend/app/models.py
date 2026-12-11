@@ -28,6 +28,10 @@ FabricationProcess = Literal["fdm", "resin", "laser_panels", "cnc", "commercial"
 ExportFormat = Literal["stl", "3mf", "step", "svg", "dxf", "blender"]
 
 
+# Punti minimi per dente del contorno al tallone (due fianchi, testa e piede).
+MIN_HEEL_POINTS_PER_TOOTH = 4
+
+
 class BevelGearParamsIR(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -49,11 +53,15 @@ class BevelGearParamsIR(BaseModel):
 
     @model_validator(mode="after")
     def _heel_profile_per_tooth(self) -> BevelGearParamsIR:
-        if len(self.heel_profile_mm) % self.teeth != 0:
+        n = len(self.heel_profile_mm)
+        # Almeno due fianchi, testa e piede per dente: con meno punti non è un profilo
+        if n < MIN_HEEL_POINTS_PER_TOOTH * self.teeth or n % self.teeth != 0:
             raise ValueError(
-                f"heel_profile_mm: {len(self.heel_profile_mm)} punti non divisibili "
-                f"per {self.teeth} denti"
+                f"heel_profile_mm: {n} punti non validi per {self.teeth} denti "
+                f"(servono un multiplo dei denti e almeno {MIN_HEEL_POINTS_PER_TOOTH} per dente)"
             )
+        if max(z for _, _, z in self.heel_profile_mm) >= self.heel_distance_mm:
+            raise ValueError("heel_profile_mm: punti oltre il vertice del cono primitivo")
         return self
 
 

@@ -73,6 +73,12 @@ Nell'MVP il grafo cinematico resta a un solo livello (`drive → alberi a rotazi
 
 Osservazioni non bloccanti emerse dalla revisione delle PR: non impediscono il merge, ma vanno riprese quando si torna sul codice interessato.
 
+### 10.0a Profilo dei conici dal core e contratto IR v2 (M7, PR #32)
+
+* **Peso e manutenzione dei golden IR:** `backend/tests/golden/ir/` contiene l'IR completo di tutti i fixture (~650 KB di JSON). La garanzia sul contratto TS ↔ Pydantic è forte, ma qualunque modifica a `@da/fabrication` (anche pannelli, camme o risoluzioni non legate ai conici) fa fallire `ir-golden.test.ts` finché non si rigenerano gli snapshot con `pnpm --filter @da/fabrication exec vitest run test/ir-golden.test.ts -u`. Se i diff diventassero rumorosi, tenere i golden completi solo su un sottoinsieme rappresentativo di fixture oppure generarli a runtime in CI (job Node prima di `pytest`).
+* **Risoluzione del profilo nel `params_hash` dei conici:** oggi `stableParamsHash({ t, role, backlash, boreDiam, dFlat })` è deterministico perché `bevelHeelProfile3D` usa `flankPoints` e `arcPoints` fissi. Se la risoluzione del profilo diventasse configurabile (es. dalle Impostazioni), aggiungerla ai campi dell'hash, soprattutto in vista del report d'impatto di M8.
+* **Si riprende quando:** si modifica l'IR di `packages/fabrication` o si rende configurabile la risoluzione dei profili.
+
 ### 10.0 Sintesi motion-first (M6, PR #30)
 
 * **Posizionamento dell'albero secondario:** con una riduzione automatica l'albero nuovo viene messo a interasse esatto lungo l'asse `u` dell'albero motore, senza considerare `safe_zone`, `exit_ports` e le altre parti (il candidato riporta l'avviso `synthesis_new_shaft_placement`). Cercare una posizione libera (rotazione attorno all'albero motore, verifica con il motore collisioni) prima di proporla.

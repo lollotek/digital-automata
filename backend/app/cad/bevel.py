@@ -128,6 +128,11 @@ def build_bevel_gear_solid(params: BevelGearParamsIR) -> Shape:
         )
 
     pts = heel_profile_polar(params)
+    # Difesa per payload costruiti a mano: la proiezione verso il vertice divide per z_apex - z
+    if max(z for _, z, _ in pts) >= geo.z_apex * 0.9:
+        raise ValueError(
+            "Il contorno dei denti al tallone arriva troppo vicino al vertice del cono."
+        )
 
     # Piani di taglio del solido rigato: sotto il piede al tallone e oltre la testa alla punta
     z_heel_plane = min(z for _, z, _ in pts) - 0.5

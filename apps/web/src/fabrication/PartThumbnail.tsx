@@ -142,7 +142,11 @@ function BevelThumbnail({ part }: { part: FabricationPartIR }) {
   const shrink = bp
     ? Math.max(0.35, (bp.cone_distance_mm - bp.face_width_mm) / bp.cone_distance_mm)
     : 0.65;
-  const innerR = outerR * shrink;
+  // Cerchio della punta mai oltre il piede al tallone: con fasce strette coprirebbe i denti
+  const rootR = bp?.heel_profile_mm.length
+    ? Math.min(...bp.heel_profile_mm.map(([x, y]) => Math.hypot(x, y)))
+    : outerR;
+  const innerR = Math.min(outerR * shrink, rootR * 0.95);
   const pad = outerR * 0.18;
   const side = (outerR + pad) * 2;
   const viewBox = `${(-outerR - pad).toFixed(2)} ${(-outerR - pad).toFixed(2)} ${side.toFixed(2)} ${side.toFixed(2)}`;
