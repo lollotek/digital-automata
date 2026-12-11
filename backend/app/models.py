@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 Vec2 = tuple[float, float]
 Vec3 = tuple[float, float, float]
@@ -43,6 +43,18 @@ class BevelGearParamsIR(BaseModel):
     backlash_circular_mm: float = Field(ge=0)
     bore_diameter_mm: float = Field(gt=0)
     d_flat_depth_mm: float | None = Field(default=None, ge=0)
+    # Contorno chiuso CCW dei denti al tallone sul cono posteriore, calcolato dal core TS
+    # (`bevelHeelProfile3D`, D008): asse +Z verso il vertice, primitivo al tallone su z = 0.
+    heel_profile_mm: list[Vec3] = Field(min_length=15)
+
+    @model_validator(mode="after")
+    def _heel_profile_per_tooth(self) -> BevelGearParamsIR:
+        if len(self.heel_profile_mm) % self.teeth != 0:
+            raise ValueError(
+                f"heel_profile_mm: {len(self.heel_profile_mm)} punti non divisibili "
+                f"per {self.teeth} denti"
+            )
+        return self
 
 
 class ExtrudeOpIR(BaseModel):
@@ -134,7 +146,8 @@ class FabricationPartIR(BaseModel):
 class FabricationIR(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    ir_version: Literal[1]
+    # 2: `bevel_params.heel_profile_mm` obbligatorio (profilo dei conici dal core, D008).
+    ir_version: Literal[2]
     project_name: str
     schema_version: str
     parts: list[FabricationPartIR]

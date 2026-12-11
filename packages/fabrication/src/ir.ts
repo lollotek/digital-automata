@@ -5,6 +5,8 @@
  * (`@da/core`) con le tolleranze effettive applicate; le parti usano `partWorldFrame` (D017).
  */
 import {
+  type BevelPairGeometry,
+  bevelHeelProfile3D,
   camPositiveTrack2D,
   camProfile2D,
   effectiveTolerance,
@@ -29,12 +31,55 @@ import {
 } from "./fasteners";
 import { buildDrillingTemplatesIR, buildMountPanelsIR, bushingSpec } from "./panels";
 import {
+  type BevelGearParamsIR,
   type FabricationIR,
   type FabricationPartIR,
   IR_VERSION,
   type OperationIR,
   type V2,
 } from "./types";
+
+/** Arrotonda a 1e-6 mm: IR compatto e stabile tra piattaforme. */
+const round6 = (x: number): number => Math.round(x * 1e6) / 1e6;
+
+export interface BevelGearParamsInput {
+  pressureAngleDeg: number;
+  /** Gioco circolare effettivo della coppia (mm): metà per ciascuna ruota. */
+  backlash: number;
+  /** Diametro del foro calibrato (mm). */
+  boreDiameter: number;
+  dFlatDepth?: number | null;
+}
+
+/**
+ * Parametri IR di una ruota conica (`bevel_params`) per il backend M7, con il contorno
+ * dei denti al tallone calcolato dal core (`bevelHeelProfile3D`, D008).
+ * Lancia `RangeError` se il profilo del dente non esiste (gioco eccessivo, dente appuntito).
+ */
+export function bevelGearParamsIR(
+  geom: BevelPairGeometry,
+  index: 0 | 1,
+  input: BevelGearParamsInput,
+): BevelGearParamsIR {
+  const g = geom.gears[index];
+  const mate = geom.gears[1 - index] as BevelPairGeometry["gears"][0];
+  const heel = bevelHeelProfile3D(geom, index, { backlash: input.backlash / 2 });
+  return {
+    module: geom.module,
+    teeth: g.teeth,
+    mating_teeth: mate.teeth,
+    pressure_angle_deg: input.pressureAngleDeg,
+    pitch_angle_deg: g.pitchAngleDeg,
+    cone_distance_mm: geom.coneDistance,
+    heel_distance_mm: g.heelDistance,
+    tip_radius_mm: g.tipRadius,
+    face_width_mm: geom.faceWidth,
+    backlash_circular_mm: input.backlash,
+    bore_diameter_mm: input.boreDiameter,
+    d_flat_depth_mm: input.dFlatDepth ?? null,
+    heel_profile_mm: heel.map(([x, y, z]) => [round6(x), round6(y), round6(z)] as const),
+  };
+}
 
 const DEFAULT_CAM_THICKNESS_MM = 5.0;
 const DEFAULT_LINK_THICKNESS_MM = 4.0;
@@ -147,7 +192,6 @@ export function buildFabricationIR(report: ProjectReport): FabricationIR {
       const shaftIds = [t.driver_shaft_id, t.driven_shaft_id] as const;
       const roles = ["driver", "driven"] as const;
       const labels = ["motrice", "condotta"] as const;
-      const teethPair = [t.teeth_driver, t.teeth_driven] as const;
 
       for (let i = 0; i < 2; i++) {
         const g = geom.gears[i];
@@ -155,6 +199,20 @@ export function buildFabricationIR(report: ProjectReport): FabricationIR {
         if (!g || !shaft) continue;
         const boreDiam = Math.max(1, shaft.diameter + 2 * fitClearance);
         const dFlat = activeDFlatDepth(doc, shaft.id, t.axial_position);
+        let bevelParams: BevelGearParamsIR;
+        try {
+          bevelParams = bevelGearParamsIR(geom, i as 0 | 1, {
+            pressureAngleDeg: t.pressure_angle_deg,
+            backlash,
+            boreDiameter: boreDiam,
+            dFlatDepth: dFlat,
+          });
+        } catch (e) {
+          warnings.push(
+            `Conica ${labels[i]} "${t.id}": profilo dei denti non calcolabile (${(e as Error).message}), esclusa dall'IR.`,
+          );
+          continue;
+        }
         const outer = circleContour2D(g.tipRadius, 48, [0, 0], true);
         const bore = calibratedBore2D(shaft.diameter, fitClearance, dFlat, 36);
         parts.push({
@@ -168,20 +226,7 @@ export function buildFabricationIR(report: ProjectReport): FabricationIR {
           outer,
           holes: [bore],
           operations: [{ kind: "extrude", depth_mm: t.face_width }],
-          bevel_params: {
-            module: t.module,
-            teeth: g.teeth,
-            mating_teeth: teethPair[1 - i] as number,
-            pressure_angle_deg: t.pressure_angle_deg,
-            pitch_angle_deg: g.pitchAngleDeg,
-            cone_distance_mm: geom.coneDistance,
-            heel_distance_mm: g.heelDistance,
-            tip_radius_mm: g.tipRadius,
-            face_width_mm: t.face_width,
-            backlash_circular_mm: backlash,
-            bore_diameter_mm: boreDiam,
-            d_flat_depth_mm: dFlat,
-          },
+          bevel_params: bevelParams,
           note: "Solido 3D dentato conico generato dal backend locale (STEP / STL).",
         });
       }

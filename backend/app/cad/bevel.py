@@ -1,23 +1,22 @@
 """Generatore B-Rep 3D per ingranaggi conici a denti diritti a 90° (`bevel_pair_90`, M7).
 
-Usa l'approssimazione di Tredgold sul cono posteriore al tallone (coerente con
-`packages/core/src/gears/bevel.ts`), applica il gioco circolare effettivo
-(`backlash_circular_mm / 2` per ruota) e costruisce i denti conici con loft rigato
-verso il vertice del cono primitivo, più corpo/mozzo posteriore e foro calibrato.
+Il contorno dei denti al tallone sul cono posteriore (Tredgold, gioco compreso) arriva già
+calcolato dal core TS nell'IR (`bevel_params.heel_profile_mm`, `bevelHeelProfile3D`, D008):
+qui si costruisce solo il solido, con loft rigato verso il vertice del cono primitivo,
+rifilatura con il grezzo di rivoluzione, corpo/mozzo posteriore e foro calibrato.
 
-Convenzioni (sezione meridiana `(rho, z)`, asse della ruota `+Z`):
+Convenzioni (sezione meridiana `(rho, z)`, asse della ruota `+Z`, come nel core):
 
 * cerchio primitivo al tallone sul piano `z = 0`, vertice del cono primitivo in
-  `(0, heel_distance_mm)` con `heel_distance_mm = R·cos(delta)`;
+  `(0, heel_distance_mm)`;
 * il **cono posteriore** al tallone passa per `(r_pitch, 0)` con direzione
-  `(cos(delta), sin(delta))`, perpendicolare alla generatrice del cono primitivo:
-  la testa del dente al tallone sta quindi in `(r_pitch + h_a·cos(delta), h_a·sin(delta))`
-  (raggio = `tip_radius_mm` dell'IR) e il piede in `(r_pitch - h_f·cos(delta), -h_f·sin(delta))`;
+  `(cos(delta), sin(delta))`, perpendicolare alla generatrice del cono primitivo; lo spigolo
+  di testa al tallone sta in `rho = tip_radius_mm` su quel cono;
 * la punta (toe) è l'omotetia del tallone dal vertice con rapporto `(R - b) / R`.
 
 Il solido dentato rigato verso il vertice viene poi intersecato con il **grezzo di
 rivoluzione** (cono posteriore al tallone, cono di testa, cono frontale alla punta),
-così testa e piede del dente hanno esattamente i raggi attesi su entrambe le estremità.
+così testa e piede del dente hanno esattamente i raggi del contorno su entrambe le estremità.
 """
 
 from __future__ import annotations
@@ -30,35 +29,23 @@ from build123d import Align, Axis, Cylinder, Face, Pos, Shape, Solid, Vector, Wi
 from app.cad.primitives import d_bore_contour_2d, extrude_profile
 from app.models import BevelGearParamsIR
 
-ADDENDUM_COEF = 1.0
-DEDENDUM_COEF = 1.25
-
-
-def _involute_angle(alpha_rad: float) -> float:
-    return math.tan(alpha_rad) - alpha_rad
-
 
 @dataclass(frozen=True)
 class BevelConeGeometry:
-    """Grandezze della sezione meridiana di una ruota conica (mm, radianti)."""
+    """Grandezze scalari della sezione meridiana di una ruota conica (mm, radianti)."""
 
     r_pitch: float
     z_apex: float
     cos_d: float
     sin_d: float
-    addendum: float
-    dedendum: float
+    tip_radius: float
     toe_ratio: float
 
     @property
     def tip_heel(self) -> tuple[float, float]:
         """Spigolo di testa al tallone `(rho, z)` sul cono posteriore."""
-        return (self.r_pitch + self.addendum * self.cos_d, self.addendum * self.sin_d)
-
-    @property
-    def root_heel(self) -> tuple[float, float]:
-        """Piede del dente al tallone `(rho, z)` sul cono posteriore."""
-        return (self.r_pitch - self.dedendum * self.cos_d, -self.dedendum * self.sin_d)
+        ds = (self.tip_radius - self.r_pitch) / self.cos_d
+        return (self.tip_radius, ds * self.sin_d)
 
     def to_toe(self, rho: float, z: float) -> tuple[float, float]:
         """Omotetia dal vertice del cono primitivo verso la punta (toe)."""
@@ -77,77 +64,14 @@ def bevel_cone_geometry(params: BevelGearParamsIR) -> BevelConeGeometry:
         z_apex=params.heel_distance_mm,
         cos_d=math.cos(delta),
         sin_d=math.sin(delta),
-        addendum=ADDENDUM_COEF * params.module,
-        dedendum=DEDENDUM_COEF * params.module,
+        tip_radius=params.tip_radius_mm,
         toe_ratio=(params.cone_distance_mm - params.face_width_mm) / params.cone_distance_mm,
     )
 
 
-def bevel_heel_back_cone_points(
-    params: BevelGearParamsIR,
-    flank_steps: int = 5,
-) -> list[tuple[float, float, float]]:
-    """Contorno chiuso (CCW) dei denti al tallone, come punti `(rho, z, phi)` sul cono posteriore.
-
-    Ogni punto `(r_k, theta_k)` della ruota cilindrica virtuale di Tredgold
-    (`z_v = z / cos(delta)`) viene riportato sul cono posteriore: lo scostamento radiale
-    `ds = r_k - r_v` si sviluppa lungo la generatrice del cono posteriore
-    (`rho = r_pitch + ds·cos(delta)`, `z = ds·sin(delta)`) e l'angolo diventa
-    `phi = theta_v / cos(delta)`.
-    """
-    geo = bevel_cone_geometry(params)
-    m = params.module
-    z = params.teeth
-    alpha = math.radians(params.pressure_angle_deg)
-
-    # Ruota virtuale di Tredgold
-    z_v = z / geo.cos_d
-    r_v = 0.5 * m * z_v
-    r_bv = r_v * math.cos(alpha)
-    r_av = r_v + geo.addendum
-    r_fv = max(0.2 * m, r_v - geo.dedendum)
-
-    # Spessore circolare del dente al primitivo con gioco (metà per ciascuna ruota della coppia)
-    tooth_thickness = 0.5 * math.pi * m - 0.5 * params.backlash_circular_mm
-    half_tooth_v = max(1e-4, tooth_thickness / (2.0 * r_v))
-    psi_v = half_tooth_v + _involute_angle(alpha)
-
-    def on_back_cone(r_k: float) -> tuple[float, float]:
-        ds = r_k - r_v
-        return (max(0.2, geo.r_pitch + ds * geo.cos_d), ds * geo.sin_d)
-
-    def inv_at_radius(r_k: float) -> float:
-        if r_k <= r_bv:
-            return 0.0
-        return _involute_angle(math.acos(max(-1.0, min(1.0, r_bv / r_k))))
-
-    half_pitch_angle = math.pi / z
-    r_start = max(r_bv, r_fv)
-    flank_radii = [r_start + (r_av - r_start) * i / flank_steps for i in range(flank_steps + 1)]
-    root_angle_v = half_tooth_v + (_involute_angle(alpha) - inv_at_radius(r_start))
-    root_phi = min(half_pitch_angle * 0.96, root_angle_v / geo.cos_d)
-    root_rho, root_z = on_back_cone(r_fv)
-
-    # Un dente simmetrico attorno a phi = 0, dal vano destro al vano sinistro
-    tooth: list[tuple[float, float, float]] = [(root_rho, root_z, -half_pitch_angle)]
-    if r_fv < r_bv - 1e-6:
-        tooth.append((root_rho, root_z, -root_phi))
-    for r_k in flank_radii:
-        theta_v = max(1e-4, psi_v - inv_at_radius(r_k))
-        rho, zz = on_back_cone(r_k)
-        tooth.append((rho, zz, -min(half_pitch_angle * 0.95, theta_v / geo.cos_d)))
-    for r_k in reversed(flank_radii):
-        theta_v = max(1e-4, psi_v - inv_at_radius(r_k))
-        rho, zz = on_back_cone(r_k)
-        tooth.append((rho, zz, min(half_pitch_angle * 0.95, theta_v / geo.cos_d)))
-    if r_fv < r_bv - 1e-6:
-        tooth.append((root_rho, root_z, root_phi))
-
-    pts: list[tuple[float, float, float]] = []
-    for k in range(z):
-        base_phi = 2.0 * math.pi * k / z
-        pts.extend((rho, zz, base_phi + rel) for rho, zz, rel in tooth)
-    return pts
+def heel_profile_polar(params: BevelGearParamsIR) -> list[tuple[float, float, float]]:
+    """Contorno dei denti al tallone dall'IR, come punti `(rho, z, phi)`."""
+    return [(math.hypot(x, y), z, math.atan2(y, x)) for x, y, z in params.heel_profile_mm]
 
 
 def _plane_wire(
@@ -203,7 +127,7 @@ def build_bevel_gear_solid(params: BevelGearParamsIR) -> Shape:
             "Angolo primitivo troppo vicino a 90°: la testa del dente supera il vertice del cono."
         )
 
-    pts = bevel_heel_back_cone_points(params)
+    pts = heel_profile_polar(params)
 
     # Piani di taglio del solido rigato: sotto il piede al tallone e oltre la testa alla punta
     z_heel_plane = min(z for _, z, _ in pts) - 0.5
@@ -219,7 +143,8 @@ def build_bevel_gear_solid(params: BevelGearParamsIR) -> Shape:
 
     # Dorso / mozzo posteriore per supporto strutturale e fissaggio all'albero
     bore_r = max(0.5, params.bore_diameter_mm / 2.0)
-    root_r = geo.project_to_plane(*geo.root_heel, z_heel_plane)
+    root_rho, root_z = min(((rho, z) for rho, z, _ in pts), key=lambda p: p[0])
+    root_r = geo.project_to_plane(root_rho, root_z, z_heel_plane)
     hub_r = max(bore_r + 1.5, min(root_r * 0.92, bore_r + 3.5))
     hub_h = max(2.0, min(5.0, params.face_width_mm * 0.6))
     hub_bottom = z_heel_plane - hub_h

@@ -147,11 +147,7 @@ def _sample_cam_positive() -> FabricationPartIR:
 
 def _sample_bevel(backlash: float = 0.15, d_flat: float | None = 0.6) -> FabricationPartIR:
     # Coppia conica 16/24 denti, m=1.5, alpha=20°, b=5 mm (identica a wall_bevel_and_linkages)
-    z1, z2, m = 16, 24, 1.5
-    delta = math.atan2(z1, z2)
-    r_cone = 0.5 * m * math.hypot(z1, z2)
-    heel_dist = r_cone * math.cos(delta)
-    tip_r = 0.5 * m * z1 + m * math.cos(delta)
+    params = _bevel_params(16, 24, backlash=backlash).model_copy(update={"d_flat_depth_mm": d_flat})
     return FabricationPartIR(
         id="bevel_in_to_vert_driver",
         label="Conica motrice (z=16, m=1.5)",
@@ -160,23 +156,10 @@ def _sample_bevel(backlash: float = 0.15, d_flat: float | None = 0.6) -> Fabrica
         exports=["step"],
         params_hash="5555666677778888",
         thickness_mm=5.0,
-        outer=_circle_2d(tip_r, 48, ccw=True),
+        outer=_circle_2d(params.tip_radius_mm, 48, ccw=True),
         holes=[_circle_2d(2.9, 36, ccw=False)],
         operations=[ExtrudeOpIR(kind="extrude", depth_mm=5.0)],
-        bevel_params=BevelGearParamsIR(
-            module=m,
-            teeth=z1,
-            mating_teeth=z2,
-            pressure_angle_deg=20.0,
-            pitch_angle_deg=math.degrees(delta),
-            cone_distance_mm=r_cone,
-            heel_distance_mm=heel_dist,
-            tip_radius_mm=tip_r,
-            face_width_mm=5.0,
-            backlash_circular_mm=backlash,
-            bore_diameter_mm=5.8,
-            d_flat_depth_mm=d_flat,
-        ),
+        bevel_params=params,
     )
 
 
@@ -301,23 +284,14 @@ def test_bevel_gear_backlash_step_and_stl() -> None:
     assert len(stl_res.data) == 84 + tri_count * 50
 
 
-def _bevel_params(z: int, z_mate: int, m: float = 1.5, backlash: float = 0.1) -> BevelGearParamsIR:
-    delta = math.atan2(z, z_mate)
-    r_cone = 0.5 * m * math.hypot(z, z_mate)
-    return BevelGearParamsIR(
-        module=m,
-        teeth=z,
-        mating_teeth=z_mate,
-        pressure_angle_deg=20.0,
-        pitch_angle_deg=math.degrees(delta),
-        cone_distance_mm=r_cone,
-        heel_distance_mm=r_cone * math.cos(delta),
-        tip_radius_mm=0.5 * m * z + m * math.cos(delta),
-        face_width_mm=5.0,
-        backlash_circular_mm=backlash,
-        bore_diameter_mm=5.8,
-        d_flat_depth_mm=None,
-    )
+GOLDEN_DIR = Path(__file__).parent / "golden"
+# Parametri conici con il contorno dei denti calcolato dal core TS (D008), generati da
+# `packages/fabrication/test/ir-golden.test.ts`.
+BEVEL_GOLDEN: dict[str, dict] = json.loads((GOLDEN_DIR / "bevel_params.json").read_text("utf-8"))
+
+
+def _bevel_params(z: int, z_mate: int, backlash: float = 0.1) -> BevelGearParamsIR:
+    return BevelGearParamsIR.model_validate(BEVEL_GOLDEN[f"z{z}_{z_mate}_b{backlash:g}"])
 
 
 @pytest.mark.parametrize(
@@ -396,7 +370,7 @@ def test_api_export_endpoints() -> None:
     assert len(res_stl.content) == 84 + tri_count * 50
 
     ir = FabricationIR(
-        ir_version=1,
+        ir_version=2,
         project_name="test_bundle",
         schema_version="0.6.0",
         parts=[bushing, _sample_gear_with_hub()],

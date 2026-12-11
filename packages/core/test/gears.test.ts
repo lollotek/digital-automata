@@ -1,6 +1,7 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import {
+  bevelHeelProfile3D,
   bevelPairGeometry,
   involute,
   involuteInverse,
@@ -284,6 +285,107 @@ describe("coppia conica a 90°", () => {
       bevelPairGeometry({ module: 1, pressureAngleDeg: 20, faceWidth: 8, teeth: [16, 32] })
         .faceTooWide,
     ).toBe(true);
+  });
+});
+
+describe("conica: contorno dei denti al tallone (D008)", () => {
+  const polar = (p: [number, number, number]) => ({
+    rho: Math.hypot(p[0], p[1]),
+    z: p[2],
+    phi: Math.atan2(p[1], p[0]),
+  });
+  /** Area (con segno) della proiezione assiale del contorno. */
+  const projectedArea = (pts: [number, number, number][]) => {
+    let a = 0;
+    for (let i = 0; i < pts.length; i++) {
+      const [x1, y1] = pts[i] as [number, number, number];
+      const [x2, y2] = pts[(i + 1) % pts.length] as [number, number, number];
+      a += x1 * y2 - x2 * y1;
+    }
+    return a / 2;
+  };
+
+  it.each([
+    [10, 40],
+    [16, 24],
+    [20, 20],
+    [24, 16],
+    [40, 10],
+  ])("testa a tipRadius e piede a r − h_f·cos δ sul cono posteriore (%i/%i)", (z1, z2) => {
+    const m = 1.5;
+    const pair = bevelPairGeometry({
+      module: m,
+      pressureAngleDeg: 20,
+      faceWidth: 5,
+      teeth: [z1, z2],
+    });
+    const g = pair.gears[0];
+    const d = rad(g.pitchAngleDeg);
+    const pts = bevelHeelProfile3D(pair, 0, { backlash: 0.05 }).map(polar);
+    const rhoMax = Math.max(...pts.map((p) => p.rho));
+    const rhoMin = Math.min(...pts.map((p) => p.rho));
+    expect(rhoMax).toBeCloseTo(g.tipRadius, 9);
+    expect(rhoMin).toBeCloseTo(g.pitchRadius - 1.25 * m * Math.cos(d), 9);
+    const tip = pts.find((p) => Math.abs(p.rho - g.tipRadius) < 1e-9);
+    expect(tip?.z).toBeCloseTo(m * Math.sin(d), 9);
+    const root = pts.find((p) => Math.abs(p.rho - rhoMin) < 1e-9);
+    expect(root?.z).toBeCloseTo(-1.25 * m * Math.sin(d), 9);
+  });
+
+  it("gioco: denti più sottili, contorno antiorario", () => {
+    const pair = bevelPairGeometry({
+      module: 1.5,
+      pressureAngleDeg: 20,
+      faceWidth: 5,
+      teeth: [16, 24],
+    });
+    const tight = bevelHeelProfile3D(pair, 0);
+    const loose = bevelHeelProfile3D(pair, 0, { backlash: 0.125 });
+    expect(projectedArea(tight)).toBeGreaterThan(0);
+    expect(projectedArea(loose)).toBeLessThan(projectedArea(tight));
+  });
+
+  it("proprietà: ogni punto sta sul cono posteriore, z ripetuto per dente, φ monotono", () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 12, max: 60 }),
+        fc.integer({ min: 12, max: 60 }),
+        fc.constantFrom(0 as const, 1 as const),
+        fc.double({ min: 0.5, max: 3, noNaN: true }),
+        fc.double({ min: 0, max: 0.1, noNaN: true }),
+        (z1, z2, i, m, backlashModules) => {
+          const pair = bevelPairGeometry({
+            module: m,
+            pressureAngleDeg: 20,
+            faceWidth: 3 * m,
+            teeth: [z1, z2],
+          });
+          const g = pair.gears[i];
+          const d = rad(g.pitchAngleDeg);
+          const raw = bevelHeelProfile3D(pair, i, { backlash: backlashModules * m });
+          expect(raw.length % g.teeth).toBe(0);
+          const pts = raw.map(polar);
+          // Cono posteriore: (ρ − r)·sin δ = z·cos δ, perpendicolare al cono primitivo.
+          for (const p of pts) {
+            expect((p.rho - g.pitchRadius) * Math.sin(d) - p.z * Math.cos(d)).toBeCloseTo(0, 9);
+            expect(p.rho).toBeLessThanOrEqual(g.tipRadius + 1e-9);
+          }
+          // Angolo cumulato strettamente crescente per un giro esatto (contorno semplice CCW).
+          let total = 0;
+          for (let k = 0; k < pts.length; k++) {
+            const a = pts[k] as { phi: number };
+            const b = pts[(k + 1) % pts.length] as { phi: number };
+            let dphi = b.phi - a.phi;
+            while (dphi <= -Math.PI) dphi += 2 * Math.PI;
+            while (dphi > Math.PI) dphi -= 2 * Math.PI;
+            expect(dphi).toBeGreaterThanOrEqual(-1e-12);
+            total += dphi;
+          }
+          expect(total).toBeCloseTo(2 * Math.PI, 9);
+        },
+      ),
+      { numRuns: 60 },
+    );
   });
 });
 

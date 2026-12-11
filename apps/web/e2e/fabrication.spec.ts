@@ -90,7 +90,7 @@ test.describe("M5a: calibrazione, raccordi ed export offline SVG/DXF/STL/IR", ()
       ir_version: number;
       parts: unknown[];
     };
-    expect(ir.ir_version).toBe(1);
+    expect(ir.ir_version).toBe(2);
     expect(ir.parts.length).toBeGreaterThan(10);
   });
 });
