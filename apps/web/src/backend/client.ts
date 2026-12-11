@@ -5,7 +5,12 @@
  * progettazione, simulazione ed export SVG/DXF/STL (`manifold-3d`), mentre quando il
  * backend è online abilita export STEP, pacchetti STEP (.zip) e STL dei conici.
  */
-import type { FabricationIR, FabricationPartIR } from "@da/fabrication";
+import type {
+  Automa,
+  BlenderPackageManifest,
+  FabricationIR,
+  FabricationPartIR,
+} from "@da/fabrication";
 import { create } from "zustand";
 
 export type BackendConnectionState = "checking" | "online" | "offline";
@@ -139,6 +144,25 @@ export async function exportBundleToStepZip(
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(partIds ? { ir, part_ids: partIds } : { ir }),
+  });
+  if (!res.ok) {
+    throw new Error(await parseErrorDetail(res));
+  }
+  return new Uint8Array(await res.arrayBuffer());
+}
+
+/** Esporta il pacchetto Blender `.zip` (`automa.json`, `manifest.json`, `meshes/*.stl`) via backend. */
+export async function exportBlenderBundleZip(
+  baseUrl: string,
+  ir: FabricationIR,
+  manifest: BlenderPackageManifest,
+  automa: Automa,
+  includeStep = false,
+): Promise<Uint8Array> {
+  const res = await fetch(`${normalizeBaseUrl(baseUrl)}/api/export/blender-bundle`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ir, manifest, automa, include_step: includeStep }),
   });
   if (!res.ok) {
     throw new Error(await parseErrorDetail(res));

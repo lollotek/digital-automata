@@ -13,12 +13,13 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response
 
 from app.cad.export import (
+    export_blender_bundle_zip,
     export_ir_step_zip,
     export_part_step,
     export_part_stl,
     safe_filename,
 )
-from app.models import FabricationPartIR, StepBundleRequest
+from app.models import BlenderBundleRequest, FabricationPartIR, StepBundleRequest
 from app.schema import SCHEMA_VERSION
 
 
@@ -83,7 +84,7 @@ def create_app(web_port: int | None = None) -> FastAPI:
             "version": _app_version(),
             "schema_version": SCHEMA_VERSION,
             "build123d_version": _build123d_version(),
-            "capabilities": ["step", "step_bundle", "stl"],
+            "capabilities": ["step", "step_bundle", "stl", "blender_bundle"],
         }
 
     @application.post("/api/export/step")
@@ -125,6 +126,26 @@ def create_app(web_port: int | None = None) -> FastAPI:
         except RuntimeError as exc:
             raise HTTPException(status_code=500, detail=str(exc)) from exc
         fname = f"{safe_filename(req.ir.project_name, 'automa')}_step.zip"
+        return Response(
+            content=data,
+            media_type="application/zip",
+            headers={"Content-Disposition": f'attachment; filename="{fname}"'},
+        )
+
+    @application.post("/api/export/blender-bundle")
+    def export_blender_bundle_endpoint(req: BlenderBundleRequest) -> Response:
+        try:
+            data = export_blender_bundle_zip(
+                req.ir,
+                req.manifest,
+                req.automa,
+                include_step=req.include_step,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        except RuntimeError as exc:
+            raise HTTPException(status_code=500, detail=str(exc)) from exc
+        fname = f"{safe_filename(req.ir.project_name, 'automa')}_blender.zip"
         return Response(
             content=data,
             media_type="application/zip",

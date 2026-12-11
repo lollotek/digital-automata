@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -167,3 +167,25 @@ class StepBundleRequest(BaseModel):
 
     ir: FabricationIR
     part_ids: list[str] | None = None
+
+
+class BlenderBundleRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    ir: FabricationIR
+    manifest: dict[str, Any]
+    automa: dict[str, Any]
+    include_step: bool = False
+
+    @model_validator(mode="after")
+    def _validate_manifest_header(self) -> BlenderBundleRequest:
+        if self.manifest.get("blender_manifest_version") != 1:
+            raise ValueError("manifest.blender_manifest_version deve essere 1")
+        if not isinstance(self.manifest.get("objects"), list):
+            raise ValueError("manifest.objects deve essere una lista")
+        if (
+            not isinstance(self.manifest.get("project_name"), str)
+            or not self.manifest["project_name"]
+        ):
+            raise ValueError("manifest.project_name è obbligatorio")
+        return self

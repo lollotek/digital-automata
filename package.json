@@ -16,6 +16,8 @@
     "schema:gen": "tsx packages/schema/src/generate.ts",
     "validate": "tsx packages/core/src/cli.ts",
     "synthesize": "tsx packages/core/src/synthesize-cli.ts",
+    "export-blender": "tsx packages/fabrication/cli/export-blender.ts",
+    "verify:blender": "node scripts/verify-blender.mjs",
     "wt:new": "node scripts/worktree.mjs new",
     "wt:rm": "node scripts/worktree.mjs rm",
     "lint": "biome ci .",
