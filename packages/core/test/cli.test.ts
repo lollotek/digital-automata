@@ -30,7 +30,7 @@ describe("CLI `pnpm validate`", () => {
       schemaVersion: string;
     }[];
     expect(reports).toHaveLength(2);
-    expect(reports.every((r) => r.valid && r.schemaVersion === "0.6.0")).toBe(true);
+    expect(reports.every((r) => r.valid && r.schemaVersion === "0.7.0")).toBe(true);
   });
 
   it("exit 2 senza file o con opzione sconosciuta", () => {

@@ -10,6 +10,13 @@ import bpy
 from bpy.props import StringProperty
 from bpy_extras.io_utils import ImportHelper
 
+from .exporter import (
+    EXPORT_CLASSES,
+    DA_OT_ApplyTheta,
+    DA_OT_ExportPatch,
+    DA_OT_TagDecorativePart,
+    DA_OT_ToggleControlsLock,
+)
 from .importer import (
     PROP_ID,
     PROP_LAST_IMPACT,
@@ -180,6 +187,7 @@ class VIEW3D_PT_DigitalAutomataBridge(bpy.types.Panel):
             box = layout.box()
             box.label(text="Timeline meccanismo", icon="TIME")
             box.prop(root_obj, '["theta_deg"]', text="θ (gradi)")
+            box.operator(DA_OT_ApplyTheta.bl_idname, icon="FILE_REFRESH")
 
         active = context.active_object
         if active is not None and PROP_ID in active:
@@ -222,12 +230,25 @@ class VIEW3D_PT_DigitalAutomataBridge(bpy.types.Panel):
                 )
             box.operator(DA_OT_ExportImpactReport.bl_idname, icon="EXPORT")
 
+            pbox = layout.box()
+            pbox.label(text="Proposta verso PWA (D009)", icon="MODIFIER")
+            row = pbox.row(align=True)
+            op_u = row.operator(
+                DA_OT_ToggleControlsLock.bl_idname, text="Sblocca controlli", icon="UNLOCKED"
+            )
+            op_u.unlock = True
+            op_l = row.operator(DA_OT_ToggleControlsLock.bl_idname, text="Blocca", icon="LOCKED")
+            op_l.unlock = False
+            pbox.operator(DA_OT_TagDecorativePart.bl_idname, icon="MESH_CUBE")
+            pbox.operator(DA_OT_ExportPatch.bl_idname, icon="EXPORT")
+
 
 CLASSES = (
     DA_OT_ImportPackage,
     DA_OT_ToggleLock,
     DA_OT_MarkSplitChild,
     DA_OT_ExportImpactReport,
+    *EXPORT_CLASSES,
     VIEW3D_PT_DigitalAutomataBridge,
 )
 

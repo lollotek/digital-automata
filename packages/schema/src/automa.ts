@@ -1,5 +1,5 @@
 /**
- * Schema di `automa.json` v0.6.0 (docs/schema_json.md).
+ * Schema di `automa.json` v0.7.0 (docs/schema_json.md).
  *
  * Contiene solo la forma dei dati: tipi, enum, campi obbligatori, intervalli.
  * Le regole che collegano più parti del documento (riferimenti, fasi contigue, ecc.)
@@ -7,7 +7,7 @@
  */
 import { z } from "zod";
 
-export const SCHEMA_VERSION = "0.6.0";
+export const SCHEMA_VERSION = "0.7.0";
 
 // ---------------------------------------------------------------------------
 // Tipi di base
@@ -430,6 +430,8 @@ export const PartProxy = z.discriminatedUnion("shape", [
   }),
 ]);
 
+export const BlenderPartRole = z.enum(["mechanical", "shell"]);
+
 export const Part = z.strictObject({
   id: Id,
   placement: Placement,
@@ -443,7 +445,11 @@ export const Part = z.strictObject({
     process: z.enum(["fdm", "resin", "laser_panels", "cnc", "commercial"]),
     exports: z.array(z.enum(["stl", "3mf", "step", "svg", "dxf", "blender"])),
   }),
-  blender: z.strictObject({ split: z.boolean(), locked_manual_edits: z.boolean() }),
+  blender: z.strictObject({
+    split: z.boolean(),
+    locked_manual_edits: z.boolean(),
+    role: BlenderPartRole,
+  }),
 });
 
 export const SimulationOverrides = z.strictObject({

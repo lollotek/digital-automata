@@ -114,6 +114,7 @@ export const FIELD_LABELS: Record<string, string> = {
   process: "Processo",
   exports: "Export",
   blender: "Blender",
+  role: "Ruolo Blender",
   min: "Minimo",
   max: "Massimo",
   box: "Volume",

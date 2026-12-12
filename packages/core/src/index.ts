@@ -19,6 +19,7 @@ export * from "./mechanisms/motions";
 export * from "./mechanisms/plane";
 export * from "./mechanisms/solvers";
 export * from "./mechanisms/wave";
+export * from "./patch";
 export * from "./pose3d";
 export * from "./rational";
 export * from "./report";

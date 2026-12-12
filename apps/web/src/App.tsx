@@ -3,6 +3,7 @@ import { Box, Eye, EyeOff, Layers } from "lucide-react";
 import { lazy, Suspense, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { BackendStatus } from "./BackendStatus";
+import { PatchReviewDialog } from "./blender/PatchReviewDialog";
 import { ItemEditor } from "./editor/ItemEditor";
 import { ProjectToolbar } from "./editor/ProjectToolbar";
 import { IssuesPanel, ProjectTree } from "./editor/ProjectTree";
@@ -75,6 +76,7 @@ export function App() {
                 3D
               </Button>
               <SynthesisDialog report={report} />
+              <PatchReviewDialog report={report} />
               <ExportDialog report={report} />
             </div>
           )}

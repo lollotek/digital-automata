@@ -1,6 +1,6 @@
-# schema_json.md — Schema Dati e Formato di Progetto (v0.6)
+# schema_json.md — Schema Dati e Formato di Progetto (v0.7)
 
-> Novità v0.6: unione discriminata su `CamFollower` (con `assembly_branch` per cedenti oscillanti), unità di `to_lift` e convenzione del segno di `offset`, convenzione geometrica e `Motion.target` per `rack_pinion`, uscita di `multi_phase_wave` su stadio 4-bar, regole su alzate di camma (`dwell`, `drop`, `snap`), `gear_backlash_circular ≥ 0`, ordine delle soglie dell'angolo di pressione, prima migrazione reale `0.5.0 → 0.6.0`.
+> Novità v0.7 (M9): campo esplicito `parts[].blender.role` (`"mechanical" | "shell"`), migrazione automatica `0.6.0 → 0.7.0`. (v0.6: unione discriminata su `CamFollower`, `rack_pinion`, `multi_phase_wave` 4-bar, regole camme, migrazione `0.5.0 → 0.6.0`.)
 
 ## 1. Obiettivo
 
@@ -93,6 +93,7 @@ Campi comuni: `id`, `kind`, `axial_position`, `module`, `pressure_angle_deg`, `f
 * **`parts[].attach`:** esattamente una forma tra `{ "mount": true }`, `{ "shaft_id" }`, `{ "mechanism_id", "member" }`, `{ "transmission_id", "member" }`.
 * **`parts[].proxy`:** `anchor` (`center` / `min_corner`), `offset` e `shape`: `box` (`size`), `cylinder` (`radius`, `height`, `axis`), `plane` (`size` 2D, `normal`).
 * **`parts[].fabrication`:** `process` (`fdm`, `resin`, `laser_panels`, `cnc`, `commercial`), `exports` (`stl`, `3mf`, `step`, `svg`, `dxf`, `blender`).
+* **`parts[].blender`:** `split` (booleano), `locked_manual_edits` (booleano), `role` (`"mechanical"` / `"shell"`, introdotto in v0.7.0).
 * **`motions[]`:** `target` (`{ "mechanism_id", "member" }` oppure `{ "transmission_id", "member" }`), `kind` (`rotate`, `oscillate`, `translate`, `path`) e **una sola** tra `keys` (≥ 2 chiavi `theta_deg`, `value`, `law` facoltativa: `linear`, `hold`, `smooth`, `fast`) e `params` (`amplitude_deg`, `amplitude_mm`, `period_deg`, `phase_deg`, `return_ratio`, `ratio`).
 * **`calibration_tests[]`:** `process` (`fdm`, `resin`, `laser`, `cnc`), `marker_style` (`embossed` / `notches`), `parameters[]` (`name` = nome di tolleranza globale, `series` ≥ 2 valori, `selected` = valore della serie o `null`), `applied_to_global`.
 * Gli oggetti sono **chiusi**: un campo sconosciuto è un errore di schema.

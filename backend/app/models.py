@@ -179,8 +179,8 @@ class BlenderBundleRequest(BaseModel):
 
     @model_validator(mode="after")
     def _validate_manifest_header(self) -> BlenderBundleRequest:
-        if self.manifest.get("blender_manifest_version") != 1:
-            raise ValueError("manifest.blender_manifest_version deve essere 1")
+        if self.manifest.get("blender_manifest_version") not in (1, 2):
+            raise ValueError("manifest.blender_manifest_version deve essere 1 o 2")
         if not isinstance(self.manifest.get("objects"), list):
             raise ValueError("manifest.objects deve essere una lista")
         if (

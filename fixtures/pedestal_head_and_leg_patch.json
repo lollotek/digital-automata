@@ -1,0 +1,72 @@
+{
+  "patch_version": 1,
+  "project_name": "pedestal_head_and_leg",
+  "base_schema_version": "0.7.0",
+  "base_manifest_version": 2,
+  "generated_at": "2026-12-12T18:00:00Z",
+  "source": "blender_bridge",
+  "operations": [
+    {
+      "id": "op_exit_port_head_radius",
+      "op": "replace",
+      "path": "/mount/exit_ports/0/radius",
+      "value": 5,
+      "old_value": 4,
+      "control_id": "ctrl_exit_port_port_follower_rod",
+      "category": "exit_port",
+      "summary": "Allarga raggio apertura port_follower_rod: 4 → 5 mm"
+    },
+    {
+      "id": "op_leg_ground_pivot",
+      "op": "replace",
+      "path": "/mechanisms/1/ground_pivot",
+      "value": [39, 1],
+      "old_value": [38, 0],
+      "control_id": "ctrl_pivot_leg_4bar",
+      "category": "ground_pivot",
+      "summary": "Sposta perno fisso leg_4bar nel piano: [38, 0] → [39, 1] mm"
+    },
+    {
+      "id": "op_head_offset",
+      "op": "replace",
+      "path": "/parts/0/proxy/offset",
+      "value": [47, 0, 0],
+      "old_value": [45, 0, 0],
+      "control_id": "ctrl_attach_part_head",
+      "category": "attach_frame",
+      "summary": "Regola offset di part_head: [45, 0, 0] → [47, 0, 0] mm"
+    },
+    {
+      "id": "op_add_part_crest",
+      "op": "add",
+      "path": "/parts/-",
+      "value": {
+        "id": "part_crest",
+        "placement": "external",
+        "attach": {
+          "mechanism_id": "cam_head",
+          "member": "follower"
+        },
+        "joint_type": "fixed",
+        "proxy": {
+          "shape": "box",
+          "size": [14, 10, 12],
+          "anchor": "center",
+          "offset": [68, 0, 0]
+        },
+        "imported_mesh": null,
+        "fabrication": {
+          "process": "fdm",
+          "exports": ["stl", "blender"]
+        },
+        "blender": {
+          "split": false,
+          "locked_manual_edits": true,
+          "role": "shell"
+        }
+      },
+      "category": "part",
+      "summary": "Aggiunge nuova parte decorativa part_crest su cam_head.follower"
+    }
+  ]
+}

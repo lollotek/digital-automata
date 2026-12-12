@@ -199,7 +199,7 @@ describe("parti non vincolate (unconstrained_part)", () => {
       proxy: { shape: "box", size: [10, 10, 10], anchor: "center", offset: [0, 0, 0] },
       imported_mesh: null,
       fabrication: { process: "fdm", exports: ["stl"] },
-      blender: { split: false, locked_manual_edits: false },
+      blender: { split: false, locked_manual_edits: false, role: "mechanical" },
     });
     const r = analyzeProject(doc);
     expect(r.valid).toBe(true); // sono warning, non error

@@ -11,7 +11,7 @@ from typing import Any
 
 import bmesh
 import bpy
-from mathutils import Matrix, Vector
+from mathutils import Matrix, Quaternion, Vector
 
 from ..core.impact import ImpactReport, compute_impact_report
 from ..core.package import LoadedPackage, load_blender_package
@@ -25,8 +25,12 @@ PROP_LOCKED = "automa_locked"
 PROP_SPLIT_PARENT = "automa_split_parent"
 PROP_IMPORTED_DIGEST = "automa_imported_mesh_digest"
 PROP_LAST_MANIFEST = "da_last_manifest_json"
+PROP_LAST_AUTOMA = "da_last_automa_json"
 PROP_LAST_IMPACT = "da_last_impact_json"
 PROP_LAST_IMPACT_MD = "da_last_impact_md"
+PROP_ANIM_JSON = "da_sampled_anim_json"
+PROP_NEW_PART = "automa_new_part"
+PROP_ATTACH_TARGET = "automa_attach_target_json"
 
 
 def _frame_to_matrix(frame: dict[str, Any]) -> Matrix:
@@ -242,6 +246,144 @@ def _ensure_root_controller(
     return root_obj
 
 
+def _iter_action_fcurves(action: Any) -> list[Any]:
+    """Compatibilità Blender 4.x (`action.fcurves`) e 5.x (Action a layer/channelbag)."""
+    fcurves = getattr(action, "fcurves", None)
+    if fcurves is not None:
+        return list(fcurves)
+    result: list[Any] = []
+    for layer in getattr(action, "layers", []):
+        for strip in getattr(layer, "strips", []):
+            for bag in getattr(strip, "channelbags", []):
+                result.extend(getattr(bag, "fcurves", []))
+    return result
+
+
+def _attach_sampled_animation(
+    obj: bpy.types.Object,
+    anim: dict[str, Any],
+) -> None:
+    """Crea un Action nativo Blender con keyframe (posizione + quaternione) sul periodo macchina."""
+    samples = anim.get("samples")
+    if not isinstance(samples, list) or len(samples) < 2:
+        return
+    step_deg = max(1e-6, float(anim.get("step_deg", 5.0)))
+
+    # Rimuove eventuali animazioni/driver precedenti sull'oggetto
+    if obj.animation_data is not None:
+        obj.animation_data_clear()
+
+    obj.rotation_mode = "QUATERNION"
+    for sample in samples:
+        theta = float(sample["theta_deg"])
+        frame = 1.0 + theta / step_deg
+        orig = sample["origin"]
+        quat = sample["quat_wxyz"]
+        obj.location = (float(orig[0]), float(orig[1]), float(orig[2]))
+        obj.rotation_quaternion = (
+            float(quat[0]),
+            float(quat[1]),
+            float(quat[2]),
+            float(quat[3]),
+        )
+        obj.keyframe_insert(data_path="location", frame=frame)
+        obj.keyframe_insert(data_path="rotation_quaternion", frame=frame)
+
+    # Ripristina lo stato a θ = 0
+    first = samples[0]
+    obj.location = (float(first["origin"][0]), float(first["origin"][1]), float(first["origin"][2]))
+    obj.rotation_quaternion = (
+        float(first["quat_wxyz"][0]),
+        float(first["quat_wxyz"][1]),
+        float(first["quat_wxyz"][2]),
+        float(first["quat_wxyz"][3]),
+    )
+
+    if obj.animation_data and obj.animation_data.action:
+        obj.animation_data.action.name = f"DA_Anim_{obj.get(PROP_ID, obj.name)}"
+        for fc in _iter_action_fcurves(obj.animation_data.action):
+            for kp in fc.keyframe_points:
+                kp.interpolation = "LINEAR"
+            if not any(m.type == "CYCLES" for m in fc.modifiers):
+                fc.modifiers.new(type="CYCLES")
+
+    obj[PROP_ANIM_JSON] = json.dumps(anim, separators=(",", ":"))
+
+
+def _setup_root_timeline_action(
+    root_obj: bpy.types.Object,
+    scene: bpy.types.Scene,
+    machine_period_deg: float,
+    step_deg: float,
+) -> None:
+    """Collega `DA_Root["theta_deg"]` alla timeline di Blender così Play anima tutta la scena."""
+    safe_step = max(1e-6, float(step_deg))
+    end_frame = 1 + max(1, round(machine_period_deg / safe_step))
+    scene.frame_start = 1
+    scene.frame_end = end_frame
+    scene.frame_set(1)
+
+    if root_obj.animation_data is not None:
+        root_obj.animation_data_clear()
+
+    root_obj["theta_deg"] = 0.0
+    root_obj.keyframe_insert(data_path='["theta_deg"]', frame=1)
+    root_obj["theta_deg"] = float(machine_period_deg)
+    root_obj.keyframe_insert(data_path='["theta_deg"]', frame=end_frame)
+    root_obj["theta_deg"] = 0.0
+
+    if root_obj.animation_data and root_obj.animation_data.action:
+        root_obj.animation_data.action.name = f"DA_Timeline_{root_obj.get(PROP_PROJECT, 'automa')}"
+        for fc in _iter_action_fcurves(root_obj.animation_data.action):
+            for kp in fc.keyframe_points:
+                kp.interpolation = "LINEAR"
+            if not any(m.type == "CYCLES" for m in fc.modifiers):
+                fc.modifiers.new(type="CYCLES")
+
+
+def evaluate_sampled_objects_at_theta(
+    root_coll: bpy.types.Collection,
+    theta_deg: float,
+    machine_period_deg: float,
+) -> int:
+    """Aggiorna gli oggetti con animazione campionata alla posa interpolata per `theta_deg`."""
+    period = max(1e-6, float(machine_period_deg))
+    wrapped = float(theta_deg) % period
+    updated = 0
+    for obj in root_coll.all_objects:
+        raw_anim = obj.get(PROP_ANIM_JSON)
+        if not raw_anim:
+            continue
+        try:
+            anim = json.loads(str(raw_anim))
+        except json.JSONDecodeError:
+            continue
+        samples = anim.get("samples")
+        if not isinstance(samples, list) or len(samples) < 2:
+            continue
+        # Trova l'intervallo [s0, s1] che racchiude `wrapped`
+        s0 = samples[0]
+        s1 = samples[-1]
+        for idx in range(len(samples) - 1):
+            a = samples[idx]
+            b = samples[idx + 1]
+            if float(a["theta_deg"]) <= wrapped <= float(b["theta_deg"]):
+                s0, s1 = a, b
+                break
+        t0 = float(s0["theta_deg"])
+        t1 = float(s1["theta_deg"])
+        u = 0.0 if abs(t1 - t0) < 1e-9 else (wrapped - t0) / (t1 - t0)
+        p0 = Vector(s0["origin"])
+        p1 = Vector(s1["origin"])
+        q0 = Quaternion(s0["quat_wxyz"])
+        q1 = Quaternion(s1["quat_wxyz"])
+        obj.rotation_mode = "QUATERNION"
+        obj.location = p0.lerp(p1, u)
+        obj.rotation_quaternion = q0.slerp(q1, u)
+        updated += 1
+    return updated
+
+
 def _attach_rotation_driver(
     obj: bpy.types.Object,
     root_obj: bpy.types.Object,
@@ -370,11 +512,15 @@ def apply_blender_package(
     decisions = plan_reimport(scene_states, manifest, old_manifest=old_manifest)
     impact = compute_impact_report(old_manifest, manifest, decisions)
 
+    machine_period = float(manifest.get("machine_period_deg", 360.0))
+    anim_step = float(manifest.get("animation_step_deg", 5.0))
     root_obj = _ensure_root_controller(
         project_name,
-        float(manifest.get("machine_period_deg", 360.0)),
+        machine_period,
         ctrl_coll,
     )
+    if int(manifest.get("blender_manifest_version", 1)) >= 2:
+        _setup_root_timeline_action(root_obj, target_scene, machine_period, anim_step)
 
     # 1. Aggiorna / crea tutti gli oggetti di controllo
     for ctrl in manifest.get("controls", []):
@@ -424,6 +570,7 @@ def apply_blender_package(
                 _link_only_to(obj, dest_coll)
 
             driver = m_obj.get("driver")
+            animation = m_obj.get("animation")
             if isinstance(driver, dict) and driver.get("kind") == "shaft_rotation":
                 pivot = _ensure_pivot_parent(aid, frame_mat, ctrl_coll, project_name)
                 obj.parent = pivot
@@ -437,6 +584,10 @@ def apply_blender_package(
                     float(driver.get("ratio", 0.0)),
                     int(driver.get("sense", 1)),
                 )
+            elif isinstance(animation, dict) and animation.get("kind") == "sampled_frames":
+                obj.parent = None
+                obj.matrix_world = frame_mat
+                _attach_sampled_animation(obj, animation)
             else:
                 obj.parent = None
                 obj.matrix_world = frame_mat
@@ -464,6 +615,7 @@ def apply_blender_package(
             bpy.data.objects.remove(orphan_pivot, do_unlink=True)
 
     root_coll[PROP_LAST_MANIFEST] = json.dumps(manifest, ensure_ascii=False)
+    root_coll[PROP_LAST_AUTOMA] = json.dumps(pkg.automa, ensure_ascii=False)
     root_coll[PROP_LAST_IMPACT] = json.dumps(impact.to_dict(), ensure_ascii=False)
     root_coll[PROP_LAST_IMPACT_MD] = impact.to_markdown()
     return impact

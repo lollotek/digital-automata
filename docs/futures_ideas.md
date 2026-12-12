@@ -6,13 +6,11 @@ Funzionalità **escluse dall'MVP** (`spec.md` / `roadmap.md` v0.5), tracciate pe
 
 ---
 
-## 2. Round-trip bidirezionale con Blender (D009)
+## 2. Streaming live verso Blender via WebSocket (estensione D009)
 
-* Oggetti di controllo in Blender (assi, perni, proxy, aperture) bloccati di default.
-* L'addon confronta lo stato con il manifest e produce `automa.patch.json` (JSON Patch RFC 6902) con le sole modifiche ammesse.
-* La PWA valida la patch (schema, cinematica, collisioni) e mostra un diff da accettare in tutto o in parte.
-* Trasporto prima su file, poi **WebSocket locale** tramite il backend per aggiornamenti in tempo reale di driver e posizioni nella viewport di Blender.
-* **Si riprende quando:** il bridge unidirezionale (M8) è stabile.
+* Il round-trip bidirezionale su file (`automa.patch.json`, RFC 6902) e l'animazione completa in Blender sono stati implementati in **M9** (D018).
+* Resta come evoluzione futura il **WebSocket locale** tramite il backend per aggiornamenti in tempo reale di driver, posizioni e proposte senza passaggio intermedio su file.
+* **Si riprende quando:** servirà l'iterazione continua in tempo reale tra viewport PWA e Blender.
 
 ## 3. Ingranaggi e trasmissioni esclusi (D004)
 
@@ -73,14 +71,10 @@ Nell'MVP il grafo cinematico resta a un solo livello (`drive → alberi a rotazi
 
 Osservazioni non bloccanti emerse dalla revisione delle PR: non impediscono il merge, ma vanno riprese quando si torna sul codice interessato.
 
-### 10.0b Bridge Blender unidirezionale (M8, PR #33)
+### 10.0b Bridge Blender (M8, PR #33 — risolto in M9)
 
-* **Unificazione delle pose 3D nel core (estensione D017):** `packages/fabrication/src/blender.ts` ricalcola le pose dei membri con `solvePlanar`, `mechanismPlane`, `spurPairPlane` e `bevelLayout`, duplicando parte della logica di `apps/web/src/viewport/scene3d.ts`. Estendere `packages/core/src/pose3d.ts` per esporre anche le pose 3D di corpo camma, ruote cilindriche/coniche, cremagliere e stadi delle onde, condividendo un'unica implementazione tra viewport e Blender (con test di parità tra le due viste).
-* **Animazione completa in Blender (pose campionate / bake):** lo slider `theta_deg` anima solo gli oggetti con driver `shaft_rotation` (alberi, ingranaggi, camme, manovelle/dischi); bielle, bilancieri, gioghi, cremagliere e parti attaccate a membri restano a `θ = 0`. In futuro esportare curve/keyframe campionati sul periodo macchina oppure un driver tabellare.
-* **Ruolo `shell` esplicito nello schema:** oggi `role: "shell"` è derivato con un'euristica (`placement === "mount" || blender.split || exports.includes("blender")`). Alla prossima migrazione di schema aggiungere un campo esplicito `parts[].blender.role`.
-* **Offset dei proxy e documento originale nel pacchetto:** unificare gli offset dei proxy tra parti con e senza IR (incluso `plane`) e valutare se includere nel pacchetto `.zip` il JSON originale oltre al documento migrato `report.data`.
-* **Gestione errori OpenCascade nel backend:** estendere la gestione errori oltre `ValueError`/`RuntimeError` (già tracciato in M7) e formalizzare il versionamento di `blender_manifest_version` in `docs/decisions.md` quando si introdurrà la versione 2 (fase bidirezionale D009).
-* **Si riprende quando:** si affronta il round-trip bidirezionale con Blender (D009) o si estende `pose3d.ts` nel core.
+* Tutte le voci di §10.0b (unificazione `pose3d.ts` con test di parità, animazione completa in Blender con `Action` campionati, campo esplicito `parts[].blender.role` in schema `0.7.0`, offset proxy unificati, gestione errori OpenCascade nel backend e decisione D018 sul versionamento del manifest) sono state chiuse in **M9**.
+* Unico spunto residuo opzionale: includere nel `.zip` Blender anche il JSON originale pre-migrazione accanto al documento migrato `report.data`.
 
 ### 10.0a Profilo dei conici dal core e contratto IR v2 (M7, PR #32)
 

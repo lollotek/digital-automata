@@ -376,7 +376,7 @@ describe("esclusione delle coppie: solo corpi collegati direttamente", () => {
       proxy: { shape: "box", size: [400, 400, 4], anchor: "center", offset: [0, 0, 0] },
       imported_mesh: null,
       fabrication: { process: "fdm", exports: ["stl"] },
-      blender: { split: false, locked_manual_edits: false },
+      blender: { split: false, locked_manual_edits: false, role: "mechanical" },
     });
     const report = analyzeProject(doc);
     const hit = report.derived?.collisions.events.find(
@@ -437,7 +437,7 @@ describe("copertura aggiuntiva M4: fase snap stretta, supporto wall e proxy plan
       },
       imported_mesh: null,
       fabrication: { process: "fdm", exports: ["stl"] },
-      blender: { split: false, locked_manual_edits: false },
+      blender: { split: false, locked_manual_edits: false, role: "mechanical" },
     });
     const report = analyzeProject(wall);
     expect(report.valid).toBe(false);

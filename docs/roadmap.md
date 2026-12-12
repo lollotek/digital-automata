@@ -19,6 +19,7 @@ flowchart LR
     M5 --> M6["M6 Sintesi semplificata"]
     M5 --> M7["M7 Backend STEP"]
     M7 --> M8["M8 Bridge Blender"]
+    M8 --> M9["M9 Round-trip Blender e pose3d"]
 ```
 
 ---
@@ -106,8 +107,20 @@ flowchart LR
 * **Fatto quando:** la testa dell'esempio viene sezionata e scolpita in Blender, il rapporto degli ingranaggi viene cambiato nella PWA, e la reimportazione aggiorna la meccanica, conserva la scultura e segnala l'impatto.
 * **Stato:** completata — `packages/fabrication/src/blender.ts` (`buildBlenderManifest`, `blender_manifest_version: 1`: pose 3D assemblate a `θ = 0` via D017, `params_hash`, driver `shaft_rotation`, oggetti di controllo `ctrl_*` bloccati di default e riepilogo trasmissioni/collisioni) + CLI `pnpm export-blender`; backend `POST /api/export/blender-bundle` (unico generatore del pacchetto `.zip` con `automa.json`, `manifest.json` e `meshes/*.stl` via `build123d`, inclusi i conici dentati 3D); PWA (`ExportDialog` con pulsante **Pacchetto Blender (.zip)**); addon Blender 4.2+ / 5.x `blender/digital_automata_bridge/` (logica pura `core/` testata da `pytest` in CI + strato `bpy` `ops/` in unità 1:1 mm, protezione automatica per `locked_manual_edits`, split e scultura, report d'impatto JSON/Markdown e pannello sidebar `Digital Automata`); fixture variante `fixtures/pedestal_head_and_leg_reimport.automa.json`; verifica automatizzata su Blender 5.1.1 reale (`pnpm verify:blender`, configurabile via `BLENDER_PATH` in `.env.local`) e test E2E Playwright (`blender-export.spec.ts`).
 
+### M9 — Round-trip bidirezionale Blender, animazione completa e unificazione `pose3d`
+
+* **Deliverable:**
+  * unificazione di tutte le pose 3D nel core (`packages/core/src/pose3d.ts`, estensione D017: alberi, cilindrici, conici, cremagliera, camme, planari, onde) condivisa tra viewport 3D (`scene3d.ts`) e manifest Blender (`blender.ts`) con test di parità;
+  * schema `0.7.0` (`parts[].blender.role`, migrazione `0.6.0 → 0.7.0`, decisione **D018**);
+  * manifest Blender v2 (`blender_manifest_version: 2`) con animazione campionata (`sampled_frames`, quaternioni continui) per bielle, bilancieri, gioghi, cremagliere e `parts[]` mobili → `Action` nativi Blender con keyframe e loop `CYCLES` sincronizzati con la timeline e `theta_deg`;
+  * motore patch RFC 6902 nel core (`packages/core/src/patch.ts`, allowlist D009, anteprima diagnostica + collisioni M4) e CLI `pnpm apply-patch`;
+  * addon Blender bidirezionale (`core/patch.py`, `ops/exporter.py`): sblocco esplicito controlli, marcatura nuove parti decorative, esportazione `automa.patch.json`;
+  * dialogo PWA `PatchReviewDialog` (diff per operazione, selezione parziale, anteprima live, undo atomico) + gestione errori OpenCascade leggibile nel backend.
+* **Fatto quando:** in Blender tutta la macchina si anima lungo il periodo macchina, i controlli sbloccati e una nuova parte decorativa esportano `automa.patch.json`, `pnpm apply-patch` e il `PatchReviewDialog` nella PWA validano e applicano in tutto o in parte la proposta con undo atomico.
+* **Stato:** completata (`packages/schema` v0.7.0, `packages/core/src/pose3d.ts` + `patch.ts`, `packages/fabrication/src/blender.ts` v2, `backend/`, `blender/digital_automata_bridge/`, `apps/web/src/blender/PatchReviewDialog.tsx`, `fixtures/pedestal_head_and_leg_patch.json`, `verify_m9_roundtrip.py`, `blender-patch.spec.ts`).
+
 ---
 
-## 3. Dopo l'MVP
+## 3. Dopo M9
 
-Vedi `futures_ideas.md`: catene cinematiche e alberi oscillanti, tiranti flessibili, round-trip bidirezionale, ingranaggi esclusi da D004, meccanismi intermittenti, anteprima fisica, CAD in WASM, streaming verso Blender.
+Vedi `futures_ideas.md`: streaming live WebSocket verso Blender, catene cinematiche e alberi oscillanti, tiranti flessibili, ingranaggi esclusi da D004, meccanismi intermittenti, anteprima fisica, CAD in WASM.
