@@ -45,6 +45,7 @@ export interface AutomaPatchFile {
   readonly generated_at: string | null;
   readonly source: string;
   readonly operations: readonly AutomaPatchOp[];
+  readonly warnings: readonly string[];
 }
 
 export type ParsePatchResult = { ok: true; patch: AutomaPatchFile } | { ok: false; error: string };
@@ -317,6 +318,7 @@ export function parseAutomaPatch(raw: unknown): ParsePatchResult {
         generated_at: null,
         source: "rfc6902_array",
         operations,
+        warnings: [],
       },
     };
   }
@@ -358,6 +360,9 @@ export function parseAutomaPatch(raw: unknown): ParsePatchResult {
       generated_at: typeof obj.generated_at === "string" ? obj.generated_at : null,
       source: typeof obj.source === "string" ? obj.source : "blender_bridge",
       operations,
+      warnings: Array.isArray(obj.warnings)
+        ? obj.warnings.filter((w): w is string => typeof w === "string" && w.trim().length > 0)
+        : [],
     },
   };
 }

@@ -71,10 +71,14 @@ Nell'MVP il grafo cinematico resta a un solo livello (`drive → alberi a rotazi
 
 Osservazioni non bloccanti emerse dalla revisione delle PR: non impediscono il merge, ma vanno riprese quando si torna sul codice interessato.
 
-### 10.0b Bridge Blender (M8, PR #33 — risolto in M9)
+### 10.0b Bridge Blender (M8, PR #33 — risolto in M9, PR #34)
 
-* Tutte le voci di §10.0b (unificazione `pose3d.ts` con test di parità, animazione completa in Blender con `Action` campionati, campo esplicito `parts[].blender.role` in schema `0.7.0`, offset proxy unificati, gestione errori OpenCascade nel backend e decisione D018 sul versionamento del manifest) sono state chiuse in **M9**.
-* Unico spunto residuo opzionale: includere nel `.zip` Blender anche il JSON originale pre-migrazione accanto al documento migrato `report.data`.
+* Tutte le voci di §10.0b (unificazione `pose3d.ts` con test di parità anche verso `scene3d.ts`, animazione completa in Blender con `Action` campionati, campo esplicito `parts[].blender.role` in schema `0.7.0`, offset proxy unificati, gestione errori OpenCascade nel backend e decisione D018 sul versionamento del manifest) sono state chiuse in **M9**.
+* **Follow-up non bloccanti emersi dalla revisione della PR #34 (M9):**
+  * **Selezione parziale su array RFC 6902 grezzi con `add`/`remove` per indice:** l'addon Blender emette solo `replace` e `add /parts/-` (immuni da shift di indice), ma su array JSON Patch grezzi arbitrari deselezionare un `add`/`remove` intermedio può spostare gli indici delle operazioni successive; valutare il ricalcolo degli indici se si supporteranno patch manuali con `remove`/`add` posizionali.
+  * **Nuove parti decorative ruotate e `placement`:** `_collect_new_decorative_parts` usa `obj.dimensions` (assi locali dell'oggetto) e imposta sempre `placement: "external"` per gli attacchi diversi da `mount`; in futuro proiettare gli 8 vertici della bounding box negli assi `(u, v, w)` dell'attacco e consentire la scelta `internal`/`external` nell'operatore `DA_OT_TagDecorativePart`.
+  * **Formattazione dei fixture nelle migrazioni future:** nelle prossime migrazioni di schema preferire modifiche mirate (o uno script che mantenga compatti i vettori numerici) per ridurre il rumore nei diff git dei fixture.
+  * **Documento pre-migrazione nel `.zip` Blender:** valutare se includere nel pacchetto anche il JSON originale pre-migrazione accanto al documento migrato `report.data`.
 
 ### 10.0a Profilo dei conici dal core e contratto IR v2 (M7, PR #32)
 

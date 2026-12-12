@@ -124,8 +124,20 @@ export function PatchReviewDialog({ report }: { report: ProjectReport }) {
 
   const deselectAll = () => setSelectedIds(new Set());
 
+  const hasRiskyImpact = Boolean(
+    preview && (!preview.validProject || preview.addedCollisions.length > 0),
+  );
+
   const handleApply = () => {
     if (!preview?.patchedDoc || preview.appliedCount === 0) return;
+    if (
+      hasRiskyImpact &&
+      !window.confirm(
+        "La patch selezionata introduce errori cinematici o nuove collisioni. Vuoi applicarla comunque?",
+      )
+    ) {
+      return;
+    }
     replaceDoc(preview.patchedDoc as unknown as ProjectDoc);
     setOpen(false);
     setPatch(null);
@@ -260,6 +272,33 @@ export function PatchReviewDialog({ report }: { report: ProjectReport }) {
               </div>
             )}
 
+            {patch.base_schema_version &&
+              report.data &&
+              patch.base_schema_version !== report.data.schema_version && (
+                <div
+                  className="rounded border border-amber-500/40 bg-amber-500/10 p-2 text-xs text-amber-700"
+                  data-testid="patch-schema-warning"
+                >
+                  Attenzione: la patch è stata generata su schema{" "}
+                  <code>{patch.base_schema_version}</code>, mentre il progetto aperto usa{" "}
+                  <code>{report.data.schema_version}</code>.
+                </div>
+              )}
+
+            {patch.warnings.length > 0 && (
+              <div
+                className="rounded border border-amber-500/40 bg-amber-500/10 p-2 text-xs text-amber-800"
+                data-testid="patch-blender-warnings"
+              >
+                <div className="font-medium">Avvisi dall'addon Blender:</div>
+                <ul className="mt-1 list-disc pl-4">
+                  {patch.warnings.map((w) => (
+                    <li key={w}>{w}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
             {/* Lista operazioni con checkbox */}
             <div className="flex flex-col gap-1.5" data-testid="patch-ops-list">
               {preview.ops.map((item) => {
@@ -356,8 +395,16 @@ export function PatchReviewDialog({ report }: { report: ProjectReport }) {
           <Button variant="ghost" size="sm" onClick={() => setOpen(false)}>
             Annulla
           </Button>
-          <Button size="sm" disabled={!canApply} onClick={handleApply} data-testid="patch-apply">
-            Applica selezionate ({preview?.appliedCount ?? 0})
+          <Button
+            size="sm"
+            variant={hasRiskyImpact ? "destructive" : "default"}
+            disabled={!canApply}
+            onClick={handleApply}
+            data-testid="patch-apply"
+          >
+            {hasRiskyImpact
+              ? `Applica comunque (${preview?.appliedCount ?? 0})`
+              : `Applica selezionate (${preview?.appliedCount ?? 0})`}
           </Button>
         </div>
       </DialogContent>

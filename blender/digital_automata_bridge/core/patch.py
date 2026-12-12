@@ -340,11 +340,12 @@ def build_automa_patch(
                         f"{st.automa_id}: spostamento fuori piano di {w_off:.2f} mm "
                         "proiettato sul piano del meccanismo."
                     )
-                old_2d = (
-                    meta.get("ground_pivot_2d")
-                    or meta.get("lever_pivot_2d")
-                    or meta.get("pivot_2d")
-                )
+                pivot_meta_key = {
+                    "ground_pivot": "ground_pivot_2d",
+                    "lever_pivot": "lever_pivot_2d",
+                    "follower/pivot": "pivot_2d",
+                }.get(pivot_field, "ground_pivot_2d")
+                old_2d = meta.get(pivot_meta_key)
                 push_op(
                     op="replace",
                     path=f"{base_ptr}/{pivot_field}",

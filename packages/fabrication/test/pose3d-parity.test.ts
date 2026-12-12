@@ -7,10 +7,12 @@ import {
   partOrientedWorldFrame,
   planarMemberFramesAt,
   type RigidFrame3D,
+  rackPinionFramesAt,
   radialCamFramesAt,
   shaftFrameAt,
   spurPairFramesAt,
   type V3,
+  waveStageFramesAt,
 } from "@da/core";
 import { describe, expect, it } from "vitest";
 import { BLENDER_MANIFEST_VERSION, buildBlenderManifest } from "../src";
@@ -61,13 +63,16 @@ describe("M9: parità pose3d.ts ↔ buildBlenderManifest e animazione campionata
         if (sf && obj) expectFrameClose(obj.frame, sf.startFrame);
       }
 
-      // Trasmissioni
+      // Trasmissioni (spur_pair, bevel_pair_90, rack_pinion — nessun salto silenzioso)
       for (const t of doc.transmissions) {
         if (t.kind === "spur_pair") {
           const geom = report.transmissions?.spur.get(t.id);
           const frames = geom ? spurPairFramesAt(doc, graph, t, geom, 0) : null;
           const d1 = byId.get(`${t.id}_driver`);
           const d2 = byId.get(`${t.id}_driven`);
+          expect(frames, `${fname}:${t.id}`).not.toBeNull();
+          expect(d1, `${fname}:${t.id}_driver`).toBeDefined();
+          expect(d2, `${fname}:${t.id}_driven`).toBeDefined();
           if (frames && d1 && d2) {
             expectFrameClose(d1.frame, frames.driverFrame);
             expectFrameClose(d2.frame, frames.drivenFrame);
@@ -77,33 +82,65 @@ describe("M9: parità pose3d.ts ↔ buildBlenderManifest e animazione campionata
           const frames = geom ? bevelPairFramesAt(doc, graph, t, geom, 0) : null;
           const d1 = byId.get(`${t.id}_driver`);
           const d2 = byId.get(`${t.id}_driven`);
+          expect(frames, `${fname}:${t.id}`).not.toBeNull();
+          expect(d1, `${fname}:${t.id}_driver`).toBeDefined();
+          expect(d2, `${fname}:${t.id}_driven`).toBeDefined();
           if (frames && d1 && d2) {
             expectFrameClose(d1.frame, frames.driver.heelFrame);
             expectFrameClose(d2.frame, frames.driven.heelFrame);
           }
+        } else if (t.kind === "rack_pinion") {
+          const frames = rackPinionFramesAt(doc, graph, t, 0);
+          const pinion = byId.get(`${t.id}_pinion`);
+          const rack = byId.get(`${t.id}_rack`);
+          expect(frames, `${fname}:${t.id}`).not.toBeNull();
+          expect(pinion, `${fname}:${t.id}_pinion`).toBeDefined();
+          expect(rack, `${fname}:${t.id}_rack`).toBeDefined();
+          if (frames && pinion && rack) {
+            expectFrameClose(pinion.frame, frames.pinionFrame);
+            expectFrameClose(rack.frame, frames.rackFrame);
+          }
         }
       }
 
-      // Meccanismi
+      // Meccanismi (radial_cam, four_bar, multi_phase_wave — nessun salto silenzioso)
       for (const m of doc.mechanisms) {
         if (!m.enabled) continue;
         if (m.kind === "radial_cam") {
           const cf = radialCamFramesAt(doc, graph, m, 0);
           const obj = byId.get(m.id);
+          expect(cf && obj, `${fname}:${m.id}`).toBeTruthy();
           if (cf && obj) expectFrameClose(obj.frame, cf.camFrame);
         } else if (m.kind === "four_bar") {
           const pf = planarMemberFramesAt(doc, graph, m, 0);
           const coupler = byId.get(`${m.id}_coupler`);
           const rocker = byId.get(`${m.id}_rocker`);
+          expect(pf?.members.coupler && coupler, `${fname}:${m.id}_coupler`).toBeTruthy();
+          expect(pf?.members.rocker && rocker, `${fname}:${m.id}_rocker`).toBeTruthy();
           if (pf?.members.coupler && coupler) expectFrameClose(coupler.frame, pf.members.coupler);
           if (pf?.members.rocker && rocker) expectFrameClose(rocker.frame, pf.members.rocker);
+        } else if (m.kind === "multi_phase_wave") {
+          const wf = waveStageFramesAt(doc, graph, m, 0);
+          expect(wf, `${fname}:${m.id}`).not.toBeNull();
+          if (wf) {
+            for (const seg of wf.stages) {
+              const crankId =
+                m.stage.kind === "eccentric"
+                  ? `${m.id}_seg${seg.index}_disc`
+                  : `${m.id}_seg${seg.index}_crank`;
+              const obj = byId.get(crankId);
+              expect(obj, `${fname}:${crankId}`).toBeDefined();
+              if (obj) expectFrameClose(obj.frame, seg.crankFrame);
+            }
+          }
         }
       }
 
-      // Parti
+      // Parti (con orientamento proxy.axis / proxy.normal)
       for (const p of doc.parts) {
         const wf = partOrientedWorldFrame(doc, graph, p, 0);
         const obj = byId.get(p.id);
+        expect(wf && obj, `${fname}:${p.id}`).toBeTruthy();
         if (wf && obj) expectFrameClose(obj.frame, wf);
       }
     }

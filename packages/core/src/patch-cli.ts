@@ -99,6 +99,10 @@ if (asJson) {
         applied_count: preview.appliedCount,
         rejected_count: preview.rejectedCount,
         conflict_count: preview.conflictCount,
+        warnings: patch.warnings,
+        schema_version_mismatch:
+          Boolean(patch.base_schema_version) &&
+          patch.base_schema_version !== baseDoc.schema_version,
         added_issues: preview.addedIssues,
         resolved_issues: preview.resolvedIssues,
         added_collisions: preview.addedCollisions,
@@ -126,6 +130,14 @@ if (asJson) {
   console.log(
     `Patch "${patch.project_name || "senza nome"}": ${preview.appliedCount} applicate, ${preview.conflictCount} conflitti, ${preview.rejectedCount} rifiutate.`,
   );
+  if (patch.base_schema_version && patch.base_schema_version !== baseDoc.schema_version) {
+    console.log(
+      `  [AVVISO] Versione schema patch (${patch.base_schema_version}) diversa dal progetto (${baseDoc.schema_version}).`,
+    );
+  }
+  for (const w of patch.warnings) {
+    console.log(`  [AVVISO BLENDER] ${w}`);
+  }
   for (const item of preview.ops) {
     const tag = !item.allowed
       ? "[RIFIUTATA]"
