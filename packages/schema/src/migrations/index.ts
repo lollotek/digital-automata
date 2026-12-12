@@ -39,8 +39,33 @@ function migrate050To060(doc: Record<string, unknown>): Record<string, unknown> 
   return doc;
 }
 
+/**
+ * 0.6.0 → 0.7.0:
+ * - aggiunge il ruolo esplicito `parts[].blender.role` (`"mechanical" | "shell"`),
+ *   derivato dall'euristica M8 (`placement === "mount" || blender.split || exports.includes("blender")`).
+ */
+function migrate060To070(doc: Record<string, unknown>): Record<string, unknown> {
+  if (!Array.isArray(doc.parts)) return doc;
+  for (const part of doc.parts) {
+    if (!part || typeof part !== "object") continue;
+    const p = part as Record<string, unknown>;
+    if (!p.blender || typeof p.blender !== "object") {
+      p.blender = { split: false, locked_manual_edits: false };
+    }
+    const blender = p.blender as Record<string, unknown>;
+    if (blender.role === "mechanical" || blender.role === "shell") continue;
+    const fab = p.fabrication as { exports?: unknown } | undefined;
+    const exportsList = Array.isArray(fab?.exports) ? fab.exports : [];
+    const isShell =
+      p.placement === "mount" || blender.split === true || exportsList.includes("blender");
+    blender.role = isShell ? "shell" : "mechanical";
+  }
+  return doc;
+}
+
 export const MIGRATIONS: readonly Migration[] = [
   { from: "0.5.0", to: "0.6.0", up: migrate050To060 },
+  { from: "0.6.0", to: "0.7.0", up: migrate060To070 },
 ];
 
 export type MigrateResult =

@@ -1,44 +1,41 @@
 /**
- * Costruttore del manifest per il bridge Blender unidirezionale (M8, D009, D017).
+ * Costruttore del manifest per il bridge Blender bidirezionale (M8/M9, D009, D017, D018).
  *
- * Calcola in TypeScript puro (unica fonte di verità per cinematica, pose 3D e `params_hash`)
- * il `BlenderPackageManifest` che accompagna `automa.json` e le mesh `meshes/*.stl` nel
- * pacchetto `.zip` generato dal backend locale (`POST /api/export/blender-bundle`).
+ * Calcola in TypeScript puro (unica fonte di verità per cinematica, pose 3D via `pose3d.ts`
+ * e `params_hash`) il `BlenderPackageManifest` v2 che accompagna `automa.json` e le mesh
+ * `meshes/*.stl` nel pacchetto `.zip` generato dal backend locale (`POST /api/export/blender-bundle`).
  *
  * Convenzioni:
  * - Unità: mm (1 unità Blender = 1 mm con `scale_length = 0.001`).
  * - Sistema di riferimento destro `(X, Y, Z)` con `+Z` verso l'alto (identico a Blender).
- * - Tutte le `parts[]` sono collocate tramite `partWorldFrame` (D017).
+ * - Tutte le pose di alberi, trasmissioni, meccanismi e `parts[]` derivano da `pose3d.ts` (D017).
+ * - Gli oggetti mobili non riducibili a una rotazione d'albero includono `animation` campionata.
  */
 import {
-  add,
-  bevelLayout,
-  crankAngleDeg,
-  cross,
+  bevelPairFramesAt,
   DEFAULT_LAYER_STEP_MM,
-  dot,
-  mechanismPlane,
+  frameToQuaternionWxyz,
   orthonormalBasisFromW,
   PLANAR_KINDS,
   type PlanarKind,
   type ProjectReport,
-  partWorldFrame,
+  partOrientedWorldFrame,
+  planarMemberFramesAt,
   type RigidFrame3D,
+  rackPinionFramesAt,
+  radialCamFramesAt,
   resolveAttachFrame,
-  scale,
-  solvePlanar,
-  spurPairPlane,
-  sub,
-  toNumber,
+  shaftFrameAt,
+  spurPairFramesAt,
   unit,
-  type V2,
   type V3,
+  waveStageFramesAt,
 } from "@da/core";
 import { stableParamsHash } from "./fasteners";
 import { buildFabricationIR } from "./ir";
 import type { FabricationIR, FabricationPartIR } from "./types";
 
-export const BLENDER_MANIFEST_VERSION = 1;
+export const BLENDER_MANIFEST_VERSION = 2;
 
 export type BlenderRole = "mechanical" | "shell" | "control";
 
@@ -57,6 +54,18 @@ export interface BlenderDriverSpec {
   readonly ratio: number;
   /** Verso locale attorno all'asse `w` dell'oggetto (`+1` o `-1`). */
   readonly sense: 1 | -1;
+}
+
+export interface BlenderSampledPose {
+  readonly theta_deg: number;
+  readonly origin: V3;
+  readonly quat_wxyz: readonly [number, number, number, number];
+}
+
+export interface BlenderAnimationSpec {
+  readonly kind: "sampled_frames";
+  readonly step_deg: number;
+  readonly samples: readonly BlenderSampledPose[];
 }
 
 export type BlenderProxySpec =
@@ -95,9 +104,11 @@ export interface BlenderObjectManifest {
   readonly blender?: {
     readonly split: boolean;
     readonly locked_manual_edits: boolean;
+    readonly role: "mechanical" | "shell";
   };
   readonly attach_control_id?: string;
   readonly driver?: BlenderDriverSpec;
+  readonly animation?: BlenderAnimationSpec;
 }
 
 export interface BlenderControlManifest {
@@ -106,6 +117,7 @@ export interface BlenderControlManifest {
   readonly role: "control";
   readonly control_kind: BlenderControlKind;
   readonly target_id: string;
+  readonly json_pointer_base: string;
   readonly params_hash: string;
   readonly frame: RigidFrame3D;
   readonly locked_by_default: true;
@@ -145,6 +157,7 @@ export interface BlenderPackageManifest {
   readonly project_name: string;
   readonly units: "mm";
   readonly machine_period_deg: number;
+  readonly animation_step_deg: number;
   readonly master_shaft_id: string;
   readonly objects: readonly BlenderObjectManifest[];
   readonly controls: readonly BlenderControlManifest[];
@@ -153,9 +166,16 @@ export interface BlenderPackageManifest {
   readonly warnings: readonly string[];
 }
 
-const DEG2RAD = Math.PI / 180;
 const round6 = (x: number): number => Math.round(x * 1e6) / 1e6;
 const roundV3 = (v: V3): V3 => [round6(v[0]), round6(v[1]), round6(v[2])];
+const roundQuat = (
+  q: readonly [number, number, number, number],
+): readonly [number, number, number, number] => [
+  round6(q[0]),
+  round6(q[1]),
+  round6(q[2]),
+  round6(q[3]),
+];
 
 function roundFrame(f: RigidFrame3D): RigidFrame3D {
   return {
@@ -166,43 +186,105 @@ function roundFrame(f: RigidFrame3D): RigidFrame3D {
   };
 }
 
-function rotateFrameAroundW(f: RigidFrame3D, deg: number): RigidFrame3D {
-  if (Math.abs(deg) < 1e-9) return f;
-  const rad = deg * DEG2RAD;
-  const c = Math.cos(rad);
-  const s = Math.sin(rad);
-  const u = add(scale(f.u, c), scale(f.v, s));
-  const v = cross(f.w, u);
-  return { origin: f.origin, u, v, w: f.w };
-}
-
 function safeMeshFilename(id: string): string {
   const cleaned = id.replace(/[^a-zA-Z0-9._-]+/g, "_").replace(/^_+|_+$/g, "");
   return `meshes/${cleaned || "part"}.stl`;
 }
 
-function planeFrameAt(
-  plane: { origin: V3; u: V3; v: V3; axis: V3 },
-  layerOffset: number,
-  origin2D: V2,
-  angleDeg: number,
-  extraAxial = 0,
-): RigidFrame3D {
-  const rad = angleDeg * DEG2RAD;
-  const c = Math.cos(rad);
-  const s = Math.sin(rad);
-  const u = add(scale(plane.u, c), scale(plane.v, s));
-  const w = plane.axis;
-  const v = cross(w, u);
-  const origin = add(
-    add(plane.origin, scale(w, layerOffset + extraAxial)),
-    add(scale(plane.u, origin2D[0]), scale(plane.v, origin2D[1])),
-  );
-  return roundFrame({ origin, u, v, w });
+/** Sceglie un passo di campionamento animazione che divide il periodo e resta ≤ ~180 fotogrammi. */
+function chooseAnimationStep(periodDeg: number, baseStepDeg: number): number {
+  const candidates = [1, 2, 3, 4, 5, 6, 9, 10, 12, 15, 18, 20, 30];
+  const minStep = Math.max(baseStepDeg, periodDeg / 180);
+  for (const c of candidates) {
+    if (c >= minStep && Math.abs(periodDeg % c) < 1e-6) return c;
+  }
+  return Math.max(baseStepDeg, Math.ceil(periodDeg / 180));
+}
+
+function sampleObjectAnimation(
+  periodDeg: number,
+  stepDeg: number,
+  evalFrame: (thetaDeg: number) => RigidFrame3D | null,
+): BlenderAnimationSpec | undefined {
+  const samples: BlenderSampledPose[] = [];
+  let prevQuat: readonly [number, number, number, number] | null = null;
+  let moved = false;
+  let firstOrigin: V3 | null = null;
+  let firstQuat: readonly [number, number, number, number] | null = null;
+
+  const steps = Math.max(1, Math.round(periodDeg / stepDeg));
+  for (let i = 0; i <= steps; i++) {
+    const theta = i === steps ? periodDeg : round6(i * stepDeg);
+    const frame = evalFrame(theta);
+    if (!frame) continue;
+    let q = frameToQuaternionWxyz(frame);
+    if (prevQuat) {
+      const qDot =
+        prevQuat[0] * q[0] + prevQuat[1] * q[1] + prevQuat[2] * q[2] + prevQuat[3] * q[3];
+      if (qDot < 0) {
+        q = [-q[0], -q[1], -q[2], -q[3]];
+      }
+    }
+    const rOrigin = roundV3(frame.origin);
+    const rQuat = roundQuat(q);
+    if (!firstOrigin || !firstQuat) {
+      firstOrigin = rOrigin;
+      firstQuat = rQuat;
+    } else if (!moved) {
+      const dist = Math.hypot(
+        rOrigin[0] - firstOrigin[0],
+        rOrigin[1] - firstOrigin[1],
+        rOrigin[2] - firstOrigin[2],
+      );
+      const qDot0 = Math.abs(
+        firstQuat[0] * rQuat[0] +
+          firstQuat[1] * rQuat[1] +
+          firstQuat[2] * rQuat[2] +
+          firstQuat[3] * rQuat[3],
+      );
+      if (dist > 1e-4 || qDot0 < 1 - 1e-6) moved = true;
+    }
+    prevQuat = q;
+    samples.push({ theta_deg: theta, origin: rOrigin, quat_wxyz: rQuat });
+  }
+
+  if (!moved || samples.length < 2) return undefined;
+  return { kind: "sampled_frames", step_deg: stepDeg, samples };
 }
 
 /**
- * Costruisce il `BlenderPackageManifest` completo a partire dal `ProjectReport` del core
+ * Calcola l'offset locale unificato per le `parts[]` (sia con STL generato da IR sia solo proxy,
+ * incluso `plane` — §10.0b).
+ */
+function partLocalMeshOffset(proxy: BlenderProxySpec, hasIrMesh: boolean): V3 {
+  if (proxy.shape === "box") {
+    const [sx, sy, szDim] = proxy.size;
+    if (hasIrMesh) {
+      return proxy.anchor === "min_corner"
+        ? [round6(sx / 2), round6(sy / 2), 0]
+        : [0, 0, round6(-szDim / 2)];
+    }
+    // Proxy cubo bmesh è centrato in (0, 0, 0): se `min_corner`, trasla di (+sx/2, +sy/2, +sz/2)
+    return proxy.anchor === "min_corner"
+      ? [round6(sx / 2), round6(sy / 2), round6(szDim / 2)]
+      : [0, 0, 0];
+  }
+  if (proxy.shape === "cylinder") {
+    if (hasIrMesh) {
+      return proxy.anchor === "min_corner" ? [0, 0, 0] : [0, 0, round6(-proxy.height / 2)];
+    }
+    return proxy.anchor === "min_corner" ? [0, 0, round6(proxy.height / 2)] : [0, 0, 0];
+  }
+  // `plane`
+  const [sx, sy] = proxy.size;
+  if (hasIrMesh) {
+    return proxy.anchor === "min_corner" ? [round6(sx / 2), round6(sy / 2), 0] : [0, 0, -1];
+  }
+  return proxy.anchor === "min_corner" ? [round6(sx / 2), round6(sy / 2), 0] : [0, 0, 0];
+}
+
+/**
+ * Costruisce il `BlenderPackageManifest` v2 completo a partire dal `ProjectReport` del core
  * e (opzionalmente) dall'`FabricationIR` già calcolato.
  */
 export function buildBlenderManifest(
@@ -216,11 +298,12 @@ export function buildBlenderManifest(
   if (!doc || !graph) {
     return {
       blender_manifest_version: BLENDER_MANIFEST_VERSION,
-      schema_version: report.schemaVersion ?? "0.6.0",
+      schema_version: report.schemaVersion ?? "0.7.0",
       ir_version: ir.ir_version,
       project_name: ir.project_name,
       units: "mm",
       machine_period_deg: 360,
+      animation_step_deg: 5,
       master_shaft_id: "",
       objects: [],
       controls: [],
@@ -230,17 +313,13 @@ export function buildBlenderManifest(
     };
   }
 
+  const machinePeriod = graph.machinePeriodDeg ?? 360;
+  const animStep = chooseAnimationStep(machinePeriod, doc.timeline.base_step_deg);
   const irById = new Map<string, FabricationPartIR>(ir.parts.map((p) => [p.id, p]));
-  const shaftsById = new Map(doc.shafts.map((s) => [s.id, s]));
   const objects: BlenderObjectManifest[] = [];
   const controls: BlenderControlManifest[] = [];
   const transmissions: BlenderTransmissionSummary[] = [];
   const warnings: string[] = [...ir.warnings];
-
-  const shaftRatio = (shaftId: string): number => {
-    const node = graph.shafts.get(shaftId);
-    return node ? toNumber(node.ratio) : 0;
-  };
 
   // 1. Oggetti di controllo delle zone del supporto (`safe_zone`, `forbidden_zones`, `exit_ports`)
   const sz = doc.mount.safe_zone;
@@ -251,6 +330,7 @@ export function buildBlenderManifest(
     role: "control",
     control_kind: "safe_zone",
     target_id: "mount",
+    json_pointer_base: "/mount/safe_zone",
     params_hash: stableParamsHash(sz),
     frame: roundFrame({
       origin: [
@@ -271,7 +351,7 @@ export function buildBlenderManifest(
     },
   });
 
-  for (const fz of doc.mount.forbidden_zones) {
+  doc.mount.forbidden_zones.forEach((fz, fzIdx) => {
     const fzSize: V3 = [
       fz.box.max[0] - fz.box.min[0],
       fz.box.max[1] - fz.box.min[1],
@@ -283,6 +363,7 @@ export function buildBlenderManifest(
       role: "control",
       control_kind: "forbidden_zone",
       target_id: fz.id,
+      json_pointer_base: `/mount/forbidden_zones/${fzIdx}`,
       params_hash: stableParamsHash(fz),
       frame: roundFrame({
         origin: [
@@ -296,15 +377,16 @@ export function buildBlenderManifest(
       }),
       locked_by_default: true,
       metadata: {
+        index: fzIdx,
         shape: "box",
         size: roundV3(fzSize),
         min: fz.box.min,
         max: fz.box.max,
       },
     });
-  }
+  });
 
-  for (const ep of doc.mount.exit_ports) {
+  doc.mount.exit_ports.forEach((ep, epIdx) => {
     const w = unit(ep.axis) ?? ([0, 0, 1] as V3);
     const basis = orthonormalBasisFromW(w);
     controls.push({
@@ -313,24 +395,37 @@ export function buildBlenderManifest(
       role: "control",
       control_kind: "exit_port",
       target_id: ep.id,
+      json_pointer_base: `/mount/exit_ports/${epIdx}`,
       params_hash: stableParamsHash(ep),
       frame: roundFrame({ origin: ep.position, ...basis }),
       locked_by_default: true,
       metadata:
         ep.shape === "cylinder"
-          ? { shape: "cylinder", radius: ep.radius, length: ep.length, mode: ep.mode }
-          : { shape: "box", size: ep.size, mode: ep.mode },
+          ? {
+              index: epIdx,
+              shape: "cylinder",
+              radius: ep.radius,
+              length: ep.length,
+              position: ep.position,
+              axis: ep.axis,
+              mode: ep.mode,
+            }
+          : {
+              index: epIdx,
+              shape: "box",
+              size: ep.size,
+              position: ep.position,
+              axis: ep.axis,
+              mode: ep.mode,
+            },
     });
-  }
+  });
 
-  // 2. Alberi (`shafts`) + empty di controllo assi
-  for (const s of doc.shafts) {
-    const base = resolveAttachFrame(doc, graph, { shaft_id: s.id }, 0);
-    if (!base) continue;
-    const ratio = shaftRatio(s.id);
-    const length = Math.max(1, s.span[1] - s.span[0]);
-    const originMin = add(s.position, scale(base.w, s.span[0]));
-    const frameAtStart = roundFrame({ origin: originMin, u: base.u, v: base.v, w: base.w });
+  // 2. Alberi (`shafts`) + empty di controllo assi (pose unificate via `shaftFrameAt`)
+  doc.shafts.forEach((s, sIdx) => {
+    const sf = shaftFrameAt(doc, graph, s.id, 0);
+    if (!sf) return;
+    const frameAtStart = roundFrame(sf.startFrame);
 
     controls.push({
       automa_id: `ctrl_shaft_${s.id}`,
@@ -338,22 +433,24 @@ export function buildBlenderManifest(
       role: "control",
       control_kind: "shaft_axis",
       target_id: s.id,
+      json_pointer_base: `/shafts/${sIdx}`,
       params_hash: stableParamsHash({
         position: s.position,
         axis: s.axis,
         span: s.span,
         diameter: s.diameter,
-        ratio,
+        ratio: sf.ratio,
       }),
-      frame: roundFrame(base),
+      frame: roundFrame(sf.baseFrame),
       locked_by_default: true,
       metadata: {
+        index: sIdx,
         position: s.position,
         axis: s.axis,
         span: s.span,
         diameter: s.diameter,
         material: s.material,
-        ratio,
+        ratio: sf.ratio,
       },
     });
 
@@ -369,10 +466,9 @@ export function buildBlenderManifest(
         mesh_file: safeMeshFilename(irShaft.id),
         frame: frameAtStart,
         local_mesh_offset: [0, 0, 0],
-        driver: { kind: "shaft_rotation", shaft_id: s.id, ratio, sense: 1 },
+        driver: { kind: "shaft_rotation", shaft_id: s.id, ratio: sf.ratio, sense: 1 },
       });
     } else {
-      // Albero commerciale (tondino metallico/legno): proxy cilindrico in Blender
       objects.push({
         automa_id: s.id,
         label: `Albero ${s.id} (${s.material}, Ø${s.diameter} mm)`,
@@ -382,32 +478,24 @@ export function buildBlenderManifest(
         ir_part_id: null,
         mesh_file: null,
         frame: frameAtStart,
-        local_mesh_offset: [0, 0, round6(length / 2)],
+        local_mesh_offset: [0, 0, round6(sf.length / 2)],
         proxy: {
           shape: "cylinder",
           radius: s.diameter / 2,
-          height: length,
+          height: sf.length,
           anchor: "center",
         },
-        driver: { kind: "shaft_rotation", shaft_id: s.id, ratio, sense: 1 },
+        driver: { kind: "shaft_rotation", shaft_id: s.id, ratio: sf.ratio, sense: 1 },
       });
     }
-  }
+  });
 
-  // 3. Trasmissioni (`spur_pair`, `bevel_pair_90`, `rack_pinion`)
+  // 3. Trasmissioni (`spur_pair`, `bevel_pair_90`, `rack_pinion` — pose unificate dal core)
   for (const t of doc.transmissions) {
-    const driver = shaftsById.get(t.driver_shaft_id);
-    if (!driver) continue;
-
     if (t.kind === "spur_pair") {
-      const driven = shaftsById.get(t.driven_shaft_id);
       const geom = report.transmissions?.spur.get(t.id);
-      const plane = driven ? spurPairPlane(t, driver, driven) : null;
-      if (!driven || !geom || !plane) continue;
-
-      const driverRatio = shaftRatio(driver.id);
-      const drivenRatio = shaftRatio(driven.id);
-      const rest2 = 180 + 180 / geom.gears[1].teeth;
+      const frames = geom ? spurPairFramesAt(doc, graph, t, geom, 0) : null;
+      if (!geom || !frames) continue;
 
       transmissions.push({
         id: t.id,
@@ -424,14 +512,6 @@ export function buildBlenderManifest(
         }),
       });
 
-      const baseFrame: RigidFrame3D = {
-        origin: plane.origin,
-        u: plane.u,
-        v: plane.v,
-        w: plane.axis,
-      };
-      const c2 = add(plane.origin, scale(plane.u, plane.shaftDistance));
-
       const irDriver = irById.get(`${t.id}_driver`);
       if (irDriver) {
         objects.push({
@@ -442,9 +522,14 @@ export function buildBlenderManifest(
           params_hash: irDriver.params_hash,
           ir_part_id: irDriver.id,
           mesh_file: safeMeshFilename(irDriver.id),
-          frame: roundFrame(baseFrame),
+          frame: roundFrame(frames.driverFrame),
           local_mesh_offset: [0, 0, round6(-t.face_width / 2)],
-          driver: { kind: "shaft_rotation", shaft_id: driver.id, ratio: driverRatio, sense: 1 },
+          driver: {
+            kind: "shaft_rotation",
+            shaft_id: t.driver_shaft_id,
+            ratio: frames.driverRatio,
+            sense: 1,
+          },
         });
       }
 
@@ -458,13 +543,13 @@ export function buildBlenderManifest(
           params_hash: irDriven.params_hash,
           ir_part_id: irDriven.id,
           mesh_file: safeMeshFilename(irDriven.id),
-          frame: roundFrame(rotateFrameAroundW({ ...baseFrame, origin: c2 }, rest2)),
+          frame: roundFrame(frames.drivenFrame),
           local_mesh_offset: [0, 0, round6(-t.face_width / 2)],
           driver: {
             kind: "shaft_rotation",
-            shaft_id: driven.id,
-            ratio: drivenRatio,
-            sense: plane.drivenSense === -1 ? -1 : 1,
+            shaft_id: t.driven_shaft_id,
+            ratio: frames.drivenRatio,
+            sense: frames.drivenSense,
           },
         });
       }
@@ -472,12 +557,9 @@ export function buildBlenderManifest(
     }
 
     if (t.kind === "bevel_pair_90") {
-      const driven = shaftsById.get(t.driven_shaft_id);
       const geom = report.transmissions?.bevel.get(t.id);
-      const layout = driven ? bevelLayout(t, driver, driven) : null;
-      const a1 = unit(driver.axis);
-      const a2 = driven ? unit(driven.axis) : null;
-      if (!driven || !geom || !layout?.ok || !a1 || !a2) continue;
+      const frames = geom ? bevelPairFramesAt(doc, graph, t, geom, 0) : null;
+      if (!geom || !frames) continue;
 
       transmissions.push({
         id: t.id,
@@ -491,24 +573,9 @@ export function buildBlenderManifest(
         params_hash: stableParamsHash({ t, coneDistance: round6(geom.coneDistance) }),
       });
 
-      const apex = add(driver.position, scale(a1, layout.apexOnDriver));
-      const driverFromApex = scale(a1, layout.driverSide);
-      const drivenFromApex = scale(a2, layout.drivenSide);
-      const [g1, g2] = geom.gears;
-
-      const pushBevel = (
-        irId: string,
-        shaftId: string,
-        fromApex: V3,
-        heelDist: number,
-        shaftSide: number,
-      ) => {
+      const pushBevel = (irId: string, shaftId: string, gearFrame: typeof frames.driver) => {
         const irPart = irById.get(irId);
         if (!irPart) return;
-        // Nel solido B-Rep conico (backend/app/cad/bevel.py), +Z punta dal tallone verso il vertice.
-        const towardApex = scale(fromApex, -1);
-        const basis = orthonormalBasisFromW(towardApex);
-        const heelOrigin = add(apex, scale(fromApex, heelDist));
         objects.push({
           automa_id: irPart.id,
           label: irPart.label,
@@ -517,31 +584,25 @@ export function buildBlenderManifest(
           params_hash: irPart.params_hash,
           ir_part_id: irPart.id,
           mesh_file: safeMeshFilename(irPart.id),
-          frame: roundFrame({ origin: heelOrigin, ...basis }),
+          frame: roundFrame(gearFrame.heelFrame),
           local_mesh_offset: [0, 0, 0],
           driver: {
             kind: "shaft_rotation",
             shaft_id: shaftId,
-            ratio: shaftRatio(shaftId),
-            sense: shaftSide > 0 ? -1 : 1,
+            ratio: gearFrame.ratio,
+            sense: gearFrame.sense,
           },
         });
       };
 
-      pushBevel(`${t.id}_driver`, driver.id, driverFromApex, g1.heelDistance, layout.driverSide);
-      pushBevel(`${t.id}_driven`, driven.id, drivenFromApex, g2.heelDistance, layout.drivenSide);
+      pushBevel(`${t.id}_driver`, t.driver_shaft_id, frames.driver);
+      pushBevel(`${t.id}_driven`, t.driven_shaft_id, frames.driven);
       continue;
     }
 
     if (t.kind === "rack_pinion") {
-      const geom = report.transmissions?.rack.get(t.id);
-      const w = unit(driver.axis);
-      const uRaw = unit(t.rack_direction);
-      if (!geom || !w || !uRaw) continue;
-      const u = unit(sub(uRaw, scale(w, dot(uRaw, w))));
-      if (!u) continue;
-      const v = cross(w, u);
-      const p0 = add(driver.position, scale(w, t.axial_position));
+      const frames = rackPinionFramesAt(doc, graph, t, 0);
+      if (!frames) continue;
 
       transmissions.push({
         id: t.id,
@@ -565,25 +626,22 @@ export function buildBlenderManifest(
           params_hash: irPinion.params_hash,
           ir_part_id: irPinion.id,
           mesh_file: safeMeshFilename(irPinion.id),
-          frame: roundFrame({ origin: p0, u, v, w }),
+          frame: roundFrame(frames.pinionFrame),
           local_mesh_offset: [0, 0, round6(-t.face_width / 2)],
           driver: {
             kind: "shaft_rotation",
-            shaft_id: driver.id,
-            ratio: shaftRatio(driver.id),
+            shaft_id: t.driver_shaft_id,
+            ratio: frames.driverRatio,
             sense: 1,
           },
         });
       }
 
       const irRack = irById.get(`${t.id}_rack`);
-      const rackFrame = resolveAttachFrame(
-        doc,
-        graph,
-        { transmission_id: t.id, member: "rack" },
-        0,
-      );
-      if (irRack && rackFrame) {
+      if (irRack) {
+        const rackAnim = sampleObjectAnimation(machinePeriod, animStep, (th) =>
+          resolveAttachFrame(doc, graph, { transmission_id: t.id, member: "rack" }, th),
+        );
         objects.push({
           automa_id: irRack.id,
           label: irRack.label,
@@ -592,23 +650,23 @@ export function buildBlenderManifest(
           params_hash: irRack.params_hash,
           ir_part_id: irRack.id,
           mesh_file: safeMeshFilename(irRack.id),
-          frame: roundFrame(rackFrame),
+          frame: roundFrame(frames.rackFrame),
           local_mesh_offset: [0, 0, round6(-t.face_width / 2)],
+          ...(rackAnim ? { animation: rackAnim } : {}),
         });
       }
     }
   }
 
   // 4. Meccanismi attivi (camme, link planari, onde) + empty di controllo perni fissi
-  for (const m of doc.mechanisms) {
-    if (!m.enabled) continue;
-    const plane = mechanismPlane(doc, m);
-    const phi = crankAngleDeg(graph, m, 0);
-    if (!plane || phi === null) continue;
-    const layerOffset = (m.layer ?? 0) * DEFAULT_LAYER_STEP_MM;
-    const ratio = shaftRatio(m.shaft_id);
+  doc.mechanisms.forEach((m, mIdx) => {
+    if (!m.enabled) return;
+    const sf = shaftFrameAt(doc, graph, m.shaft_id, 0);
+    const ratio = sf?.ratio ?? 0;
 
     if (m.kind === "radial_cam") {
+      const cf = radialCamFramesAt(doc, graph, m, 0);
+      if (!cf) return;
       const irCam = irById.get(m.id);
       if (irCam) {
         objects.push({
@@ -619,73 +677,114 @@ export function buildBlenderManifest(
           params_hash: irCam.params_hash,
           ir_part_id: irCam.id,
           mesh_file: safeMeshFilename(irCam.id),
-          frame: planeFrameAt(plane, layerOffset, [0, 0], phi),
+          frame: roundFrame(cf.camFrame),
           local_mesh_offset: [0, 0, round6(-irCam.thickness_mm / 2)],
           driver: { kind: "shaft_rotation", shaft_id: m.shaft_id, ratio, sense: 1 },
         });
       }
-      if (m.follower.motion === "oscillating") {
+      if (m.follower.motion === "oscillating" && cf.pivotFrame) {
         controls.push({
           automa_id: `ctrl_pivot_${m.id}`,
           label: `Perno cedente ${m.id}`,
           role: "control",
           control_kind: "ground_pivot",
           target_id: m.id,
+          json_pointer_base: `/mechanisms/${mIdx}`,
           params_hash: stableParamsHash({
             pivot: m.follower.pivot,
             arm_length: m.follower.arm_length,
             layer: m.layer ?? 0,
           }),
-          frame: planeFrameAt(plane, layerOffset, m.follower.pivot, 0),
+          frame: roundFrame(cf.pivotFrame),
           locked_by_default: true,
-          metadata: { pivot_2d: m.follower.pivot, arm_length: m.follower.arm_length },
+          metadata: {
+            index: mIdx,
+            pivot_field: "follower/pivot",
+            pivot_2d: m.follower.pivot,
+            arm_length: m.follower.arm_length,
+            plane: {
+              origin: roundV3(cf.planeFrame.origin),
+              u: roundV3(cf.planeFrame.u),
+              v: roundV3(cf.planeFrame.v),
+              w: roundV3(cf.planeFrame.w),
+            },
+          },
         });
       }
-      continue;
+      return;
     }
 
     if ((PLANAR_KINDS as readonly string[]).includes(m.kind)) {
       const planar = m as Extract<typeof m, { kind: PlanarKind }>;
-      const pose = solvePlanar(planar, phi);
+      const pf = planarMemberFramesAt(doc, graph, planar, 0);
+      if (!pf) return;
 
-      if (m.kind === "four_bar") {
+      if (m.kind === "four_bar" && pf.groundPivotFrame) {
         controls.push({
           automa_id: `ctrl_pivot_${m.id}`,
           label: `Perno fisso ${m.id}`,
           role: "control",
           control_kind: "ground_pivot",
           target_id: m.id,
+          json_pointer_base: `/mechanisms/${mIdx}`,
           params_hash: stableParamsHash({
             ground_pivot: m.ground_pivot,
             layer: m.layer ?? 0,
           }),
-          frame: planeFrameAt(plane, layerOffset, m.ground_pivot, 0),
+          frame: roundFrame(pf.groundPivotFrame),
           locked_by_default: true,
-          metadata: { ground_pivot_2d: m.ground_pivot },
+          metadata: {
+            index: mIdx,
+            pivot_field: "ground_pivot",
+            ground_pivot_2d: m.ground_pivot,
+            plane: {
+              origin: roundV3(pf.planeFrame.origin),
+              u: roundV3(pf.planeFrame.u),
+              v: roundV3(pf.planeFrame.v),
+              w: roundV3(pf.planeFrame.w),
+            },
+          },
         });
-      } else if (m.kind === "slotted_lever") {
+      } else if (m.kind === "slotted_lever" && pf.groundPivotFrame) {
         controls.push({
           automa_id: `ctrl_pivot_${m.id}`,
           label: `Fulcro leva ${m.id}`,
           role: "control",
           control_kind: "ground_pivot",
           target_id: m.id,
+          json_pointer_base: `/mechanisms/${mIdx}`,
           params_hash: stableParamsHash({
             lever_pivot: m.lever_pivot,
             layer: m.layer ?? 0,
           }),
-          frame: planeFrameAt(plane, layerOffset, m.lever_pivot, 0),
+          frame: roundFrame(pf.groundPivotFrame),
           locked_by_default: true,
-          metadata: { lever_pivot_2d: m.lever_pivot },
+          metadata: {
+            index: mIdx,
+            pivot_field: "lever_pivot",
+            lever_pivot_2d: m.lever_pivot,
+            plane: {
+              origin: roundV3(pf.planeFrame.origin),
+              u: roundV3(pf.planeFrame.u),
+              v: roundV3(pf.planeFrame.v),
+              w: roundV3(pf.planeFrame.w),
+            },
+          },
         });
       }
 
-      if (!pose.closed) continue;
+      if (!pf.closed) return;
 
-      const pushLink = (irId: string, memberName: string, extraZ = 0, withShaftDriver = false) => {
+      const pushLink = (irId: string, memberName: string, withShaftDriver = false) => {
         const irPart = irById.get(irId);
-        const mem = pose.members[memberName];
-        if (!irPart || !mem) return;
+        const memFrame = pf.members[memberName];
+        if (!irPart || !memFrame) return;
+        const anim = withShaftDriver
+          ? undefined
+          : sampleObjectAnimation(machinePeriod, animStep, (th) => {
+              const stepPf = planarMemberFramesAt(doc, graph, planar, th);
+              return stepPf?.members[memberName] ?? null;
+            });
         objects.push({
           automa_id: irPart.id,
           label: irPart.label,
@@ -694,7 +793,7 @@ export function buildBlenderManifest(
           params_hash: irPart.params_hash,
           ir_part_id: irPart.id,
           mesh_file: safeMeshFilename(irPart.id),
-          frame: planeFrameAt(plane, layerOffset, mem.origin, mem.angleDeg, extraZ),
+          frame: roundFrame(memFrame),
           local_mesh_offset: [0, 0, round6(-irPart.thickness_mm / 2)],
           ...(withShaftDriver
             ? {
@@ -706,15 +805,17 @@ export function buildBlenderManifest(
                 },
               }
             : {}),
+          ...(anim ? { animation: anim } : {}),
         });
       };
 
       if (m.kind === "crank_direct") {
-        pushLink(`${m.id}_crank`, "crank", 0, true);
+        pushLink(`${m.id}_crank`, "crank", true);
       } else if (m.kind === "eccentric") {
         const irDisc = irById.get(`${m.id}_disc`);
         if (irDisc) {
           // Origine del pivot sull'asse dell'albero; il disco (foro a −e nell'IR) è spostato di +e.
+          const discFrame = pf.members.crank ?? pf.planeFrame;
           objects.push({
             automa_id: irDisc.id,
             label: irDisc.label,
@@ -723,50 +824,66 @@ export function buildBlenderManifest(
             params_hash: irDisc.params_hash,
             ir_part_id: irDisc.id,
             mesh_file: safeMeshFilename(irDisc.id),
-            frame: planeFrameAt(plane, layerOffset, [0, 0], phi),
+            frame: roundFrame(discFrame),
             local_mesh_offset: [round6(m.eccentricity), 0, round6(-irDisc.thickness_mm / 2)],
             driver: { kind: "shaft_rotation", shaft_id: m.shaft_id, ratio, sense: 1 },
           });
         }
       } else if (m.kind === "scotch_yoke") {
-        pushLink(`${m.id}_crank`, "crank", 0, true);
-        pushLink(`${m.id}_yoke`, "slider", DEFAULT_LAYER_STEP_MM);
+        pushLink(`${m.id}_crank`, "crank", true);
+        pushLink(`${m.id}_yoke`, "slider", false);
       } else if (m.kind === "slider_crank") {
-        pushLink(`${m.id}_crank`, "crank", 0, true);
-        pushLink(`${m.id}_rod`, "rod", DEFAULT_LAYER_STEP_MM);
+        pushLink(`${m.id}_crank`, "crank", true);
+        pushLink(`${m.id}_rod`, "rod", false);
       } else if (m.kind === "slotted_lever") {
-        pushLink(`${m.id}_crank`, "crank", 0, true);
-        pushLink(`${m.id}_lever`, "lever", DEFAULT_LAYER_STEP_MM);
+        pushLink(`${m.id}_crank`, "crank", true);
+        pushLink(`${m.id}_lever`, "lever", false);
       } else if (m.kind === "four_bar") {
-        pushLink(`${m.id}_crank`, "crank", 0, true);
-        pushLink(`${m.id}_coupler`, "coupler", DEFAULT_LAYER_STEP_MM);
-        pushLink(`${m.id}_rocker`, "rocker", 0);
+        pushLink(`${m.id}_crank`, "crank", true);
+        pushLink(`${m.id}_coupler`, "coupler", false);
+        pushLink(`${m.id}_rocker`, "rocker", false);
       }
-      continue;
+      return;
     }
 
     if (m.kind === "multi_phase_wave") {
-      // Stadio 0 come riferimento principale nell'albero degli oggetti meccanici (le copie condividono lo stesso STL)
+      const wf = waveStageFramesAt(doc, graph, m, 0);
+      if (!wf) return;
       const stagePrefix = `${m.id}_stage_`;
       const stageParts = ir.parts.filter((p) => p.id.startsWith(stagePrefix));
-      for (let segIdx = 0; segIdx < m.segment_count; segIdx++) {
-        const segPhi = phi + segIdx * m.phase_step_deg;
-        const extraAxial = segIdx * m.pitch;
+      for (const seg of wf.stages) {
         for (const sp of stageParts) {
           const suffix = sp.id.slice(stagePrefix.length);
+          const isShaftDriven = suffix === "crank" || suffix === "disc";
           const eccOffset =
             m.stage.kind === "eccentric" && suffix === "disc" ? m.stage.eccentricity : 0;
+          const memberName = suffix === "yoke" ? "slider" : suffix === "disc" ? "crank" : suffix;
+          const frame = isShaftDriven
+            ? seg.crankFrame
+            : (seg.members[memberName] ?? seg.crankFrame);
+          const anim = isShaftDriven
+            ? undefined
+            : sampleObjectAnimation(machinePeriod, animStep, (th) => {
+                const stepWf = waveStageFramesAt(doc, graph, m, th);
+                const stepSeg = stepWf?.stages[seg.index];
+                return stepSeg?.members[memberName] ?? null;
+              });
           objects.push({
-            automa_id: `${m.id}_seg${segIdx}_${suffix}`,
-            label: `${sp.label} #${segIdx + 1}`,
+            automa_id: `${m.id}_seg${seg.index}_${suffix}`,
+            label: `${sp.label} #${seg.index + 1}`,
             role: "mechanical",
             category: sp.category,
-            params_hash: stableParamsHash({ base: sp.params_hash, segIdx, segPhi, extraAxial }),
+            params_hash: stableParamsHash({
+              base: sp.params_hash,
+              segIdx: seg.index,
+              segPhi: seg.segPhi,
+              extraAxial: seg.axialOffset,
+            }),
             ir_part_id: sp.id,
             mesh_file: safeMeshFilename(sp.id),
-            frame: planeFrameAt(plane, layerOffset, [0, 0], segPhi, extraAxial),
+            frame: roundFrame(frame),
             local_mesh_offset: [round6(eccOffset), 0, round6(-sp.thickness_mm / 2)],
-            ...(suffix === "crank" || suffix === "disc"
+            ...(isShaftDriven
               ? {
                   driver: {
                     kind: "shaft_rotation" as const,
@@ -776,21 +893,22 @@ export function buildBlenderManifest(
                   },
                 }
               : {}),
+            ...(anim ? { animation: anim } : {}),
           });
         }
       }
     }
-  }
+  });
 
   // 5. Parti proxy / decorative (`parts[]`, collocate via `partWorldFrame` — D017)
-  for (const p of doc.parts) {
+  doc.parts.forEach((p, pIdx) => {
     const attachFrame = resolveAttachFrame(doc, graph, p.attach, 0);
-    const worldFrame = partWorldFrame(doc, graph, p, 0);
+    const worldFrame = partOrientedWorldFrame(doc, graph, p, 0);
     if (!attachFrame || !worldFrame) {
       warnings.push(
         `Parte "${p.id}": frame 3D non risolvibile a θ = 0, esclusa dal manifest Blender.`,
       );
-      continue;
+      return;
     }
 
     const attachCtrlId = `ctrl_attach_${p.id}`;
@@ -800,70 +918,63 @@ export function buildBlenderManifest(
       role: "control",
       control_kind: "attach_frame",
       target_id: p.id,
+      json_pointer_base: `/parts/${pIdx}`,
       params_hash: stableParamsHash({ attach: p.attach, frame: roundFrame(attachFrame) }),
       frame: roundFrame(attachFrame),
       locked_by_default: true,
       metadata: {
+        index: pIdx,
         attach: p.attach,
         placement: p.placement,
         joint_type: p.joint_type,
+        proxy_offset: p.proxy.offset,
       },
     });
 
     const irPart = irById.get(p.id);
-    const isShell =
-      p.placement === "mount" || p.blender.split || p.fabrication.exports.includes("blender");
+    const proxy: BlenderProxySpec =
+      p.proxy.shape === "box"
+        ? { shape: "box", size: p.proxy.size, anchor: p.proxy.anchor }
+        : p.proxy.shape === "cylinder"
+          ? {
+              shape: "cylinder",
+              radius: p.proxy.radius,
+              height: p.proxy.height,
+              anchor: p.proxy.anchor,
+            }
+          : { shape: "plane", size: p.proxy.size, anchor: p.proxy.anchor };
 
-    let localOffset: V3 = [0, 0, 0];
-    let proxy: BlenderProxySpec;
-    if (p.proxy.shape === "box") {
-      const [sx, sy, szDim] = p.proxy.size;
-      proxy = { shape: "box", size: p.proxy.size, anchor: p.proxy.anchor };
-      localOffset =
-        p.proxy.anchor === "min_corner"
-          ? [round6(sx / 2), round6(sy / 2), 0]
-          : [0, 0, round6(-szDim / 2)];
-    } else if (p.proxy.shape === "cylinder") {
-      proxy = {
-        shape: "cylinder",
-        radius: p.proxy.radius,
-        height: p.proxy.height,
-        anchor: p.proxy.anchor,
-      };
-      localOffset =
-        p.proxy.anchor === "min_corner" ? [0, 0, 0] : [0, 0, round6(-p.proxy.height / 2)];
-    } else {
-      proxy = { shape: "plane", size: p.proxy.size, anchor: p.proxy.anchor };
-      localOffset =
-        p.proxy.anchor === "min_corner"
-          ? [round6(p.proxy.size[0] / 2), round6(p.proxy.size[1] / 2), 0]
-          : [0, 0, -1];
-    }
+    const localOffset = partLocalMeshOffset(proxy, Boolean(irPart));
+
+    const partAnim =
+      "mount" in p.attach
+        ? undefined
+        : sampleObjectAnimation(machinePeriod, animStep, (th) =>
+            partOrientedWorldFrame(doc, graph, p, th, { layerStepMm: DEFAULT_LAYER_STEP_MM }),
+          );
 
     objects.push({
       automa_id: p.id,
       label: irPart?.label ?? `Parte ${p.id}`,
-      role: isShell ? "shell" : "mechanical",
+      role: p.blender.role,
       category: "part",
       params_hash: irPart?.params_hash ?? stableParamsHash(p),
       ir_part_id: irPart ? irPart.id : null,
       mesh_file: irPart ? safeMeshFilename(irPart.id) : null,
       frame: roundFrame(worldFrame),
-      local_mesh_offset: irPart
-        ? localOffset
-        : p.proxy.anchor === "min_corner" && p.proxy.shape === "box"
-          ? [round6(p.proxy.size[0] / 2), round6(p.proxy.size[1] / 2), round6(p.proxy.size[2] / 2)]
-          : [0, 0, 0],
+      local_mesh_offset: localOffset,
       proxy,
       blender: {
         split: p.blender.split,
         locked_manual_edits: p.blender.locked_manual_edits,
+        role: p.blender.role,
       },
       attach_control_id: attachCtrlId,
+      ...(partAnim ? { animation: partAnim } : {}),
     });
-  }
+  });
 
-  // 6. Riepilogo collisioni M4 (per rilevare nuove collisioni con il guscio alla reimportazione)
+  // 6. Riepilogo collisioni M4
   const rawEvents = report.derived?.collisions?.events ?? [];
   const collisionItems: BlenderCollisionItem[] = rawEvents.map((ev) => ({
     code: ev.code,
@@ -881,7 +992,8 @@ export function buildBlenderManifest(
     ir_version: ir.ir_version,
     project_name: doc.meta.name,
     units: "mm",
-    machine_period_deg: graph.machinePeriodDeg ?? 360,
+    machine_period_deg: machinePeriod,
+    animation_step_deg: animStep,
     master_shaft_id: doc.timeline.master_shaft_id,
     objects,
     controls,

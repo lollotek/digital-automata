@@ -2,6 +2,12 @@
 
 from .impact import ImpactReport, compute_impact_report
 from .package import LoadedPackage, load_blender_package
+from .patch import (
+    PATCH_VERSION,
+    ControlTransformState,
+    NewDecorativePartState,
+    build_automa_patch,
+)
 from .state import (
     ObjectDecision,
     SceneObjectState,
@@ -10,10 +16,14 @@ from .state import (
 )
 
 __all__ = [
+    "PATCH_VERSION",
+    "ControlTransformState",
     "ImpactReport",
     "LoadedPackage",
+    "NewDecorativePartState",
     "ObjectDecision",
     "SceneObjectState",
+    "build_automa_patch",
     "compute_impact_report",
     "find_split_children",
     "load_blender_package",

@@ -1,43 +1,52 @@
 {
-  "schema_version": "0.6.0",
+  "schema_version": "0.7.0",
   "meta": {
     "name": "synthesized_walking_path",
     "created_at": "2026-12-10",
     "notes": "Fixture M6: passo di camminata chiuso (path) sintetizzato con 4-bar + oscillazione a ritorno rapido (meccanismi generati da `pnpm synthesize`, scarto verificato in synthesis.test.ts)"
   },
   "world": {
-    "gravity": { "direction": [0.0, 0.0, -1.0], "magnitude_mm_s2": 9810.0 }
+    "gravity": {
+      "direction": [0, 0, -1],
+      "magnitude_mm_s2": 9810
+    }
   },
   "mount": {
     "kind": "pedestal",
-    "size": [140.0, 90.0, 60.0],
-    "panels": { "thickness": 5.0, "finger_width": 12.0 },
-    "safe_zone": { "min": [-62.0, -38.0, 5.0], "max": [62.0, 38.0, 55.0] },
+    "size": [140, 90, 60],
+    "panels": {
+      "thickness": 5,
+      "finger_width": 12
+    },
+    "safe_zone": {
+      "min": [-62, -38, 5],
+      "max": [62, 38, 55]
+    },
     "forbidden_zones": [],
     "exit_ports": [
       {
         "id": "port_shaft_left",
         "mode": "boolean_subtract",
         "shape": "cylinder",
-        "radius": 5.0,
-        "length": 12.0,
-        "position": [-70.0, 0.0, 28.0],
-        "axis": [1.0, 0.0, 0.0]
+        "radius": 5,
+        "length": 12,
+        "position": [-70, 0, 28],
+        "axis": [1, 0, 0]
       },
       {
         "id": "port_shaft_right",
         "mode": "boolean_subtract",
         "shape": "cylinder",
-        "radius": 5.0,
-        "length": 12.0,
-        "position": [70.0, 0.0, 28.0],
-        "axis": [1.0, 0.0, 0.0]
+        "radius": 5,
+        "length": 12,
+        "position": [70, 0, 28],
+        "axis": [1, 0, 0]
       }
     ]
   },
   "timeline": {
     "master_shaft_id": "shaft_main",
-    "base_step_deg": 3.0
+    "base_step_deg": 3
   },
   "tolerances": {
     "global": {
@@ -57,7 +66,7 @@
         "target_shaft_id": "shaft_main",
         "kind": "d_shaft",
         "flat_depth": 0.8,
-        "span": [-40.0, 40.0]
+        "span": [-40, 40]
       }
     ]
   },
@@ -68,17 +77,17 @@
       "kind": "crank",
       "shaft_id": "shaft_main",
       "shaft_end": "min",
-      "rpm": 15.0,
+      "rpm": 15,
       "direction": "ccw"
     }
   ],
   "shafts": [
     {
       "id": "shaft_main",
-      "position": [0.0, 0.0, 28.0],
-      "axis": [1.0, 0.0, 0.0],
-      "span": [-80.0, 82.0],
-      "diameter": 6.0,
+      "position": [0, 0, 28],
+      "axis": [1, 0, 0],
+      "span": [-80, 82],
+      "diameter": 6,
       "material": "printed",
       "placement": "internal"
     }
@@ -91,15 +100,18 @@
       "enabled": true,
       "placement": "external",
       "shaft_id": "shaft_main",
-      "axial_position": 78.0,
-      "u_axis": [0.0, 1.0, 0.0],
+      "axial_position": 78,
+      "u_axis": [0, 1, 0],
       "layer": 0,
       "crank": 8.189,
       "coupler": 11.913,
       "rocker": 54.746,
       "ground_pivot": [3.198, -55.95],
       "assembly_branch": "open",
-      "coupler_point": { "along": 18.451, "normal": -2.003 },
+      "coupler_point": {
+        "along": 18.451,
+        "normal": -2.003
+      },
       "phase_offset_deg": 13.62
     },
     {
@@ -108,77 +120,141 @@
       "enabled": true,
       "placement": "external",
       "shaft_id": "shaft_main",
-      "axial_position": -78.0,
-      "u_axis": [0.0, 1.0, 0.0],
+      "axial_position": -78,
+      "u_axis": [0, 1, 0],
       "layer": 0,
       "crank": 13.817,
       "coupler": 34.406,
       "rocker": 35.716,
-      "ground_pivot": [40.0, 0.0],
+      "ground_pivot": [40, 0],
       "assembly_branch": "open",
-      "phase_offset_deg": 47.0
+      "phase_offset_deg": 47
     }
   ],
   "motions": [
     {
       "id": "foot_path",
-      "target": { "mechanism_id": "walk_4bar", "member": "coupler_point" },
+      "target": {
+        "mechanism_id": "walk_4bar",
+        "member": "coupler_point"
+      },
       "kind": "path",
       "keys": [
-        { "theta_deg": 0, "value": [22.0, -8.0] },
-        { "theta_deg": 45, "value": [16.0, -9.0], "law": "linear" },
-        { "theta_deg": 90, "value": [10.0, -9.0], "law": "linear" },
-        { "theta_deg": 135, "value": [6.0, -7.0], "law": "linear" },
-        { "theta_deg": 180, "value": [8.0, -2.0], "law": "linear" },
-        { "theta_deg": 225, "value": [14.0, 1.0], "law": "linear" },
-        { "theta_deg": 270, "value": [21.0, 0.0], "law": "linear" },
-        { "theta_deg": 315, "value": [25.0, -4.0], "law": "linear" },
-        { "theta_deg": 360, "value": [22.0, -8.0], "law": "linear" }
+        {
+          "theta_deg": 0,
+          "value": [22, -8]
+        },
+        {
+          "theta_deg": 45,
+          "value": [16, -9],
+          "law": "linear"
+        },
+        {
+          "theta_deg": 90,
+          "value": [10, -9],
+          "law": "linear"
+        },
+        {
+          "theta_deg": 135,
+          "value": [6, -7],
+          "law": "linear"
+        },
+        {
+          "theta_deg": 180,
+          "value": [8, -2],
+          "law": "linear"
+        },
+        {
+          "theta_deg": 225,
+          "value": [14, 1],
+          "law": "linear"
+        },
+        {
+          "theta_deg": 270,
+          "value": [21, 0],
+          "law": "linear"
+        },
+        {
+          "theta_deg": 315,
+          "value": [25, -4],
+          "law": "linear"
+        },
+        {
+          "theta_deg": 360,
+          "value": [22, -8],
+          "law": "linear"
+        }
       ]
     },
     {
       "id": "arm_quick_return",
-      "target": { "mechanism_id": "quick_return_4bar", "member": "rocker" },
+      "target": {
+        "mechanism_id": "quick_return_4bar",
+        "member": "rocker"
+      },
       "kind": "oscillate",
-      "params": { "amplitude_deg": 48.0, "period_deg": 360.0, "return_ratio": 1.2 }
+      "params": {
+        "amplitude_deg": 48,
+        "period_deg": 360,
+        "return_ratio": 1.2
+      }
     }
   ],
   "parts": [
     {
       "id": "part_pedestal_shell",
       "placement": "mount",
-      "attach": { "mount": true },
+      "attach": {
+        "mount": true
+      },
       "joint_type": "fixed",
       "proxy": {
         "shape": "box",
-        "size": [140.0, 90.0, 60.0],
+        "size": [140, 90, 60],
         "anchor": "min_corner",
-        "offset": [-70.0, -45.0, 0.0]
+        "offset": [-70, -45, 0]
       },
       "imported_mesh": null,
-      "fabrication": { "process": "laser_panels", "exports": ["dxf", "svg"] },
-      "blender": { "split": false, "locked_manual_edits": false }
+      "fabrication": {
+        "process": "laser_panels",
+        "exports": ["dxf", "svg"]
+      },
+      "blender": {
+        "split": false,
+        "locked_manual_edits": false,
+        "role": "shell"
+      }
     },
     {
       "id": "part_foot",
       "placement": "external",
-      "attach": { "mechanism_id": "walk_4bar", "member": "coupler_point" },
+      "attach": {
+        "mechanism_id": "walk_4bar",
+        "member": "coupler_point"
+      },
       "joint_type": "fixed",
       "proxy": {
         "shape": "box",
-        "size": [14.0, 8.0, 6.0],
+        "size": [14, 8, 6],
         "anchor": "center",
-        "offset": [0.0, 0.0, 8.0]
+        "offset": [0, 0, 8]
       },
       "imported_mesh": null,
-      "fabrication": { "process": "fdm", "exports": ["stl"] },
-      "blender": { "split": false, "locked_manual_edits": false }
+      "fabrication": {
+        "process": "fdm",
+        "exports": ["stl"]
+      },
+      "blender": {
+        "split": false,
+        "locked_manual_edits": false,
+        "role": "mechanical"
+      }
     }
   ],
   "simulation_overrides": {
-    "pressure_angle_warn_deg": 30.0,
-    "pressure_angle_critical_deg": 45.0,
-    "transmission_angle_min_deg": 40.0,
+    "pressure_angle_warn_deg": 30,
+    "pressure_angle_critical_deg": 45,
+    "transmission_angle_min_deg": 40,
     "gravity_margin": 0.5
   }
 }

@@ -1,5 +1,5 @@
 {
-  "schema_version": "0.6.0",
+  "schema_version": "0.7.0",
   "meta": {
     "name": "pedestal_head_and_leg",
     "created_at": "2026-12-11",
@@ -7,27 +7,27 @@
   },
   "world": {
     "gravity": {
-      "direction": [0.0, 0.0, -1.0],
-      "magnitude_mm_s2": 9810.0
+      "direction": [0, 0, -1],
+      "magnitude_mm_s2": 9810
     }
   },
   "mount": {
     "kind": "pedestal",
-    "size": [180.0, 110.0, 70.0],
+    "size": [180, 110, 70],
     "panels": {
-      "thickness": 5.0,
-      "finger_width": 12.0
+      "thickness": 5,
+      "finger_width": 12
     },
     "safe_zone": {
-      "min": [-80.0, -48.0, 5.0],
-      "max": [80.0, 48.0, 65.0]
+      "min": [-80, -48, 5],
+      "max": [80, 48, 65]
     },
     "forbidden_zones": [
       {
         "id": "battery_bay",
         "box": {
-          "min": [40.0, -48.0, 5.0],
-          "max": [80.0, -30.0, 25.0]
+          "min": [40, -48, 5],
+          "max": [80, -30, 25]
         }
       }
     ],
@@ -36,34 +36,34 @@
         "id": "port_follower_rod",
         "mode": "boolean_subtract",
         "shape": "cylinder",
-        "radius": 4.0,
-        "length": 12.0,
-        "position": [0.0, 11.0, 70.0],
-        "axis": [0.0, 0.0, 1.0]
+        "radius": 4,
+        "length": 12,
+        "position": [0, 11, 70],
+        "axis": [0, 0, 1]
       },
       {
         "id": "port_shaft_right",
         "mode": "boolean_subtract",
         "shape": "cylinder",
-        "radius": 5.0,
-        "length": 12.0,
-        "position": [90.0, -15.0, 20.0],
-        "axis": [1.0, 0.0, 0.0]
+        "radius": 5,
+        "length": 12,
+        "position": [90, -15, 20],
+        "axis": [1, 0, 0]
       },
       {
         "id": "port_shaft_left",
         "mode": "boolean_subtract",
         "shape": "cylinder",
-        "radius": 5.0,
-        "length": 12.0,
-        "position": [-90.0, -15.0, 20.0],
-        "axis": [1.0, 0.0, 0.0]
+        "radius": 5,
+        "length": 12,
+        "position": [-90, -15, 20],
+        "axis": [1, 0, 0]
       }
     ]
   },
   "timeline": {
     "master_shaft_id": "shaft_main",
-    "base_step_deg": 2.0
+    "base_step_deg": 2
   },
   "tolerances": {
     "global": {
@@ -94,13 +94,13 @@
         "target_shaft_id": "shaft_main",
         "kind": "d_shaft",
         "flat_depth": 0.8,
-        "span": [-40.0, 100.0]
+        "span": [-40, 100]
       },
       {
         "id": "circlip_main_right",
         "target_shaft_id": "shaft_main",
         "kind": "circlip",
-        "axial_position": 78.0,
+        "axial_position": 78,
         "groove_width": 1.4,
         "groove_depth": 0.6
       }
@@ -132,26 +132,26 @@
       "kind": "crank",
       "shaft_id": "shaft_main",
       "shaft_end": "min",
-      "rpm": 12.0,
+      "rpm": 12,
       "direction": "cw"
     }
   ],
   "shafts": [
     {
       "id": "shaft_main",
-      "position": [0.0, -15.0, 20.0],
-      "axis": [1.0, 0.0, 0.0],
-      "span": [-100.0, 100.0],
-      "diameter": 8.0,
+      "position": [0, -15, 20],
+      "axis": [1, 0, 0],
+      "span": [-100, 100],
+      "diameter": 8,
       "material": "printed",
       "placement": "internal"
     },
     {
       "id": "shaft_cam",
-      "position": [0.0, 9.0, 38.0],
-      "axis": [1.0, 0.0, 0.0],
-      "span": [-40.0, 20.0],
-      "diameter": 4.0,
+      "position": [0, 9, 38],
+      "axis": [1, 0, 0],
+      "span": [-40, 20],
+      "diameter": 4,
       "material": "steel_rod",
       "placement": "internal"
     }
@@ -162,15 +162,15 @@
       "kind": "spur_pair",
       "driver_shaft_id": "shaft_main",
       "driven_shaft_id": "shaft_cam",
-      "axial_position": -30.0,
+      "axial_position": -30,
       "design_mode": "from_teeth",
       "module": 1.25,
       "teeth_driver": 18,
       "teeth_driven": 30,
-      "profile_shift_driver": 0.0,
-      "profile_shift_driven": 0.0,
-      "pressure_angle_deg": 20.0,
-      "face_width": 6.0
+      "profile_shift_driver": 0,
+      "profile_shift_driven": 0,
+      "pressure_angle_deg": 20,
+      "face_width": 6
     }
   ],
   "mechanisms": [
@@ -180,16 +180,16 @@
       "enabled": true,
       "placement": "internal",
       "shaft_id": "shaft_cam",
-      "axial_position": 0.0,
-      "u_axis": [0.0, 1.0, 0.0],
+      "axial_position": 0,
+      "u_axis": [0, 1, 0],
       "layer": 0,
-      "base_radius": 12.0,
+      "base_radius": 12,
       "follower": {
         "motion": "translating",
         "contact": "roller",
-        "roller_radius": 3.0,
-        "offset": 2.0,
-        "direction": [0.0, 1.0],
+        "roller_radius": 3,
+        "offset": 2,
+        "direction": [0, 1],
         "return": "gravity"
       },
       "phases": [
@@ -197,25 +197,25 @@
           "from_deg": 0,
           "to_deg": 90,
           "law": "dwell",
-          "to_lift": 0.0
+          "to_lift": 0
         },
         {
           "from_deg": 90,
           "to_deg": 180,
           "law": "cycloidal",
-          "to_lift": 6.0
+          "to_lift": 6
         },
         {
           "from_deg": 180,
           "to_deg": 210,
           "law": "drop",
-          "to_lift": 0.0
+          "to_lift": 0
         },
         {
           "from_deg": 210,
           "to_deg": 360,
           "law": "dwell",
-          "to_lift": 0.0
+          "to_lift": 0
         }
       ]
     },
@@ -225,19 +225,19 @@
       "enabled": true,
       "placement": "external",
       "shaft_id": "shaft_main",
-      "axial_position": 96.0,
-      "u_axis": [0.0, 1.0, 0.0],
+      "axial_position": 96,
+      "u_axis": [0, 1, 0],
       "layer": 0,
-      "crank": 10.0,
-      "coupler": 40.0,
-      "rocker": 30.0,
-      "ground_pivot": [38.0, 0.0],
+      "crank": 10,
+      "coupler": 40,
+      "rocker": 30,
+      "ground_pivot": [38, 0],
       "assembly_branch": "open",
       "coupler_point": {
-        "along": 20.0,
-        "normal": -12.0
+        "along": 20,
+        "normal": -12
       },
-      "phase_offset_deg": 0.0
+      "phase_offset_deg": 0
     },
     {
       "id": "tail_wave",
@@ -245,17 +245,17 @@
       "enabled": false,
       "placement": "external",
       "shaft_id": "shaft_main",
-      "axial_position": -60.0,
-      "u_axis": [0.0, 1.0, 0.0],
+      "axial_position": -60,
+      "u_axis": [0, 1, 0],
       "stage": {
         "kind": "eccentric",
-        "eccentricity": 4.0,
-        "collar_radius": 9.0,
-        "direction": [0.0, 1.0]
+        "eccentricity": 4,
+        "collar_radius": 9,
+        "direction": [0, 1]
       },
       "segment_count": 4,
-      "phase_step_deg": 45.0,
-      "pitch": 8.0
+      "phase_step_deg": 45,
+      "pitch": 8
     }
   ],
   "motions": [
@@ -267,8 +267,8 @@
       },
       "kind": "translate",
       "params": {
-        "amplitude_mm": 6.0,
-        "period_deg": 600.0
+        "amplitude_mm": 6,
+        "period_deg": 600
       }
     },
     {
@@ -279,8 +279,8 @@
       },
       "kind": "oscillate",
       "params": {
-        "amplitude_deg": 43.0,
-        "period_deg": 360.0
+        "amplitude_deg": 43,
+        "period_deg": 360
       }
     }
   ],
@@ -295,9 +295,9 @@
       "joint_type": "fixed",
       "proxy": {
         "shape": "box",
-        "size": [40.0, 36.0, 40.0],
+        "size": [40, 36, 40],
         "anchor": "center",
-        "offset": [45.0, 0.0, 0.0]
+        "offset": [45, 0, 0]
       },
       "imported_mesh": null,
       "fabrication": {
@@ -306,7 +306,8 @@
       },
       "blender": {
         "split": true,
-        "locked_manual_edits": false
+        "locked_manual_edits": false,
+        "role": "shell"
       }
     },
     {
@@ -319,9 +320,9 @@
       "joint_type": "fixed",
       "proxy": {
         "shape": "box",
-        "size": [12.0, 50.0, 8.0],
+        "size": [12, 50, 8],
         "anchor": "center",
-        "offset": [0.0, 0.0, 12.0]
+        "offset": [0, 0, 12]
       },
       "imported_mesh": null,
       "fabrication": {
@@ -330,7 +331,8 @@
       },
       "blender": {
         "split": false,
-        "locked_manual_edits": false
+        "locked_manual_edits": false,
+        "role": "mechanical"
       }
     },
     {
@@ -342,9 +344,9 @@
       "joint_type": "fixed",
       "proxy": {
         "shape": "box",
-        "size": [180.0, 110.0, 70.0],
+        "size": [180, 110, 70],
         "anchor": "min_corner",
-        "offset": [-90.0, -55.0, 0.0]
+        "offset": [-90, -55, 0]
       },
       "imported_mesh": {
         "source_path": "",
@@ -356,14 +358,15 @@
       },
       "blender": {
         "split": false,
-        "locked_manual_edits": false
+        "locked_manual_edits": false,
+        "role": "shell"
       }
     }
   ],
   "simulation_overrides": {
-    "pressure_angle_warn_deg": 30.0,
-    "pressure_angle_critical_deg": 45.0,
-    "transmission_angle_min_deg": 40.0,
+    "pressure_angle_warn_deg": 30,
+    "pressure_angle_critical_deg": 45,
+    "transmission_angle_min_deg": 40,
     "gravity_margin": 0.5
   }
 }

@@ -22,7 +22,7 @@ def test_health(client: TestClient) -> None:
     assert res.status_code == 200
     body = res.json()
     assert body["status"] == "ok"
-    assert body["schema_version"] == "0.6.0"
+    assert body["schema_version"] == "0.7.0"
 
 
 @pytest.mark.parametrize(

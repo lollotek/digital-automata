@@ -1,14 +1,17 @@
-"""Digital Automata Bridge — addon Blender unidirezionale (M8, D009)."""
+"""Digital Automata Bridge — addon Blender bidirezionale (M8/M9, D009, D018)."""
 
 from __future__ import annotations
 
 bl_info = {
     "name": "Digital Automata Bridge",
     "author": "Digital Automata",
-    "version": (0, 8, 0),
+    "version": (0, 9, 0),
     "blender": (4, 2, 0),
     "location": "View3D > Sidebar (N) > Digital Automata",
-    "description": "Importa e aggiorna progetti Digital Automata (.zip) con report d'impatto.",
+    "description": (
+        "Importa progetti Digital Automata (.zip) con animazione completa "
+        "ed esporta proposte automa.patch.json."
+    ),
     "category": "Import-Export",
 }
 

@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-SUPPORTED_MANIFEST_VERSION = 1
+SUPPORTED_MANIFEST_VERSIONS = (1, 2)
 
 
 def _validate_rel_path(rel_path: str) -> str:
@@ -22,9 +22,9 @@ def _validate_manifest(manifest: Any) -> dict[str, Any]:
     if not isinstance(manifest, dict):
         raise ValueError("manifest.json non contiene un oggetto JSON.")
     version = manifest.get("blender_manifest_version")
-    if version != SUPPORTED_MANIFEST_VERSION:
+    if version not in SUPPORTED_MANIFEST_VERSIONS:
         raise ValueError(
-            f"Versione manifest non supportata: {version!r} (attesa {SUPPORTED_MANIFEST_VERSION})."
+            f"Versione manifest non supportata: {version!r} (attese {SUPPORTED_MANIFEST_VERSIONS})."
         )
     if not isinstance(manifest.get("project_name"), str) or not manifest["project_name"]:
         raise ValueError("manifest.json: project_name mancante o vuoto.")

@@ -133,12 +133,13 @@ flowchart LR
 | Spostamento di perni, assi, punti di attacco | cambia la cinematica | proposta di modifica tramite oggetti di controllo dedicati |
 | Nuova parte decorativa attaccata a un'uscita | aggiunge una `part` | proposta di modifica |
 
-### 6.3 Futuro: bidirezionale tramite proposte
+### 6.3 M9: bidirezionale tramite proposte su file (`automa.patch.json`, D009, D018)
 
-* Gli elementi strutturali sono **oggetti di controllo** (empty per assi e perni, proxy per volumi e aperture), bloccati di default in Blender.
-* L'addon confronta lo stato con il manifest e scrive `automa.patch.json` (JSON Patch RFC 6902) con le sole modifiche consentite.
-* La PWA importa la patch, la valida (schema + cinematica + collisioni) e mostra un diff da accettare in tutto o in parte. Blender non scrive mai `automa.json` direttamente (D009).
-* Trasporto: prima su file, poi eventualmente WebSocket locale verso il backend (→ `futures_ideas.md`).
+* Gli elementi strutturali sono **oggetti di controllo** (`safe_zone`, `forbidden_zones`, `exit_ports`, `shaft_axis`, `ground_pivot`, `attach_frame`), bloccati di default in Blender e sbloccabili esplicitamente dalla sidebar `Digital Automata`.
+* Il manifest v2 (`blender_manifest_version: 2`) trasporta anche `animation` (`sampled_frames`) per tutti i corpi mobili non guidati da una pura rotazione d'albero, così che l'intera macchina si animi in Blender tramite `Action` nativi.
+* L'addon confronta lo stato corrente dei controlli (e delle eventuali nuove parti decorative) con il manifest e scrive `automa.patch.json` (`patch_version: 1`, operazioni JSON Patch RFC 6902). Blender non scrive mai `automa.json` direttamente (D009).
+* La PWA (`PatchReviewDialog`) e la CLI (`pnpm apply-patch`) importano la patch, verificano l'allowlist D009, validano schema + cinematica + collisioni M4 e mostrano un diff interattivo da accettare in tutto o in parte in un solo passo di undo.
+* Trasporto live futuro: eventuale WebSocket locale verso il backend (→ `futures_ideas.md` §2).
 
 ---
 

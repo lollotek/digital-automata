@@ -1,23 +1,29 @@
 {
-  "schema_version": "0.6.0",
+  "schema_version": "0.7.0",
   "meta": {
     "name": "negative_lever_hits_mount",
     "created_at": "2026-12-09",
     "notes": "Fixture negativo M4: albero esterno sopra il piedistallo (z = 88) con leva asimmetrica su manovella: libera per gran parte del giro, scendendo affonda nel coperchio del guscio (finestra circa 214°–308°) con picco a θ ≈ 255° (atan(8/30) prima della verticale)"
   },
   "world": {
-    "gravity": { "direction": [0.0, 0.0, -1.0], "magnitude_mm_s2": 9810.0 }
+    "gravity": {
+      "direction": [0, 0, -1],
+      "magnitude_mm_s2": 9810
+    }
   },
   "mount": {
     "kind": "pedestal",
-    "size": [140.0, 100.0, 65.0],
-    "safe_zone": { "min": [-62.0, -42.0, 5.0], "max": [62.0, 42.0, 60.0] },
+    "size": [140, 100, 65],
+    "safe_zone": {
+      "min": [-62, -42, 5],
+      "max": [62, 42, 60]
+    },
     "forbidden_zones": [],
     "exit_ports": []
   },
   "timeline": {
     "master_shaft_id": "shaft_main",
-    "base_step_deg": 2.0
+    "base_step_deg": 2
   },
   "tolerances": {
     "global": {
@@ -30,7 +36,9 @@
     },
     "overrides": []
   },
-  "fasteners": { "printable_retainers": [] },
+  "fasteners": {
+    "printable_retainers": []
+  },
   "calibration_tests": [],
   "drives": [
     {
@@ -38,17 +46,17 @@
       "kind": "motor",
       "shaft_id": "shaft_main",
       "shaft_end": "min",
-      "rpm": 12.0,
+      "rpm": 12,
       "direction": "ccw"
     }
   ],
   "shafts": [
     {
       "id": "shaft_main",
-      "position": [0.0, 0.0, 88.0],
-      "axis": [1.0, 0.0, 0.0],
-      "span": [-50.0, 50.0],
-      "diameter": 6.0,
+      "position": [0, 0, 88],
+      "axis": [1, 0, 0],
+      "span": [-50, 50],
+      "diameter": 6,
       "material": "steel_rod",
       "placement": "external"
     }
@@ -61,10 +69,10 @@
       "enabled": true,
       "placement": "external",
       "shaft_id": "shaft_main",
-      "axial_position": 0.0,
-      "u_axis": [0.0, 1.0, 0.0],
+      "axial_position": 0,
+      "u_axis": [0, 1, 0],
       "layer": 0,
-      "radius": 18.0
+      "radius": 18
     }
   ],
   "motions": [],
@@ -72,17 +80,27 @@
     {
       "id": "part_external_lever",
       "placement": "external",
-      "attach": { "mechanism_id": "ext_crank", "member": "crank" },
+      "attach": {
+        "mechanism_id": "ext_crank",
+        "member": "crank"
+      },
       "joint_type": "fixed",
       "proxy": {
         "shape": "box",
-        "size": [30.0, 8.0, 20.0],
+        "size": [30, 8, 20],
         "anchor": "center",
-        "offset": [15.0, 4.0, 0.0]
+        "offset": [15, 4, 0]
       },
       "imported_mesh": null,
-      "fabrication": { "process": "fdm", "exports": ["stl"] },
-      "blender": { "split": false, "locked_manual_edits": false }
+      "fabrication": {
+        "process": "fdm",
+        "exports": ["stl"]
+      },
+      "blender": {
+        "split": false,
+        "locked_manual_edits": false,
+        "role": "mechanical"
+      }
     }
   ]
 }

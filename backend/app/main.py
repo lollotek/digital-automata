@@ -7,6 +7,7 @@ alta qualità (inclusi gli ingranaggi conici a 90°).
 
 import os
 from importlib.metadata import PackageNotFoundError, version
+from typing import NoReturn
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -64,6 +65,17 @@ def _cad_headers(
     }
 
 
+def _raise_cad_http_error(exc: Exception) -> NoReturn:
+    """Converte errori CAD / OpenCascade (inclusi OCP Standard_Failure) in HTTP leggibili."""
+    if isinstance(exc, ValueError):
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if isinstance(exc, RuntimeError):
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+    kind = type(exc).__name__
+    msg = str(exc).strip() or "operazione B-Rep non riuscita"
+    raise HTTPException(status_code=500, detail=f"Errore kernel CAD ({kind}): {msg}") from exc
+
+
 def create_app(web_port: int | None = None) -> FastAPI:
     """Crea l'app; senza `web_port` usa `WEB_PORT` (da `.env.local`, vedi scripts/dev.mjs)."""
     if web_port is None:
@@ -91,10 +103,8 @@ def create_app(web_port: int | None = None) -> FastAPI:
     def export_step_endpoint(part: FabricationPartIR) -> Response:
         try:
             res = export_part_step(part)
-        except ValueError as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
-        except RuntimeError as exc:
-            raise HTTPException(status_code=500, detail=str(exc)) from exc
+        except Exception as exc:
+            _raise_cad_http_error(exc)
         fname = f"{safe_filename(part.id)}.step"
         return Response(
             content=res.data,
@@ -106,10 +116,8 @@ def create_app(web_port: int | None = None) -> FastAPI:
     def export_stl_endpoint(part: FabricationPartIR) -> Response:
         try:
             res = export_part_stl(part)
-        except ValueError as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
-        except RuntimeError as exc:
-            raise HTTPException(status_code=500, detail=str(exc)) from exc
+        except Exception as exc:
+            _raise_cad_http_error(exc)
         fname = f"{safe_filename(part.id)}.stl"
         return Response(
             content=res.data,
@@ -121,10 +129,8 @@ def create_app(web_port: int | None = None) -> FastAPI:
     def export_step_bundle_endpoint(req: StepBundleRequest) -> Response:
         try:
             data = export_ir_step_zip(req.ir, part_ids=req.part_ids)
-        except ValueError as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
-        except RuntimeError as exc:
-            raise HTTPException(status_code=500, detail=str(exc)) from exc
+        except Exception as exc:
+            _raise_cad_http_error(exc)
         fname = f"{safe_filename(req.ir.project_name, 'automa')}_step.zip"
         return Response(
             content=data,
@@ -141,10 +147,8 @@ def create_app(web_port: int | None = None) -> FastAPI:
                 req.automa,
                 include_step=req.include_step,
             )
-        except ValueError as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
-        except RuntimeError as exc:
-            raise HTTPException(status_code=500, detail=str(exc)) from exc
+        except Exception as exc:
+            _raise_cad_http_error(exc)
         fname = f"{safe_filename(req.ir.project_name, 'automa')}_blender.zip"
         return Response(
             content=data,

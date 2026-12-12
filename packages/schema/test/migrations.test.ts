@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { type Migration, migrate, SCHEMA_VERSION, validateAutoma } from "../src";
 
-const fixture060 = JSON.parse(
+const fixture070 = JSON.parse(
   readFileSync(
     fileURLToPath(new URL("../../../fixtures/pedestal_head_and_leg.automa.json", import.meta.url)),
     "utf8",
@@ -59,10 +59,11 @@ describe("migrate", () => {
   });
 });
 
-describe("migrazione 0.5.0 → 0.6.0", () => {
-  it("migra un progetto v0.5.0 (fixture di riferimento) e lo valida", () => {
-    const v05 = structuredClone(fixture060);
+describe("migrazione 0.5.0 → 0.6.0 → 0.7.0", () => {
+  it("migra un progetto v0.5.0 (fixture di riferimento) fino a 0.7.0 e lo valida", () => {
+    const v05 = structuredClone(fixture070);
     v05.schema_version = "0.5.0";
+    for (const p of v05.parts) delete p.blender.role;
     // Campi estranei tollerati in v0.5.0 su cedente traslante: la migrazione li rimuove.
     v05.mechanisms[0].follower.pivot = [10, 0];
     v05.mechanisms[0].follower.arm_length = 25;
@@ -71,13 +72,14 @@ describe("migrazione 0.5.0 → 0.6.0", () => {
     expect(report.valid).toBe(true);
     expect(report.issues).toEqual([]);
     expect(report.migratedFrom).toBe("0.5.0");
-    expect(report.schemaVersion).toBe("0.6.0");
+    expect(report.schemaVersion).toBe("0.7.0");
     expect(v05.schema_version).toBe("0.5.0"); // input originale intatto
   });
 
   it("imposta assembly_branch su cedenti oscillanti v0.5.0 e pulisce campi estranei", () => {
-    const v05 = structuredClone(fixture060);
+    const v05 = structuredClone(fixture070);
     v05.schema_version = "0.5.0";
+    for (const p of v05.parts) delete p.blender.role;
     v05.mechanisms[0].follower = {
       motion: "oscillating",
       contact: "knife",
@@ -104,5 +106,30 @@ describe("migrazione 0.5.0 → 0.6.0", () => {
         return: "gravity",
       });
     }
+  });
+});
+
+describe("migrazione 0.6.0 → 0.7.0", () => {
+  it("popola parts[].blender.role in base all'euristica M8 senza modificare l'input", () => {
+    const v06 = structuredClone(fixture070);
+    v06.schema_version = "0.6.0";
+    for (const p of v06.parts) delete p.blender.role;
+    // Aggiungiamo un caso meccanico puro per verificare entrambi i rami
+    const mechPart = structuredClone(v06.parts[0]);
+    mechPart.id = "part_mech_probe";
+    mechPart.placement = "internal";
+    mechPart.blender = { split: false, locked_manual_edits: false };
+    mechPart.fabrication = { process: "fdm", exports: ["stl"] };
+    v06.parts.push(mechPart);
+
+    const report = validateAutoma(v06);
+    expect(report.valid).toBe(true);
+    expect(report.migratedFrom).toBe("0.6.0");
+    expect(report.schemaVersion).toBe("0.7.0");
+    expect(v06.schema_version).toBe("0.6.0");
+    const migratedHead = report.data?.parts.find((p) => p.id === "part_head");
+    const migratedProbe = report.data?.parts.find((p) => p.id === "part_mech_probe");
+    expect(migratedHead?.blender.role).toBe("shell");
+    expect(migratedProbe?.blender.role).toBe("mechanical");
   });
 });

@@ -1,33 +1,39 @@
 {
-  "schema_version": "0.6.0",
+  "schema_version": "0.7.0",
   "meta": {
     "name": "woodpecker_cam_wave_rack",
     "created_at": "2026-12-07",
     "notes": "Fixture M2 (rif. Woodpecker Automata: https://cults3d.com/en/3d-model/art/woodpecker-automata): picchio con camma oscillante snap a gravità, onda multi-fase attiva e pignone-cremagliera"
   },
   "world": {
-    "gravity": { "direction": [0.0, 0.0, -1.0], "magnitude_mm_s2": 9810.0 }
+    "gravity": {
+      "direction": [0, 0, -1],
+      "magnitude_mm_s2": 9810
+    }
   },
   "mount": {
     "kind": "pedestal",
-    "size": [180.0, 160.0, 80.0],
-    "safe_zone": { "min": [-80.0, -72.0, 5.0], "max": [80.0, 72.0, 75.0] },
+    "size": [180, 160, 80],
+    "safe_zone": {
+      "min": [-80, -72, 5],
+      "max": [80, 72, 75]
+    },
     "forbidden_zones": [],
     "exit_ports": [
       {
         "id": "port_crank_left",
         "mode": "boolean_subtract",
         "shape": "cylinder",
-        "radius": 5.0,
-        "length": 22.0,
-        "position": [-90.0, 0.0, 25.0],
-        "axis": [1.0, 0.0, 0.0]
+        "radius": 5,
+        "length": 22,
+        "position": [-90, 0, 25],
+        "axis": [1, 0, 0]
       }
     ]
   },
   "timeline": {
     "master_shaft_id": "shaft_main",
-    "base_step_deg": 2.0
+    "base_step_deg": 2
   },
   "tolerances": {
     "global": {
@@ -50,17 +56,17 @@
       "kind": "crank",
       "shaft_id": "shaft_main",
       "shaft_end": "min",
-      "rpm": 15.0,
+      "rpm": 15,
       "direction": "ccw"
     }
   ],
   "shafts": [
     {
       "id": "shaft_main",
-      "position": [0.0, 0.0, 25.0],
-      "axis": [1.0, 0.0, 0.0],
-      "span": [-100.0, 90.0],
-      "diameter": 6.0,
+      "position": [0, 0, 25],
+      "axis": [1, 0, 0],
+      "span": [-100, 90],
+      "diameter": 6,
       "material": "steel_rod",
       "placement": "internal"
     }
@@ -70,14 +76,14 @@
       "id": "rack_slide",
       "kind": "rack_pinion",
       "driver_shaft_id": "shaft_main",
-      "axial_position": 55.0,
-      "module": 1.0,
-      "pressure_angle_deg": 20.0,
-      "face_width": 5.0,
+      "axial_position": 55,
+      "module": 1,
+      "pressure_angle_deg": 20,
+      "face_width": 5,
       "teeth_pinion": 18,
-      "profile_shift_pinion": 0.0,
-      "rack_direction": [0.0, 1.0, 0.0],
-      "rack_length": 80.0
+      "profile_shift_pinion": 0,
+      "rack_direction": [0, 1, 0],
+      "rack_length": 80
     }
   ],
   "mechanisms": [
@@ -87,24 +93,44 @@
       "enabled": true,
       "placement": "internal",
       "shaft_id": "shaft_main",
-      "axial_position": -20.0,
-      "u_axis": [0.0, 1.0, 0.0],
+      "axial_position": -20,
+      "u_axis": [0, 1, 0],
       "layer": 0,
-      "base_radius": 12.0,
+      "base_radius": 12,
       "follower": {
         "motion": "oscillating",
         "contact": "roller",
         "roller_radius": 2.5,
-        "pivot": [28.0, 0.0],
-        "arm_length": 28.0,
+        "pivot": [28, 0],
+        "arm_length": 28,
         "assembly_branch": "open",
         "return": "gravity"
       },
       "phases": [
-        { "from_deg": 0, "to_deg": 60, "law": "dwell", "to_lift": 0.0 },
-        { "from_deg": 60, "to_deg": 240, "law": "cycloidal", "to_lift": 12.0 },
-        { "from_deg": 240, "to_deg": 255, "law": "snap", "to_lift": 0.0 },
-        { "from_deg": 255, "to_deg": 360, "law": "dwell", "to_lift": 0.0 }
+        {
+          "from_deg": 0,
+          "to_deg": 60,
+          "law": "dwell",
+          "to_lift": 0
+        },
+        {
+          "from_deg": 60,
+          "to_deg": 240,
+          "law": "cycloidal",
+          "to_lift": 12
+        },
+        {
+          "from_deg": 240,
+          "to_deg": 255,
+          "law": "snap",
+          "to_lift": 0
+        },
+        {
+          "from_deg": 255,
+          "to_deg": 360,
+          "law": "dwell",
+          "to_lift": 0
+        }
       ]
     },
     {
@@ -113,68 +139,100 @@
       "enabled": true,
       "placement": "internal",
       "shaft_id": "shaft_main",
-      "axial_position": 10.0,
-      "u_axis": [0.0, 1.0, 0.0],
+      "axial_position": 10,
+      "u_axis": [0, 1, 0],
       "stage": {
         "kind": "scotch_yoke",
-        "crank_radius": 6.0,
-        "direction": [0.0, 1.0]
+        "crank_radius": 6,
+        "direction": [0, 1]
       },
       "segment_count": 4,
-      "phase_step_deg": 45.0,
-      "pitch": 8.0
+      "phase_step_deg": 45,
+      "pitch": 8
     }
   ],
   "motions": [
     {
       "id": "beak_peck",
-      "target": { "mechanism_id": "cam_beak", "member": "follower" },
+      "target": {
+        "mechanism_id": "cam_beak",
+        "member": "follower"
+      },
       "kind": "oscillate",
-      "params": { "amplitude_deg": 12.0, "period_deg": 360.0 }
+      "params": {
+        "amplitude_deg": 12,
+        "period_deg": 360
+      }
     },
     {
       "id": "crest_ripple",
-      "target": { "mechanism_id": "crest_wave", "member": "segment_0" },
+      "target": {
+        "mechanism_id": "crest_wave",
+        "member": "segment_0"
+      },
       "kind": "translate",
-      "params": { "amplitude_mm": 12.0, "period_deg": 360.0 }
+      "params": {
+        "amplitude_mm": 12,
+        "period_deg": 360
+      }
     }
   ],
   "parts": [
     {
       "id": "part_beak",
       "placement": "external",
-      "attach": { "mechanism_id": "cam_beak", "member": "follower" },
+      "attach": {
+        "mechanism_id": "cam_beak",
+        "member": "follower"
+      },
       "joint_type": "fixed",
       "proxy": {
         "shape": "box",
-        "size": [14.0, 28.0, 10.0],
+        "size": [14, 28, 10],
         "anchor": "center",
-        "offset": [30.0, -60.0, 0.0]
+        "offset": [30, -60, 0]
       },
       "imported_mesh": null,
-      "fabrication": { "process": "fdm", "exports": ["stl"] },
-      "blender": { "split": false, "locked_manual_edits": false }
+      "fabrication": {
+        "process": "fdm",
+        "exports": ["stl"]
+      },
+      "blender": {
+        "split": false,
+        "locked_manual_edits": false,
+        "role": "mechanical"
+      }
     },
     {
       "id": "part_rack_slider",
       "placement": "internal",
-      "attach": { "transmission_id": "rack_slide", "member": "rack" },
+      "attach": {
+        "transmission_id": "rack_slide",
+        "member": "rack"
+      },
       "joint_type": "fixed",
       "proxy": {
         "shape": "box",
-        "size": [10.0, 8.0, 8.0],
+        "size": [10, 8, 8],
         "anchor": "center",
-        "offset": [0.0, -6.5, 0.0]
+        "offset": [0, -6.5, 0]
       },
       "imported_mesh": null,
-      "fabrication": { "process": "fdm", "exports": ["stl"] },
-      "blender": { "split": false, "locked_manual_edits": false }
+      "fabrication": {
+        "process": "fdm",
+        "exports": ["stl"]
+      },
+      "blender": {
+        "split": false,
+        "locked_manual_edits": false,
+        "role": "mechanical"
+      }
     }
   ],
   "simulation_overrides": {
-    "pressure_angle_warn_deg": 30.0,
-    "pressure_angle_critical_deg": 45.0,
-    "transmission_angle_min_deg": 40.0,
+    "pressure_angle_warn_deg": 30,
+    "pressure_angle_critical_deg": 45,
+    "transmission_angle_min_deg": 40,
     "gravity_margin": 0.5
   }
 }

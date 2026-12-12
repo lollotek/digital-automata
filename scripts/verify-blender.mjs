@@ -111,4 +111,40 @@ run(
   `Verifica scenario M8 su Blender (${blenderExe})`,
 );
 
-console.log(`\n✔ Verifica M8 completata! Scena salvata in: ${blendOut}`);
+const m9PatchOut = join(outDir, "pedestal_from_blender.patch.json");
+const m9PatchedAutoma = join(outDir, "pedestal_patched.automa.json");
+const m9BlendOut = join(outDir, "pedestal_m9_animated.blend");
+
+run(
+  blenderExe,
+  [
+    "--background",
+    "--python-exit-code",
+    "1",
+    "--python",
+    join(root, "blender/scripts/verify_m9_roundtrip.py"),
+    "--",
+    "--pkg",
+    pkgV1,
+    "--patch-out",
+    m9PatchOut,
+    "--save-blend",
+    m9BlendOut,
+  ],
+  `Verifica scenario M9 (animazione completa + export patch) su Blender (${blenderExe})`,
+);
+
+run(
+  process.execPath,
+  [
+    tsxBin,
+    "packages/core/src/patch-cli.ts",
+    "fixtures/pedestal_head_and_leg.automa.json",
+    m9PatchOut,
+    "--out",
+    m9PatchedAutoma,
+  ],
+  "Applicazione patch esportata da Blender tramite CLI (pnpm apply-patch)",
+);
+
+console.log(`\n✔ Verifica M8 + M9 completata! Scene salvate in: ${outDir}`);

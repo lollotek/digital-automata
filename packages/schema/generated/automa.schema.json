@@ -4,7 +4,7 @@
   "properties": {
     "schema_version": {
       "type": "string",
-      "const": "0.6.0"
+      "const": "0.7.0"
     },
     "meta": {
       "type": "object",
@@ -2561,11 +2561,19 @@
               },
               "locked_manual_edits": {
                 "type": "boolean"
+              },
+              "role": {
+                "type": "string",
+                "enum": [
+                  "mechanical",
+                  "shell"
+                ]
               }
             },
             "required": [
               "split",
-              "locked_manual_edits"
+              "locked_manual_edits",
+              "role"
             ],
             "additionalProperties": false
           }
@@ -2627,6 +2635,6 @@
     "parts"
   ],
   "additionalProperties": false,
-  "$id": "https://github.com/lollotek/digital-automata/schema/automa-0.6.0.json",
+  "$id": "https://github.com/lollotek/digital-automata/schema/automa-0.7.0.json",
   "title": "automa.json"
 }

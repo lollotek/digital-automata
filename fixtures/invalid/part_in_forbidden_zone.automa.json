@@ -1,28 +1,37 @@
 {
-  "schema_version": "0.6.0",
+  "schema_version": "0.7.0",
   "meta": {
     "name": "negative_part_in_forbidden_zone",
     "created_at": "2026-12-09",
     "notes": "Fixture negativo M4: parte su glifo di Scott che entra nella zona vietata attorno a θ = 180° (finestra circa 120°–240°)"
   },
   "world": {
-    "gravity": { "direction": [0.0, 0.0, -1.0], "magnitude_mm_s2": 9810.0 }
+    "gravity": {
+      "direction": [0, 0, -1],
+      "magnitude_mm_s2": 9810
+    }
   },
   "mount": {
     "kind": "pedestal",
-    "size": [140.0, 100.0, 65.0],
-    "safe_zone": { "min": [-62.0, -42.0, 5.0], "max": [62.0, 42.0, 60.0] },
+    "size": [140, 100, 65],
+    "safe_zone": {
+      "min": [-62, -42, 5],
+      "max": [62, 42, 60]
+    },
     "forbidden_zones": [
       {
         "id": "keepout_front",
-        "box": { "min": [-15.0, -40.0, 20.0], "max": [15.0, -15.0, 45.0] }
+        "box": {
+          "min": [-15, -40, 20],
+          "max": [15, -15, 45]
+        }
       }
     ],
     "exit_ports": []
   },
   "timeline": {
     "master_shaft_id": "shaft_main",
-    "base_step_deg": 2.0
+    "base_step_deg": 2
   },
   "tolerances": {
     "global": {
@@ -35,7 +44,9 @@
     },
     "overrides": []
   },
-  "fasteners": { "printable_retainers": [] },
+  "fasteners": {
+    "printable_retainers": []
+  },
   "calibration_tests": [],
   "drives": [
     {
@@ -43,17 +54,17 @@
       "kind": "motor",
       "shaft_id": "shaft_main",
       "shaft_end": "min",
-      "rpm": 12.0,
+      "rpm": 12,
       "direction": "ccw"
     }
   ],
   "shafts": [
     {
       "id": "shaft_main",
-      "position": [0.0, 0.0, 32.0],
-      "axis": [1.0, 0.0, 0.0],
-      "span": [-50.0, 50.0],
-      "diameter": 6.0,
+      "position": [0, 0, 32],
+      "axis": [1, 0, 0],
+      "span": [-50, 50],
+      "diameter": 6,
       "material": "steel_rod",
       "placement": "internal"
     }
@@ -66,11 +77,11 @@
       "enabled": true,
       "placement": "internal",
       "shaft_id": "shaft_main",
-      "axial_position": 0.0,
-      "u_axis": [0.0, 1.0, 0.0],
+      "axial_position": 0,
+      "u_axis": [0, 1, 0],
       "layer": 0,
-      "crank_radius": 18.0,
-      "direction": [1.0, 0.0]
+      "crank_radius": 18,
+      "direction": [1, 0]
     }
   ],
   "motions": [],
@@ -78,17 +89,27 @@
     {
       "id": "part_slider_block",
       "placement": "internal",
-      "attach": { "mechanism_id": "yoke_main", "member": "slider" },
+      "attach": {
+        "mechanism_id": "yoke_main",
+        "member": "slider"
+      },
       "joint_type": "fixed",
       "proxy": {
         "shape": "box",
-        "size": [12.0, 10.0, 10.0],
+        "size": [12, 10, 10],
         "anchor": "center",
-        "offset": [0.0, 0.0, 0.0]
+        "offset": [0, 0, 0]
       },
       "imported_mesh": null,
-      "fabrication": { "process": "fdm", "exports": ["stl"] },
-      "blender": { "split": false, "locked_manual_edits": false }
+      "fabrication": {
+        "process": "fdm",
+        "exports": ["stl"]
+      },
+      "blender": {
+        "split": false,
+        "locked_manual_edits": false,
+        "role": "mechanical"
+      }
     }
   ]
 }

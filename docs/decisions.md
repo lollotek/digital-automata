@@ -8,6 +8,7 @@ Ogni decisione ha un numero stabile. Le decisioni si **sostituiscono** (stato `s
 | D014 | accettata | 2026-12-10 |
 | D015–D016 | accettate | 2026-12-03 |
 | D017 | accettata | 2026-12-07 |
+| D018 | accettata | 2026-12-12 |
 
 ---
 
@@ -71,3 +72,8 @@ Nell'MVP il grafo cinematico resta a un solo livello (`drive → alberi a rotazi
 1. **Unica API di posa 3D nel core (dalla M3):** `packages/core` espone una funzione unica che, dato un qualsiasi `attach` (`{ mount }`, `{ shaft_id }`, `{ mechanism_id, member }`, `{ transmission_id, member }`) e l'angolo `θ`, restituisce il frame rigido 3D nello spazio mondo (`origin`, assi locali `u', v', w'`). Viewport 3D (M3), collisioni (M4), IR di fabbricazione (M5) e bridge Blender (M8) consumano **solo** questa interfaccia per collocare le parti, senza dipendere dalle strutture interne dei singoli solutori (`pose`, `camPose`, `wavePose`, `racks`) né assumere che ogni meccanismo viva su un `PlaneFrame` fisso.
 2. **`shaft_id` come primo caso d'ingresso:** i nomi dei campi di collegamento (`shaft_id`, `attach`) restano stabili come caso base di un futuro ingresso generalizzato (albero oscillante o membro padre), così la migrazione di schema sarà lineare.
 3. **Periodo macchina disaccoppiato dalla rotazione costante:** il calcolo del periodo (`360° × mcm(q)` sui rapporti razionali) si applica agli alberi a rotazione continua; eventuali alberi oscillanti o derivati futuri non devono essere costretti a un `ratio` costante ma ereditano il periodo dall'elemento che li pilota.
+
+### D018 — Versionamento del manifest Blender e contratto `automa.patch.json` (M9)
+Il bridge bidirezionale con Blender (**D009**) usa due contratti versionati indipendenti dallo schema di `automa.json`:
+1. **`blender_manifest_version`:** intero monotono (`1` in M8: solo pose a `θ = 0` e driver `shaft_rotation`; `2` in M9: aggiunta di `animation` campionata `sampled_frames` per tutti i membri/parti mobili, `json_pointer_base` sui controlli e ruolo esplicito `parts[].blender.role`). L'addon Blender e il backend dichiarano le versioni supportate e rifiutano esplicitamente versioni sconosciute.
+2. **`automa.patch.json` (`patch_version: 1`):** envelope JSON contenente metadati di tracciabilità (`project_name`, `base_schema_version`, `base_manifest_version`, `generated_at`, `source: "blender_bridge"`) e un elenco `operations[]` di operazioni **JSON Patch RFC 6902** (`op`, `path`, `value`) arricchite con `id`, `old_value`, `control_id`, `category` e `summary`. Il core (`packages/core/src/patch.ts`) accetta anche array RFC 6902 grezzi e applica una **allowlist** restrittiva dei JSON Pointer ammessi (`mount.safe_zone`, `mount.forbidden_zones`, `mount.exit_ports`, `shafts[].position|axis`, `mechanisms[].ground_pivot|lever_pivot|follower.pivot`, `parts[].proxy.offset`, `parts[].blender.*`, aggiunta di nuove `parts`). Blender non scrive mai `automa.json` direttamente.

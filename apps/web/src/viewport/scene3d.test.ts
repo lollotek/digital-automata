@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { analyzeProject, DEFAULT_LAYER_STEP_MM } from "@da/core";
+import { buildBlenderManifest } from "@da/fabrication";
 import type { Automa } from "@da/schema";
 import { describe, expect, it } from "vitest";
 import { handleAnalysisRequest } from "../project/analysis.worker";
@@ -269,5 +270,70 @@ describe("analysis.worker", () => {
     expect(res.id).toBe(42);
     expect(res.report.valid).toBe(true);
     expect(res.report.derived?.machine_period_deg).toBe(720);
+  });
+});
+
+describe("M9: parità viewport 3D (scene3d.ts) ↔ manifest Blender (blender.ts)", () => {
+  it("ingranaggi cilindrici, camme e parti hanno frame identici tra scene3d e manifest Blender", () => {
+    for (const file of [
+      "pedestal_head_and_leg.automa.json",
+      "benchmark_hand_crank_bird.automa.json",
+    ]) {
+      const report = analyzeProject(loadFixture(file));
+      expect(report.valid, file).toBe(true);
+      const scene = buildScene3D(report, 0, { explode: 0, showZones: false });
+      const manifest = buildBlenderManifest(report);
+
+      const sceneByKey = new Map(scene.map((it) => [it.key, it]));
+      const blenderById = new Map(manifest.objects.map((o) => [o.automa_id, o]));
+
+      // Parti (inclusi proxy cilindrici orientati con `proxy.axis`)
+      for (const p of report.data?.parts ?? []) {
+        const sItem = sceneByKey.get(`part:${p.id}`);
+        const bItem = blenderById.get(p.id);
+        expect(sItem, `${file}:scene part:${p.id}`).toBeDefined();
+        expect(bItem, `${file}:blender ${p.id}`).toBeDefined();
+        if (sItem && bItem) {
+          for (let k = 0; k < 3; k++) {
+            expect(sItem.frame.origin[k]).toBeCloseTo(bItem.frame.origin[k] ?? 0, 4);
+            expect(sItem.frame.u[k]).toBeCloseTo(bItem.frame.u[k] ?? 0, 4);
+            expect(sItem.frame.v[k]).toBeCloseTo(bItem.frame.v[k] ?? 0, 4);
+            expect(sItem.frame.w[k]).toBeCloseTo(bItem.frame.w[k] ?? 0, 4);
+          }
+        }
+      }
+
+      // Camme radiali
+      for (const m of report.data?.mechanisms ?? []) {
+        if (!m.enabled || m.kind !== "radial_cam") continue;
+        const sItem = sceneByKey.get(`mech:${m.id}:cam`);
+        const bItem = blenderById.get(m.id);
+        expect(sItem && bItem, `${file}:cam ${m.id}`).toBeTruthy();
+        if (sItem && bItem) {
+          for (let k = 0; k < 3; k++) {
+            expect(sItem.frame.origin[k]).toBeCloseTo(bItem.frame.origin[k] ?? 0, 4);
+            expect(sItem.frame.u[k]).toBeCloseTo(bItem.frame.u[k] ?? 0, 4);
+            expect(sItem.frame.w[k]).toBeCloseTo(bItem.frame.w[k] ?? 0, 4);
+          }
+        }
+      }
+
+      // Ruote cilindriche
+      for (const t of report.data?.transmissions ?? []) {
+        if (t.kind !== "spur_pair") continue;
+        for (const side of ["driver", "driven"] as const) {
+          const sItem = sceneByKey.get(`tx:${t.id}:${side}`);
+          const bItem = blenderById.get(`${t.id}_${side}`);
+          expect(sItem && bItem, `${file}:spur ${t.id}:${side}`).toBeTruthy();
+          if (sItem && bItem) {
+            for (let k = 0; k < 3; k++) {
+              expect(sItem.frame.origin[k]).toBeCloseTo(bItem.frame.origin[k] ?? 0, 4);
+              expect(sItem.frame.u[k]).toBeCloseTo(bItem.frame.u[k] ?? 0, 4);
+              expect(sItem.frame.w[k]).toBeCloseTo(bItem.frame.w[k] ?? 0, 4);
+            }
+          }
+        }
+      }
+    }
   });
 });
