@@ -105,25 +105,68 @@ export function rackPinionGeometry(input: RackPinionInput): RackPinionGeometry {
 }
 
 /**
+ * Traslazione `s` della cremagliera lungo `+rack_direction` (mm) per una variazione angolare
+ * `deltaAngleDeg` (gradi) del pignone, ancorata a `s = 0` per `deltaAngleDeg = 0`.
+ */
+export function rackDisplacementFromAngle(
+  t: Pick<RackPinion, "module" | "teeth_pinion">,
+  deltaAngleDeg: number,
+): number {
+  const r = (t.module * t.teeth_pinion) / 2;
+  return r * deltaAngleDeg * DEG2RAD;
+}
+
+/**
  * Traslazione `s(θ)` della cremagliera lungo `+rack_direction` (mm), ancorata a `s(0) = 0`.
- * `shaftRatio` è il rapporto con segno `k` dell'albero del pignone.
+ * `shaftRatio` è il rapporto con segno `k` dell'albero del pignone (rotazione continua).
  */
 export function rackDisplacement(
   t: Pick<RackPinion, "module" | "teeth_pinion">,
   shaftRatio: number,
   thetaDeg: number,
 ): number {
-  const r = (t.module * t.teeth_pinion) / 2;
-  return r * shaftRatio * thetaDeg * DEG2RAD;
+  return rackDisplacementFromAngle(t, shaftRatio * thetaDeg);
 }
 
-/** Corsa totale della cremagliera (mm) su un periodo macchina `periodDeg`. */
+/** Corsa totale della cremagliera (mm) su un periodo macchina `periodDeg` (rotazione continua). */
 export function rackTotalTravel(
   t: Pick<RackPinion, "module" | "teeth_pinion">,
   shaftRatio: number,
   periodDeg: number,
 ): number {
   return Math.abs(rackDisplacement(t, shaftRatio, periodDeg));
+}
+
+/** Corsa totale (mm) su un arco angolare `[minDeg, maxDeg]` (albero oscillante). */
+export function rackOscillatingTravel(
+  t: Pick<RackPinion, "module" | "teeth_pinion">,
+  rangeDeg: readonly [number, number],
+): number {
+  return Math.abs(rackDisplacementFromAngle(t, rangeDeg[1] - rangeDeg[0]));
+}
+
+/**
+ * Coordinata `uCenter` (mm) del centro del profilo della cremagliera a `θ = 0` per centrare
+ * simmetricamente la corsa effettiva sul periodo macchina (sia per alberi continui sia oscillanti).
+ */
+export function rackProfileCenterU(
+  t: Pick<RackPinion, "module" | "teeth_pinion">,
+  shaft:
+    | { mode: "continuous"; ratio: number }
+    | {
+        mode: "oscillating";
+        rangeDeg: readonly [number, number] | null;
+        angleAtZeroDeg: number | null;
+      },
+  periodDeg: number,
+): number {
+  if (shaft.mode === "continuous") {
+    return -rackDisplacement(t, shaft.ratio, periodDeg) / 2;
+  }
+  if (!shaft.rangeDeg || shaft.angleAtZeroDeg === null) return 0;
+  const sMin = rackDisplacementFromAngle(t, shaft.rangeDeg[0] - shaft.angleAtZeroDeg);
+  const sMax = rackDisplacementFromAngle(t, shaft.rangeDeg[1] - shaft.angleAtZeroDeg);
+  return -(sMin + sMax) / 2;
 }
 
 /**

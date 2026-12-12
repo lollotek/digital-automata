@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { type Migration, migrate, SCHEMA_VERSION, validateAutoma } from "../src";
 
-const fixture070 = JSON.parse(
+const fixture080 = JSON.parse(
   readFileSync(
     fileURLToPath(new URL("../../../fixtures/pedestal_head_and_leg.automa.json", import.meta.url)),
     "utf8",
@@ -59,9 +59,9 @@ describe("migrate", () => {
   });
 });
 
-describe("migrazione 0.5.0 → 0.6.0 → 0.7.0", () => {
-  it("migra un progetto v0.5.0 (fixture di riferimento) fino a 0.7.0 e lo valida", () => {
-    const v05 = structuredClone(fixture070);
+describe("migrazione 0.5.0 → 0.6.0 → 0.7.0 → 0.8.0", () => {
+  it("migra un progetto v0.5.0 (fixture di riferimento) fino a 0.8.0 e lo valida", () => {
+    const v05 = structuredClone(fixture080);
     v05.schema_version = "0.5.0";
     for (const p of v05.parts) delete p.blender.role;
     // Campi estranei tollerati in v0.5.0 su cedente traslante: la migrazione li rimuove.
@@ -72,12 +72,23 @@ describe("migrazione 0.5.0 → 0.6.0 → 0.7.0", () => {
     expect(report.valid).toBe(true);
     expect(report.issues).toEqual([]);
     expect(report.migratedFrom).toBe("0.5.0");
-    expect(report.schemaVersion).toBe("0.7.0");
+    expect(report.schemaVersion).toBe("0.8.0");
     expect(v05.schema_version).toBe("0.5.0"); // input originale intatto
   });
 
+  it("migra un progetto v0.7.0 a v0.8.0 senza alterare i dati", () => {
+    const v07 = structuredClone(fixture080);
+    v07.schema_version = "0.7.0";
+    const report = validateAutoma(v07);
+    expect(report.valid).toBe(true);
+    expect(report.issues).toEqual([]);
+    expect(report.migratedFrom).toBe("0.7.0");
+    expect(report.schemaVersion).toBe("0.8.0");
+    expect({ ...report.data, schema_version: "0.7.0" }).toEqual(v07);
+  });
+
   it("imposta assembly_branch su cedenti oscillanti v0.5.0 e pulisce campi estranei", () => {
-    const v05 = structuredClone(fixture070);
+    const v05 = structuredClone(fixture080);
     v05.schema_version = "0.5.0";
     for (const p of v05.parts) delete p.blender.role;
     v05.mechanisms[0].follower = {
@@ -109,9 +120,9 @@ describe("migrazione 0.5.0 → 0.6.0 → 0.7.0", () => {
   });
 });
 
-describe("migrazione 0.6.0 → 0.7.0", () => {
+describe("migrazione 0.6.0 → 0.7.0 (→ 0.8.0)", () => {
   it("popola parts[].blender.role in base all'euristica M8 senza modificare l'input", () => {
-    const v06 = structuredClone(fixture070);
+    const v06 = structuredClone(fixture080);
     v06.schema_version = "0.6.0";
     for (const p of v06.parts) delete p.blender.role;
     // Aggiungiamo un caso meccanico puro per verificare entrambi i rami
@@ -125,7 +136,7 @@ describe("migrazione 0.6.0 → 0.7.0", () => {
     const report = validateAutoma(v06);
     expect(report.valid).toBe(true);
     expect(report.migratedFrom).toBe("0.6.0");
-    expect(report.schemaVersion).toBe("0.7.0");
+    expect(report.schemaVersion).toBe("0.8.0");
     expect(v06.schema_version).toBe("0.6.0");
     const migratedHead = report.data?.parts.find((p) => p.id === "part_head");
     const migratedProbe = report.data?.parts.find((p) => p.id === "part_mech_probe");

@@ -4,7 +4,7 @@
   "properties": {
     "schema_version": {
       "type": "string",
-      "const": "0.7.0"
+      "const": "0.8.0"
     },
     "meta": {
       "type": "object",
@@ -804,6 +804,72 @@
               "external",
               "mount"
             ]
+          },
+          "driven_by": {
+            "type": "object",
+            "properties": {
+              "mechanism_id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_]*$"
+              },
+              "member": {
+                "type": "string",
+                "minLength": 1
+              },
+              "angle_offset_deg": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "mechanism_id",
+              "member"
+            ],
+            "additionalProperties": false
+          },
+          "crank_throws": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9_]*$"
+                },
+                "axial_span": {
+                  "type": "array",
+                  "prefixItems": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    }
+                  ],
+                  "items": false,
+                  "minItems": 2,
+                  "maxItems": 2
+                },
+                "radius": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "phase_deg": {
+                  "type": "number"
+                },
+                "pin_diameter": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                }
+              },
+              "required": [
+                "id",
+                "axial_span",
+                "radius",
+                "phase_deg"
+              ],
+              "additionalProperties": false
+            }
           }
         },
         "required": [
@@ -1091,6 +1157,63 @@
               "phase_offset_deg": {
                 "type": "number"
               },
+              "parent_attach": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "mechanism_id": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9_]*$"
+                      },
+                      "member": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "required": [
+                      "mechanism_id",
+                      "member"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "transmission_id": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9_]*$"
+                      },
+                      "member": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "required": [
+                      "transmission_id",
+                      "member"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "parent_offset": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "items": false,
+                "minItems": 3,
+                "maxItems": 3
+              },
               "kind": {
                 "type": "string",
                 "const": "crank_direct"
@@ -1161,6 +1284,63 @@
               },
               "phase_offset_deg": {
                 "type": "number"
+              },
+              "parent_attach": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "mechanism_id": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9_]*$"
+                      },
+                      "member": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "required": [
+                      "mechanism_id",
+                      "member"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "transmission_id": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9_]*$"
+                      },
+                      "member": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "required": [
+                      "transmission_id",
+                      "member"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "parent_offset": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "items": false,
+                "minItems": 3,
+                "maxItems": 3
               },
               "kind": {
                 "type": "string",
@@ -1253,6 +1433,63 @@
               "phase_offset_deg": {
                 "type": "number"
               },
+              "parent_attach": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "mechanism_id": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9_]*$"
+                      },
+                      "member": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "required": [
+                      "mechanism_id",
+                      "member"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "transmission_id": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9_]*$"
+                      },
+                      "member": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "required": [
+                      "transmission_id",
+                      "member"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "parent_offset": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "items": false,
+                "minItems": 3,
+                "maxItems": 3
+              },
               "kind": {
                 "type": "string",
                 "const": "scotch_yoke"
@@ -1338,6 +1575,63 @@
               },
               "phase_offset_deg": {
                 "type": "number"
+              },
+              "parent_attach": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "mechanism_id": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9_]*$"
+                      },
+                      "member": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "required": [
+                      "mechanism_id",
+                      "member"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "transmission_id": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9_]*$"
+                      },
+                      "member": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "required": [
+                      "transmission_id",
+                      "member"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "parent_offset": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "items": false,
+                "minItems": 3,
+                "maxItems": 3
               },
               "kind": {
                 "type": "string",
@@ -1434,6 +1728,63 @@
               "phase_offset_deg": {
                 "type": "number"
               },
+              "parent_attach": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "mechanism_id": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9_]*$"
+                      },
+                      "member": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "required": [
+                      "mechanism_id",
+                      "member"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "transmission_id": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9_]*$"
+                      },
+                      "member": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "required": [
+                      "transmission_id",
+                      "member"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "parent_offset": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "items": false,
+                "minItems": 3,
+                "maxItems": 3
+              },
               "kind": {
                 "type": "string",
                 "const": "slotted_lever"
@@ -1524,6 +1875,63 @@
               },
               "phase_offset_deg": {
                 "type": "number"
+              },
+              "parent_attach": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "mechanism_id": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9_]*$"
+                      },
+                      "member": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "required": [
+                      "mechanism_id",
+                      "member"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "transmission_id": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9_]*$"
+                      },
+                      "member": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "required": [
+                      "transmission_id",
+                      "member"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "parent_offset": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "items": false,
+                "minItems": 3,
+                "maxItems": 3
               },
               "kind": {
                 "type": "string",
@@ -1644,6 +2052,63 @@
               },
               "phase_offset_deg": {
                 "type": "number"
+              },
+              "parent_attach": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "mechanism_id": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9_]*$"
+                      },
+                      "member": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "required": [
+                      "mechanism_id",
+                      "member"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "transmission_id": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9_]*$"
+                      },
+                      "member": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "required": [
+                      "transmission_id",
+                      "member"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "parent_offset": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "items": false,
+                "minItems": 3,
+                "maxItems": 3
               },
               "kind": {
                 "type": "string",
@@ -1878,6 +2343,63 @@
               },
               "phase_offset_deg": {
                 "type": "number"
+              },
+              "parent_attach": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "mechanism_id": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9_]*$"
+                      },
+                      "member": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "required": [
+                      "mechanism_id",
+                      "member"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "transmission_id": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9_]*$"
+                      },
+                      "member": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "required": [
+                      "transmission_id",
+                      "member"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "parent_offset": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "items": false,
+                "minItems": 3,
+                "maxItems": 3
               },
               "kind": {
                 "type": "string",
@@ -2635,6 +3157,6 @@
     "parts"
   ],
   "additionalProperties": false,
-  "$id": "https://github.com/lollotek/digital-automata/schema/automa-0.7.0.json",
+  "$id": "https://github.com/lollotek/digital-automata/schema/automa-0.8.0.json",
   "title": "automa.json"
 }

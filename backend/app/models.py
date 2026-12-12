@@ -133,6 +133,25 @@ class RigidFrame3D(BaseModel):
     w: Vec3
 
 
+class CrankshaftThrowIR(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: str = Field(min_length=1)
+    span_offset_mm: tuple[float, float]
+    radius_mm: float = Field(gt=0)
+    phase_deg: float
+    pin_diameter_mm: float = Field(gt=0)
+    web_thickness_mm: float = Field(gt=0)
+
+
+class CrankshaftParamsIR(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    diameter_mm: float = Field(gt=0)
+    length_mm: float = Field(gt=0)
+    throws: list[CrankshaftThrowIR] = Field(min_length=1)
+
+
 class FabricationPartIR(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -148,14 +167,16 @@ class FabricationPartIR(BaseModel):
     operations: list[OperationIR] = Field(default_factory=list)
     frame: RigidFrame3D | None = None
     bevel_params: BevelGearParamsIR | None = None
+    crank_params: CrankshaftParamsIR | None = None
     note: str | None = None
 
 
 class FabricationIR(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    # 2: `bevel_params.heel_profile_mm` obbligatorio (profilo dei conici dal core, D008).
-    ir_version: Literal[2]
+    # 2: `bevel_params.heel_profile_mm` obbligatorio (D008).
+    # 3: `crank_params` opzionale per alberi a gomiti stampati (M10).
+    ir_version: Literal[2, 3]
     project_name: str
     schema_version: str
     parts: list[FabricationPartIR]

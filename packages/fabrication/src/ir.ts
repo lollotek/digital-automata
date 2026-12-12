@@ -9,11 +9,12 @@ import {
   bevelHeelProfile3D,
   camPositiveTrack2D,
   camProfile2D,
+  crankWebThicknessMm,
   effectiveTolerance,
   type ProjectReport,
   partWorldFrame,
-  rackDisplacement,
   rackProfile2D,
+  rackProfileCenterU,
   spurGearProfile,
   toNumber,
 } from "@da/core";
@@ -32,6 +33,7 @@ import {
 import { buildDrillingTemplatesIR, buildMountPanelsIR, bushingSpec } from "./panels";
 import {
   type BevelGearParamsIR,
+  type CrankshaftParamsIR,
   type FabricationIR,
   type FabricationPartIR,
   IR_VERSION,
@@ -288,11 +290,22 @@ export function buildFabricationIR(report: ProjectReport): FabricationIR {
         });
 
         const driverNode = graph.shafts.get(t.driver_shaft_id);
-        const driverRatio = driverNode ? toNumber(driverNode.ratio) : 0;
         const period = graph.machinePeriodDeg ?? 360;
-        const totalDisp = driverNode ? rackDisplacement(t, driverRatio, period) : 0;
+        const uCenter = driverNode
+          ? rackProfileCenterU(
+              t,
+              driverNode.mode === "continuous"
+                ? { mode: "continuous", ratio: toNumber(driverNode.ratio) }
+                : {
+                    mode: "oscillating",
+                    rangeDeg: driverNode.rangeDeg,
+                    angleAtZeroDeg: driverNode.angleAtZeroDeg,
+                  },
+              period,
+            )
+          : 0;
         const rackOuter = orientContour2D(
-          rackProfile2D(geom, { backlash: backlash / 2, uCenter: -totalDisp / 2 }),
+          rackProfile2D(geom, { backlash: backlash / 2, uCenter }),
           true,
         );
         parts.push({
@@ -301,7 +314,7 @@ export function buildFabricationIR(report: ProjectReport): FabricationIR {
           category: "rack",
           process: "fdm",
           exports: ["stl", "svg", "dxf", "step"],
-          params_hash: stableParamsHash({ t, role: "rack", backlash, totalDisp }),
+          params_hash: stableParamsHash({ t, role: "rack", backlash, totalDisp: -2 * uCenter }),
           thickness_mm: t.face_width,
           outer: rackOuter,
           holes: [],
@@ -565,12 +578,46 @@ export function buildFabricationIR(report: ProjectReport): FabricationIR {
     }
   }
 
-  // 3. Alberi stampati (`material: "printed"`) con `d_flat` sul solo `span` e gole `circlip`
+  // 3. Alberi stampati (`material: "printed"`) con `d_flat`, gole `circlip` ed eventuali `crank_throws`
   for (const s of doc.shafts) {
-    if (s.material !== "printed") continue;
     const length = Math.max(1, s.span[1] - s.span[0]);
+    const hasThrows = (s.crank_throws?.length ?? 0) > 0;
+    if (s.material !== "printed") {
+      if (hasThrows && s.crank_throws) {
+        // Dima 2D di piegatura per albero a gomiti in filo metallico (`steel_rod` / `brass_rod`)
+        const maxR = Math.max(...s.crank_throws.map((th) => th.radius));
+        const plateH = Math.max(20, maxR + s.diameter * 3);
+        const guideOuter = orientContour2D(
+          rectContour2D(length + 12, plateH, [length / 2, plateH / 2 - s.diameter * 1.5]),
+          true,
+        );
+        const guideHoles: V2[][] = s.crank_throws.flatMap((th) => {
+          const z0 = th.axial_span[0] - s.span[0];
+          const z1 = th.axial_span[1] - s.span[0];
+          return [
+            circleContour2D(1.5, 20, [z0, 0], false),
+            circleContour2D(1.5, 20, [z0, th.radius], false),
+            circleContour2D(1.5, 20, [z1, th.radius], false),
+            circleContour2D(1.5, 20, [z1, 0], false),
+          ];
+        });
+        parts.push({
+          id: `${s.id}_bending_jig`,
+          label: `Dima piegatura ${s.id} (${s.material}, ${s.crank_throws.length} gomiti)`,
+          category: "template",
+          process: "laser_panels",
+          exports: ["svg", "dxf"],
+          params_hash: stableParamsHash({ s }),
+          thickness_mm: 3,
+          outer: guideOuter,
+          holes: guideHoles,
+          operations: [{ kind: "extrude", depth_mm: 3 }],
+          note: `Dima 2D per piegare tondino Ø${s.diameter} mm (${s.crank_throws.length} gomiti).`,
+        });
+      }
+      continue;
+    }
     const retainers = doc.fasteners.printable_retainers.filter((r) => r.target_shaft_id === s.id);
-    // Sezione base circolare piena; i piatti `d_shaft` vengono sottratti in 3D sul loro `span` reale
     const outer = circleContour2D(s.diameter / 2, 48, [0, 0], true);
     const operations: OperationIR[] = [{ kind: "extrude", depth_mm: length }];
     for (const r of retainers) {
@@ -592,9 +639,32 @@ export function buildFabricationIR(report: ProjectReport): FabricationIR {
         });
       }
     }
+    const crankParams: CrankshaftParamsIR | undefined =
+      hasThrows && s.crank_throws
+        ? {
+            diameter_mm: s.diameter,
+            length_mm: round6(length),
+            throws: [...s.crank_throws]
+              .sort((a, b) => a.axial_span[0] - b.axial_span[0])
+              .map((th) => {
+                const z0 = round6(th.axial_span[0] - s.span[0]);
+                const z1 = round6(th.axial_span[1] - s.span[0]);
+                return {
+                  id: th.id,
+                  span_offset_mm: [z0, z1] as const,
+                  radius_mm: th.radius,
+                  phase_deg: th.phase_deg,
+                  pin_diameter_mm: th.pin_diameter ?? s.diameter,
+                  web_thickness_mm: round6(crankWebThicknessMm(s.diameter, z1 - z0)),
+                };
+              }),
+          }
+        : undefined;
     parts.push({
       id: s.id,
-      label: `Albero stampato ${s.id} (Ø${s.diameter} × ${Math.round(length)} mm)`,
+      label: hasThrows
+        ? `Albero a gomiti ${s.id} (Ø${s.diameter} × ${Math.round(length)} mm, ${s.crank_throws?.length} gomiti)`
+        : `Albero stampato ${s.id} (Ø${s.diameter} × ${Math.round(length)} mm)`,
       category: "shaft",
       process: "fdm",
       exports: ["stl", "step"],
@@ -603,6 +673,7 @@ export function buildFabricationIR(report: ProjectReport): FabricationIR {
       outer,
       holes: [],
       operations,
+      ...(crankParams ? { crank_params: crankParams } : {}),
     });
   }
 

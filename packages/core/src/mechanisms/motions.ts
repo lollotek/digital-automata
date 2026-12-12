@@ -12,8 +12,8 @@
 import { type Automa, WAVE_SEGMENT_RE } from "@da/schema";
 import { solveRadialCam } from "../cams/profile";
 import type { Diagnostic } from "../diagnostics";
-import { rackDisplacement } from "../gears/rack";
-import type { KinematicGraph } from "../graph";
+import { rackDisplacementFromAngle } from "../gears/rack";
+import { type KinematicGraph, resolveShaftDeltaAngleDeg } from "../graph";
 import { toNumber } from "../rational";
 import { crankAngleDeg, unwrapDeg } from "./analyze";
 import type { V2 } from "./plane";
@@ -365,18 +365,22 @@ export function motionSeries(doc: Automa, graph: KinematicGraph, mo: Motion): Mo
     if (t?.kind !== "rack_pinion" || target.member !== "rack") return null;
     const shaft = graph.shafts.get(t.driver_shaft_id);
     if (!shaft) return null;
-    shaftRatio = toNumber(shaft.ratio);
-    evalSample = (theta) => rackDisplacement(t, shaftRatio, theta);
+    shaftRatio = shaft.mode === "continuous" ? toNumber(shaft.ratio) : 1;
+    evalSample = (theta) => {
+      const da = resolveShaftDeltaAngleDeg(doc, graph, t.driver_shaft_id, theta);
+      return da === null ? null : rackDisplacementFromAngle(t, da);
+    };
   } else {
     const m = doc.mechanisms.find((x) => x.id === target.mechanism_id);
     if (!m?.enabled) return null;
     const shaft = graph.shafts.get(m.shaft_id);
     if (!shaft) return null;
-    shaftRatio = toNumber(shaft.ratio);
+    shaftRatio = shaft.mode === "continuous" ? toNumber(shaft.ratio) : 1;
     if (m.kind === "radial_cam") {
       if (target.member !== "follower") return null;
       evalSample = (theta) => {
-        const phi = crankAngleDeg(graph, m, theta) as number;
+        const phi = crankAngleDeg(graph, m, theta, doc);
+        if (phi === null) return null;
         const pose = solveRadialCam(m, phi);
         return pose.valid ? pose.value : null;
       };
@@ -384,14 +388,16 @@ export function motionSeries(doc: Automa, graph: KinematicGraph, mo: Motion): Mo
       const segIdx = parseWaveSegmentIndex(target.member, m.segment_count);
       if (segIdx === null) return null;
       evalSample = (theta) => {
-        const phi = crankAngleDeg(graph, m, theta) as number;
+        const phi = crankAngleDeg(graph, m, theta, doc);
+        if (phi === null) return null;
         const seg = solveWaveSegment(m, phi, segIdx);
         return seg.pose.closed && seg.output ? seg.output.value : null;
       };
     } else if ((PLANAR_KINDS as readonly string[]).includes(m.kind)) {
       const planar = m as Extract<typeof m, { kind: PlanarKind }>;
       evalSample = (theta) => {
-        const phi = crankAngleDeg(graph, m, theta) as number;
+        const phi = crankAngleDeg(graph, m, theta, doc);
+        if (phi === null) return null;
         return solvePlanar(planar, phi).members[target.member]?.value ?? null;
       };
     } else {

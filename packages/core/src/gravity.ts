@@ -77,7 +77,7 @@ export function analyzeGravity(
     doc.mechanisms.forEach((m, i) => {
       if (!m.enabled || m.kind !== "radial_cam" || m.follower.return !== "gravity") return;
       const shaft = graph.shafts.get(m.shaft_id);
-      if (!shaft) return;
+      if (shaft?.mode !== "continuous") return;
       const frame = mechanismPlane(doc, m);
       if (!frame) return;
       const path = `mechanisms[${i}]`;

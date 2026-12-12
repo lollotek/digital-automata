@@ -119,15 +119,25 @@ export const FIELD_LABELS: Record<string, string> = {
   max: "Massimo",
   box: "Volume",
   simulation_overrides: "Soglie del progetto",
+  driven_by: "Albero oscillante (pilotato da)",
+  angle_offset_deg: "Sfasamento angolare (°)",
+  crank_throws: "Gomiti (albero a gomiti)",
+  axial_span: "Intervallo assiale (mm)",
+  pin_diameter: "Diametro perno (mm)",
+  parent_attach: "Frame mobile padre",
+  parent_offset: "Offset nel frame padre (mm)",
 };
 
 export const labelFor = (key: string): string => FIELD_LABELS[key] ?? key.replaceAll("_", " ");
 
 /** Nomi delle componenti dei vettori, per chiave del campo. */
 export function componentLabels(key: string, length: number): string[] {
-  if (key === "span") return ["min", "max"];
+  if (key === "span" || key === "axial_span") return ["min", "max"];
   if (length === 2) return ["u", "v"];
-  if (length === 3) return key === "size" ? ["x", "y", "z"] : ["X", "Y", "Z"];
+  if (length === 3) {
+    if (key === "parent_offset") return ["u", "v", "w"];
+    return key === "size" ? ["x", "y", "z"] : ["X", "Y", "Z"];
+  }
   return Array.from({ length }, (_, i) => String(i + 1));
 }
 

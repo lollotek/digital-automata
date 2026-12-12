@@ -8,9 +8,12 @@ import {
   GRASHOF_LABELS,
   type ProjectReport,
   type RackPinionDerived,
-  rackDisplacement,
+  rackDisplacementFromAngle,
   rackEngagementMargin,
   rackProfile2D,
+  rackProfileCenterU,
+  resolveShaftAngleDeg,
+  resolveShaftDeltaAngleDeg,
   type SpurDerived,
   solvePlanar,
   solveRadialCam,
@@ -190,7 +193,7 @@ function MechanismPlane({
   }, [mechanisms, shaftRadius]);
 
   const states = mechanisms.map((m) => {
-    const phi = crankAngleDeg(graph, m, theta);
+    const phi = crankAngleDeg(graph, m, theta, data);
     if (phi === null) return { m, phi, pose: null, camPose: null, wavePose: null };
     if (m.kind === "radial_cam") {
       return { m, phi, pose: null, camPose: solveRadialCam(m, phi), wavePose: null };
@@ -350,10 +353,7 @@ function SpurPlane({
     );
   }
   const [g1, g2] = geometry.gears;
-  const shaftAngle = (shaftId: string) => {
-    const s = graph.shafts.get(shaftId);
-    return s ? toNumber(s.ratio) * theta : 0;
-  };
+  const shaftAngle = (shaftId: string) => resolveShaftAngleDeg(data, graph, shaftId, theta) ?? 0;
   const a1 = shaftAngle(driver.id);
   const a2 = shaftAngle(driven.id) * plane.drivenSense;
   const c2: V2 = [plane.shaftDistance, 0];
@@ -455,10 +455,22 @@ function RackPlane({
   const driver = data.shafts.find((s) => s.id === t?.driver_shaft_id);
   const backlash = derived?.backlash_circular ?? 0;
   const shaft = driver ? graph.shafts.get(driver.id) : undefined;
-  const ratio = shaft ? toNumber(shaft.ratio) : 0;
   const period = graph.machinePeriodDeg ?? 360;
-  const totalDisp = t && shaft ? rackDisplacement(t, ratio, period) : 0;
-  const uCenter = -totalDisp / 2;
+  const uCenter =
+    t && shaft
+      ? rackProfileCenterU(
+          t,
+          shaft.mode === "continuous"
+            ? { mode: "continuous", ratio: toNumber(shaft.ratio) }
+            : {
+                mode: "oscillating",
+                rangeDeg: shaft.rangeDeg,
+                angleAtZeroDeg: shaft.angleAtZeroDeg,
+              },
+          period,
+        )
+      : 0;
+  const totalDisp = derived?.total_travel ?? Math.abs(2 * uCenter);
 
   const profiles = useMemo(() => {
     if (!geometry) return null;
@@ -479,8 +491,9 @@ function RackPlane({
       </p>
     );
   }
-  const angle = ratio * theta;
-  const disp = rackDisplacement(t, ratio, theta);
+  const angle = resolveShaftAngleDeg(data, graph, driver.id, theta) ?? 0;
+  const deltaAngle = resolveShaftDeltaAngleDeg(data, graph, driver.id, theta) ?? 0;
+  const disp = rackDisplacementFromAngle(t, deltaAngle);
   const halfLen = t.rack_length / 2;
   const p = geometry.pinion;
   const vBottom = -geometry.pitchLineDistance - 2.75 * geometry.module;

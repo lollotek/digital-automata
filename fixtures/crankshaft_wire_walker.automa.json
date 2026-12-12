@@ -1,0 +1,158 @@
+{
+  "schema_version": "0.8.0",
+  "meta": {
+    "name": "crankshaft_wire_walker",
+    "created_at": "2026-12-12",
+    "notes": "M10: albero a gomiti stampato con 2 crank_throws sfasati a 180° che aziona 2 glifi di Scott senza tondino centrale passante"
+  },
+  "world": {
+    "gravity": {
+      "direction": [0.0, 0.0, -1.0],
+      "magnitude_mm_s2": 9810.0
+    }
+  },
+  "mount": {
+    "kind": "pedestal",
+    "size": [160.0, 100.0, 70.0],
+    "panels": {
+      "thickness": 5.0,
+      "finger_width": 12.0
+    },
+    "safe_zone": {
+      "min": [-72.0, -42.0, 5.0],
+      "max": [72.0, 42.0, 64.0]
+    },
+    "forbidden_zones": [],
+    "exit_ports": [
+      {
+        "id": "port_crank_left",
+        "mode": "boolean_subtract",
+        "shape": "cylinder",
+        "radius": 5.0,
+        "length": 12.0,
+        "position": [-80.0, 0.0, 32.0],
+        "axis": [1.0, 0.0, 0.0]
+      }
+    ]
+  },
+  "timeline": {
+    "master_shaft_id": "shaft_crank",
+    "base_step_deg": 4.0
+  },
+  "tolerances": {
+    "global": {
+      "running_clearance_radial": 0.2,
+      "running_clearance_axial": 0.3,
+      "sliding_clearance_radial": 0.15,
+      "press_fit_radial": -0.1,
+      "panel_slot_clearance": 0.12,
+      "gear_backlash_circular": 0.15
+    },
+    "overrides": []
+  },
+  "fasteners": {
+    "printable_retainers": [
+      {
+        "id": "ret_handle_d",
+        "kind": "d_shaft",
+        "target_shaft_id": "shaft_crank",
+        "flat_depth": 1.0,
+        "span": [-88.0, -68.0]
+      }
+    ]
+  },
+  "calibration_tests": [],
+  "drives": [
+    {
+      "id": "drive_crank",
+      "kind": "crank",
+      "shaft_id": "shaft_crank",
+      "shaft_end": "min",
+      "rpm": 15.0,
+      "direction": "ccw"
+    }
+  ],
+  "shafts": [
+    {
+      "id": "shaft_crank",
+      "position": [0.0, 0.0, 32.0],
+      "axis": [1.0, 0.0, 0.0],
+      "span": [-92.0, 64.0],
+      "diameter": 6.0,
+      "material": "printed",
+      "placement": "internal",
+      "crank_throws": [
+        {
+          "id": "throw_left",
+          "axial_span": [-34.0, -14.0],
+          "radius": 12.0,
+          "phase_deg": 0.0,
+          "pin_diameter": 5.0
+        },
+        {
+          "id": "throw_right",
+          "axial_span": [14.0, 34.0],
+          "radius": 12.0,
+          "phase_deg": 180.0,
+          "pin_diameter": 5.0
+        }
+      ]
+    }
+  ],
+  "transmissions": [],
+  "mechanisms": [
+    {
+      "id": "yoke_left",
+      "kind": "scotch_yoke",
+      "enabled": true,
+      "placement": "internal",
+      "shaft_id": "shaft_crank",
+      "axial_position": -24.0,
+      "u_axis": [0.0, 1.0, 0.0],
+      "layer": 0,
+      "phase_offset_deg": 0.0,
+      "crank_radius": 12.0,
+      "direction": [0.0, 1.0]
+    },
+    {
+      "id": "yoke_right",
+      "kind": "scotch_yoke",
+      "enabled": true,
+      "placement": "internal",
+      "shaft_id": "shaft_crank",
+      "axial_position": 24.0,
+      "u_axis": [0.0, 1.0, 0.0],
+      "layer": 0,
+      "phase_offset_deg": 180.0,
+      "crank_radius": 12.0,
+      "direction": [0.0, 1.0]
+    }
+  ],
+  "motions": [],
+  "parts": [
+    {
+      "id": "part_pedestal",
+      "placement": "mount",
+      "attach": {
+        "mount": true
+      },
+      "joint_type": "fixed",
+      "proxy": {
+        "shape": "box",
+        "size": [160.0, 100.0, 70.0],
+        "anchor": "min_corner",
+        "offset": [-80.0, -50.0, 0.0]
+      },
+      "imported_mesh": null,
+      "fabrication": {
+        "process": "laser_panels",
+        "exports": ["svg", "dxf"]
+      },
+      "blender": {
+        "split": false,
+        "locked_manual_edits": false,
+        "role": "shell"
+      }
+    }
+  ]
+}

@@ -1,5 +1,5 @@
 /**
- * Schema di `automa.json` v0.7.0 (docs/schema_json.md).
+ * Schema di `automa.json` v0.8.0 (docs/schema_json.md).
  *
  * Contiene solo la forma dei dati: tipi, enum, campi obbligatori, intervalli.
  * Le regole che collegano più parti del documento (riferimenti, fasi contigue, ecc.)
@@ -7,7 +7,7 @@
  */
 import { z } from "zod";
 
-export const SCHEMA_VERSION = "0.7.0";
+export const SCHEMA_VERSION = "0.8.0";
 
 // ---------------------------------------------------------------------------
 // Tipi di base
@@ -173,6 +173,27 @@ export const Drive = z.strictObject({
   direction: Direction,
 });
 
+/** Sorgente angolare opzionale per alberi oscillanti (M10, D019). */
+export const ShaftDriver = z.strictObject({
+  mechanism_id: Id,
+  member: z.string().min(1),
+  /** Sfasamento angolare di montaggio rispetto all'angolo del membro sorgente (gradi). */
+  angle_offset_deg: finite.optional(),
+});
+
+/** Gomito/manovella integrato su un albero a gomiti (M10, D019). */
+export const CrankThrow = z.strictObject({
+  id: Id,
+  /** Intervallo assiale [min, max] lungo lo span dell'albero occupato dal gomito (mm). */
+  axial_span: Span,
+  /** Raggio di manovella del gomito (mm). */
+  radius: positive,
+  /** Fase angolare del gomito nel piano locale dell'albero a α = 0 (gradi). */
+  phase_deg: finite,
+  /** Diametro del perno di manovella (default: `shaft.diameter`). */
+  pin_diameter: positive.optional(),
+});
+
 export const Shaft = z.strictObject({
   id: Id,
   position: Vec3,
@@ -181,6 +202,10 @@ export const Shaft = z.strictObject({
   diameter: positive,
   material: z.enum(["printed", "steel_rod", "brass_rod", "wood_dowel"]),
   placement: Placement,
+  /** Se presente, l'albero oscilla pilotato dal membro angolare di un meccanismo (M10). */
+  driven_by: ShaftDriver.optional(),
+  /** Eventuali gomiti/manovelle integrati lungo lo span dell'albero (M10). */
+  crank_throws: z.array(CrankThrow).min(1).optional(),
 });
 
 const GearCommon = {
@@ -227,16 +252,26 @@ export const Transmission = z.discriminatedUnion("kind", [
 // Meccanismi
 // ---------------------------------------------------------------------------
 
+/** Frame mobile opzionale su cui può vivere un meccanismo in catena (M10, D019). */
+export const MechanismParentAttach = z.union([
+  z.strictObject({ mechanism_id: Id, member: z.string().min(1) }),
+  z.strictObject({ transmission_id: Id, member: z.string().min(1) }),
+]);
+
 const MechanismCommon = {
   id: Id,
   enabled: z.boolean(),
   placement: Placement,
   shaft_id: Id,
   axial_position: finite,
-  /** Asse locale u del piano del meccanismo; v = axis × u. */
+  /** Asse locale u del piano del meccanismo; v = axis × u (nel frame padre se `parent_attach` è impostato). */
   u_axis: Vec3,
   layer: z.int().min(0).optional(),
   phase_offset_deg: finite.optional(),
+  /** Frame mobile opzionale su cui è montato il telaio del meccanismo (M10). */
+  parent_attach: MechanismParentAttach.optional(),
+  /** Traslazione del piano del meccanismo nel frame padre `[u, v, w]` (mm, default `[0, 0, 0]`). */
+  parent_offset: Vec3.optional(),
 };
 
 /** Parametri degli stadi semplici, riusati da `multi_phase_wave`. */
@@ -482,7 +517,11 @@ export const Automa = z.strictObject({
 });
 
 export type Automa = z.infer<typeof Automa>;
+export type Shaft = z.infer<typeof Shaft>;
+export type ShaftDriver = z.infer<typeof ShaftDriver>;
+export type CrankThrow = z.infer<typeof CrankThrow>;
 export type Mechanism = z.infer<typeof Mechanism>;
+export type MechanismParentAttach = z.infer<typeof MechanismParentAttach>;
 export type Transmission = z.infer<typeof Transmission>;
 export type Part = z.infer<typeof Part>;
 export type CamFollower = z.infer<typeof CamFollower>;

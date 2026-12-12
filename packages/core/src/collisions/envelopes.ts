@@ -7,10 +7,10 @@
 import type { Automa, Part } from "@da/schema";
 import { solveRadialCam } from "../cams/profile";
 import { bevelLayout, spurPairPlane } from "../gears/layout";
-import { rackDisplacement } from "../gears/rack";
-import type { KinematicGraph } from "../graph";
+import { rackDisplacementFromAngle, rackProfileCenterU } from "../gears/rack";
+import { type KinematicGraph, resolveShaftDeltaAngleDeg } from "../graph";
 import { crankAngleDeg } from "../mechanisms/analyze";
-import { mechanismPlane, type V2 } from "../mechanisms/plane";
+import type { V2 } from "../mechanisms/plane";
 import { type PlanarMechanism, type PlanarPose, solvePlanar } from "../mechanisms/solvers";
 import {
   parseWaveSegmentIndex,
@@ -19,12 +19,15 @@ import {
   waveStageOutputMember,
 } from "../mechanisms/wave";
 import {
+  crankshaftSegments3D,
   DEFAULT_LAYER_STEP_MM,
   frameToWorld,
+  mechanismPlaneAt,
   orthonormalBasisFromW,
   type PartAttach,
   partWorldFrame,
   type RigidFrame3D,
+  resolveAttachFrame,
 } from "../pose3d";
 import { toNumber } from "../rational";
 import type { TransmissionAnalysis } from "../transmissions";
@@ -95,6 +98,8 @@ export interface CollisionBody {
   readonly rigidId?: string;
   /** Perni / contatti (es. `leg_4bar:B`): due corpi che condividono un perno non si controllano. */
   readonly joints?: readonly string[];
+  /** Eventuale corpo rigido padre (`parent_attach`) escluso da collisione con questo meccanismo figlio. */
+  readonly parentRigidId?: string;
   /** Chiave canonica dell'`attach` per le `parts` (due parti sullo stesso attach si muovono insieme). */
   readonly attachKey?: string;
   readonly envelope: Envelope3D;
@@ -462,13 +467,43 @@ export function collectEnvelopesAt(
 ): CollisionBody[] {
   const out: CollisionBody[] = [];
 
-  // 1. Alberi (statici)
+  // 1. Alberi (statici se diritti; decomposti in banco + guance + perni se `crank_throws`)
   doc.shafts.forEach((s, i) => {
+    if (s.crank_throws && s.crank_throws.length > 0) {
+      const base = resolveAttachFrame(doc, graph, { shaft_id: s.id }, thetaDeg);
+      if (!base) return;
+      for (const seg of crankshaftSegments3D(s, base)) {
+        out.push({
+          key: `shaft:${s.id}:${seg.key}`,
+          id: s.id,
+          path: `shafts[${i}]`,
+          category: "shaft",
+          placement: s.placement,
+          isStatic: false,
+          shaftIds: [s.id],
+          rigidId: `shaft:${s.id}`,
+          envelope:
+            seg.kind === "web"
+              ? makeObb(
+                  seg.frame.origin,
+                  [seg.frame.u, seg.frame.v, seg.frame.w],
+                  [seg.size[0] / 2, seg.size[1] / 2, seg.size[2] / 2],
+                )
+              : makeCylinder(seg.frame.origin, seg.frame.w, seg.radius, seg.length / 2),
+        });
+      }
+      return;
+    }
     const ax = unit(s.axis);
     if (!ax) return;
     const mid = (s.span[0] + s.span[1]) / 2;
     const halfH = Math.max(0.25, (s.span[1] - s.span[0]) / 2);
     const center = add(s.position, scale(ax, mid));
+    const srcMech = s.driven_by
+      ? doc.mechanisms.find((m) => m.id === s.driven_by?.mechanism_id)
+      : undefined;
+    const drivenByRigidId =
+      srcMech && s.driven_by ? memberLinkInfo(srcMech, s.driven_by.member)?.rigidId : undefined;
     out.push({
       key: `shaft:${s.id}`,
       id: s.id,
@@ -477,6 +512,7 @@ export function collectEnvelopesAt(
       placement: s.placement,
       isStatic: true,
       shaftIds: [s.id],
+      ...(drivenByRigidId ? { parentRigidId: drivenByRigidId } : {}),
       envelope: makeCylinder(center, ax, s.diameter / 2, halfH),
     });
   });
@@ -591,13 +627,25 @@ export function collectEnvelopesAt(
       if (!u) return;
       const v = cross(w, u);
       const driverNode = graph.shafts.get(driver.id);
-      const driverRatio = driverNode ? toNumber(driverNode.ratio) : 0;
       const period = graph.machinePeriodDeg ?? 360;
-      const totalDisp = driverNode ? rackDisplacement(t, driverRatio, period) : 0;
-      const disp = driverNode ? rackDisplacement(t, driverRatio, thetaDeg) : 0;
+      const uCenter0 = driverNode
+        ? rackProfileCenterU(
+            t,
+            driverNode.mode === "continuous"
+              ? { mode: "continuous", ratio: toNumber(driverNode.ratio) }
+              : {
+                  mode: "oscillating",
+                  rangeDeg: driverNode.rangeDeg,
+                  angleAtZeroDeg: driverNode.angleAtZeroDeg,
+                },
+            period,
+          )
+        : 0;
+      const deltaAngle = resolveShaftDeltaAngleDeg(doc, graph, driver.id, thetaDeg);
+      const disp = deltaAngle !== null ? rackDisplacementFromAngle(t, deltaAngle) : 0;
       const p0 = add(driver.position, scale(w, t.axial_position));
       const rackThick = 3.25 * t.module;
-      const uCenter = -totalDisp / 2 + disp;
+      const uCenter = uCenter0 + disp;
       const rackCenter = add(
         p0,
         add(scale(u, uCenter), scale(v, -(geom.pitchLineDistance + rackThick / 2 - t.module))),
@@ -640,9 +688,26 @@ export function collectEnvelopesAt(
   doc.mechanisms.forEach((m, i) => {
     if (!m.enabled) return;
     const path = `mechanisms[${i}]`;
-    const plane = mechanismPlane(doc, m);
-    const phi = crankAngleDeg(graph, m, thetaDeg);
+    const plane = mechanismPlaneAt(doc, graph, m, thetaDeg, { layerStepMm });
+    const phi = crankAngleDeg(graph, m, thetaDeg, doc);
     if (!plane || phi === null) return;
+    const startLen = out.length;
+    const pa = m.parent_attach;
+    const parentRigidId = pa
+      ? "mechanism_id" in pa
+        ? (() => {
+            const pm = doc.mechanisms.find((x) => x.id === pa.mechanism_id);
+            return pm ? memberLinkInfo(pm, pa.member)?.rigidId : undefined;
+          })()
+        : `tx:${pa.transmission_id}:${pa.member}`
+      : undefined;
+    const tagParent = () => {
+      if (!parentRigidId) return;
+      for (let idx = startLen; idx < out.length; idx++) {
+        const b = out[idx];
+        if (b) out[idx] = { ...b, isStatic: false, parentRigidId };
+      }
+    };
     const layerOffset = (m.layer ?? 0) * layerStepMm;
     const planeFrame: RigidFrame3D = {
       origin: add(plane.origin, scale(plane.axis, layerOffset)),
@@ -663,7 +728,7 @@ export function collectEnvelopesAt(
         path,
         category: "mechanism",
         placement: m.placement,
-        isStatic: true,
+        isStatic: !m.parent_attach,
         mechanismId: m.id,
         ...camLinkInfo(m.id, m.shaft_id).cam,
         envelope: makeCylinder(planeFrame.origin, planeFrame.w, camRadius, CAM_DEPTH / 2),
@@ -698,6 +763,7 @@ export function collectEnvelopesAt(
           );
         }
       }
+      tagParent();
       return;
     }
 
@@ -721,6 +787,7 @@ export function collectEnvelopesAt(
           segFrame,
         );
       }
+      tagParent();
       return;
     }
 
@@ -736,6 +803,7 @@ export function collectEnvelopesAt(
       pose,
       planeFrame,
     );
+    tagParent();
   });
 
   // 4. Parti (ESCLUSIVAMENTE tramite partWorldFrame — D017!)
@@ -815,6 +883,8 @@ export function shouldSkipPair(a: CollisionBody, b: CollisionBody): boolean {
   if (a.isStatic && b.isStatic && a.attachKey === "mount" && b.attachKey === "mount") return true;
   if (a.meshPairId && a.meshPairId === b.meshPairId) return true;
   if (a.rigidId && a.rigidId === b.rigidId) return true;
+  if (a.parentRigidId && a.parentRigidId === b.rigidId) return true;
+  if (b.parentRigidId && b.parentRigidId === a.rigidId) return true;
   if (a.joints && b.joints && a.joints.some((j) => b.joints?.includes(j))) return true;
   if (a.attachKey && b.attachKey && a.attachKey === b.attachKey) return true;
   // Albero + elemento calettato su quell'albero

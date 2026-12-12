@@ -108,8 +108,14 @@ for (const file of files) {
     const period = d.machine_period_deg === null ? "non calcolabile" : `${d.machine_period_deg}°`;
     console.log(`  periodo macchina: ${period} (albero principale ${d.master_shaft_id})`);
     for (const s of d.shafts) {
-      const via = s.via ? ` via ${s.via}` : " (drive)";
-      console.log(`    ${s.id}: rapporto ${s.ratio}, ${s.direction}, ${round(s.rpm)} rpm${via}`);
+      if (s.mode === "oscillating") {
+        const arc = s.range_deg ? `${round(s.range_deg[0])}°…${round(s.range_deg[1])}°` : "n/d";
+        const via = s.via ? ` via ${s.via}` : ` da ${s.source ?? "driven_by"}`;
+        console.log(`    ${s.id}: oscillante (${arc})${via}`);
+      } else {
+        const via = s.via ? ` via ${s.via}` : " (drive)";
+        console.log(`    ${s.id}: rapporto ${s.ratio}, ${s.direction}, ${round(s.rpm)} rpm${via}`);
+      }
     }
     for (const t of d.transmissions) {
       if (t.kind === "rack_pinion") {

@@ -29,14 +29,12 @@ Funzionalità **escluse dall'MVP** (`spec.md` / `roadmap.md` v0.5), tracciate pe
 * **Camme assiali/cilindriche** e camme a canale complesse (il doppio contorno 2D per `radial_cam` con `return: "positive"` entra invece già in M5).
 * **Tiranti flessibili (*pull-cables*):** trasmissione del moto a distanza tramite cavi/fili in guaina (es. automata da parete tipo Bliss Kolb).
 
-### 4.1 Composizione cinematica e alberi oscillanti (retrospettiva M2, D017)
+### 4.1 Composizione cinematica e alberi oscillanti (retrospettiva M2, D017 → **implementata in M10, D019**)
 
-Nell'MVP il grafo cinematico resta a un solo livello (`drive → alberi a rotazione continua → meccanismi fissi al telaio → parti`) per completare rapidamente il ciclo fino a fabbricazione e Blender (M3–M8), protetto dai vincoli di compatibilità di **D017** (API unica di posa 3D nel core). Per coprire in modo pieno i riferimenti di `spec.md` §4.1 servirà estendere il grafo con:
-
-* **Alberi a gomiti (`crankshaft` / filo metallico piegato):** albero sagomato con manovelle integrate a sbalzo (come negli automata in filo metallico o legno), che elimina il tondino passante centrale dove si trovano bielle o glifi di Scott.
-* **Alberi oscillanti (`shaft` pilotato da un membro rotante):** consente sia di azionare `rack_pinion` con moto alternato avanti/indietro, sia di comandare più bracci o leve solidali allo stesso asse a partire da una camma o un 4-bar.
-* **Catene di meccanismi e gerarchia mobile (`parent_attach`):** meccanismi montati sul frame mobile di un altro membro (es. gambe multi-giunto a 3 camme come il Brachiosauro, spina dorsale articolata in serie tipo LEGO FORMA, rinvii `camma → leva → leveraggio`).
-* **Si riprende quando:** l'MVP è chiuso almeno fino a M5 (fabbricazione verificata fisicamente) e il modello 3D/collisioni (M3–M4) è stabile.
+Implementata nella **Milestone 10** (schema `0.8.0`, `D019`):
+* **Alberi a gomiti (`shafts[].crank_throws`):** implementati in collisioni M4, viewport 3D, IR `ir_version: 3` (`crank_params`), STL watertight (`manifold-3d`), STEP (`build123d`) e dime 2D di piegatura per tondini metallici (`fixtures/crankshaft_wire_walker.automa.json`).
+* **Alberi oscillanti (`shafts[].driven_by`):** implementati nel grafo DAG con propagazione a `rack_pinion` alternato e meccanismi a valle (`fixtures/oscillating_rack_and_chain.automa.json`).
+* **Catene di meccanismi e gerarchia mobile (`mechanisms[].parent_attach` / `parent_offset`):** implementate a semantica assoluta (D019) nel core (`mechanismInputAngleDeg`), in `pose3d.ts` (`mechanismPlaneAt`), collisioni e viste 2D/3D (`fixtures/articulated_koi_spine.automa.json`). Restano le catene profonde con alberi portati dal padre (§10.0c).
 
 ## 5. Dinamica, molle e anteprima fisica (D006)
 
@@ -70,6 +68,18 @@ Nell'MVP il grafo cinematico resta a un solo livello (`drive → alberi a rotazi
 ## 10. Note di revisione e debito tecnico
 
 Osservazioni non bloccanti emerse dalla revisione delle PR: non impediscono il merge, ma vanno riprese quando si torna sul codice interessato.
+
+### 10.0c Composizione cinematica DAG (M10, PR #35)
+
+* **Camma su albero oscillante:** `analyzeRadialCam` usa `k = 1` e verifica angolo di pressione e curvatura su tutti i 360° del profilo, mentre la camma percorre solo l'arco `rangeDeg` dell'albero oscillante: limitare le verifiche all'arco effettivo per evitare avvisi spuri o mancati.
+* **Onda su albero oscillante:** `analyzePlanarOnOscillatingShaft` assegna a tutti i segmenti di `multi_phase_wave` la stessa escursione, ignorando lo sfasamento `phase_step_deg` di ciascun segmento: calcolare le escursioni segmento per segmento.
+* **`driven_by` da una `crank`:** un membro a rotazione continua (manovella) è ammesso come sorgente e l'albero viene trattato come oscillante (`rpm` 0, verso `"oscillating"`, nessun driver lineare in Blender). Segnalarlo con un avviso o trattarlo come un albero continuo con rapporto costante.
+* **Coassialità di `driven_by`:** nessuna regola verifica che l'albero oscillante sia coassiale al perno del membro sorgente (nei fixture lo è per costruzione); aggiungere un avviso analogo a `parent_attach_off_shaft`.
+* **Moti voluti sui figli:** i `motions` su meccanismi con `parent_attach` si misurano nel piano locale del figlio, non nel sistema mondo; valutare un'opzione per confrontare il moto assoluto (es. una gamba montata su un corpo che oscilla).
+* **Catene profonde e alberi portati dal padre:** con la semantica assoluta (D019) un albero fisso al telaio aziona solo figli coassiali al perno del padre; per figli lontani dal perno (catene a più livelli) servirebbe un albero portato dal membro padre e azionato in modo relativo (cinghia, ingranaggio solidale al padre): da modellare come nuovo tipo di ingresso esplicito, non riusando `shaft_id`.
+* **Prestazioni:** `resolveShaftAngleDeg` e `mechanismInputAngleDeg` non usano cache tra chiamate allo stesso θ e la ricorsione su `parent_attach` ricalcola il padre sia per l'ingresso sia per la rotazione del piano; su catene lunghe e ciclo campionato fitto conviene una cache per θ condivisa.
+* **Membri angolari delle onde:** in `isAngularMechanismMember` uno stadio `four_bar` di `multi_phase_wave` è ammesso come sorgente solo senza `coupler_point`; documentare il motivo o rimuovere la condizione.
+* **Si riprende quando:** si estende la composizione cinematica (catene profonde, sintesi su alberi oscillanti) o si torna sull'analisi delle camme.
 
 ### 10.0b Bridge Blender (M8, PR #33 — risolto in M9, PR #34)
 
@@ -116,7 +126,7 @@ Osservazioni non bloccanti emerse dalla revisione delle PR: non impediscono il m
 ### 10.3 Viewport 3D, Web Worker e benchmark (M3, PR #15–#24)
 
 * **Scostamenti di fase nei moti dei benchmark (rilevante per M6):** nei 4 fixture benchmark (`benchmark_koi_wave`, `benchmark_dino_walk`, `benchmark_hand_crank_bird`, `benchmark_woodpecker`) gli scostamenti massimi dei `motions` restano alti per sfasamento tra curva voluta e ottenuta; prima di usarli come riferimento automatico nella sintesi M6 conviene riallineare le fasi oppure documentare che lo scarto atteso include la fase.
-* **Frame dei membri in `scene3d.ts`:** la viewport 3D calcola ancora direttamente i solutori di meccanismi/cremagliera e lo spostamento `layer * layerStep` (D017 lo consente per i membri, non per le `parts`), ma converrà derivare anche quelli da `resolveAttachFrame` per azzerare il rischio di divergenza.
+* ~~**Frame dei membri in `scene3d.ts`:**~~ **completata in M9 (PR #34)**: `scene3d.ts` consuma le API unificate di `pose3d.ts`.
 * **Vista esplosa:** i meccanismi si spostano di `(layer + 1) · 11,2 mm` lungo l'asse mentre le parti si spostano di `36 mm` lungo il proprio `w`, staccandosi dal membro a cui sono collegate; decidere se è l'effetto desiderato o se sommare lo spostamento del membro padre.
 * **Web Worker (`useAnalysis`):** nessuna attesa (debounce) e invio dell'intero `ProjectReport` via `postMessage` a ogni modifica; durante il ricalcolo resta brevemente visibile il report precedente (`null` al primo caricamento). Da rivedere se su progetti grandi cala la fluidità.
 * **Selezione e test E2E:** `isSelected` in `Viewport3D.tsx` evidenzia in entrambe le direzioni del prefisso (selezionando una sezione si illuminano tutti i figli); i test E2E di apertura file dipendono dal fallback senza `showOpenFilePicker` e il test sullo slider `setting-explode_default` dipende da `step = 0.05`.

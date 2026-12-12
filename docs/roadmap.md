@@ -20,6 +20,7 @@ flowchart LR
     M5 --> M7["M7 Backend STEP"]
     M7 --> M8["M8 Bridge Blender"]
     M8 --> M9["M9 Round-trip Blender e pose3d"]
+    M9 --> M10["M10 Composizione cinematica DAG"]
 ```
 
 ---
@@ -119,8 +120,20 @@ flowchart LR
 * **Fatto quando:** in Blender tutta la macchina si anima lungo il periodo macchina, i controlli sbloccati e una nuova parte decorativa esportano `automa.patch.json`, `pnpm apply-patch` e il `PatchReviewDialog` nella PWA validano e applicano in tutto o in parte la proposta con undo atomico.
 * **Stato:** completata (`packages/schema` v0.7.0, `packages/core/src/pose3d.ts` + `patch.ts`, `packages/fabrication/src/blender.ts` v2, `backend/`, `blender/digital_automata_bridge/`, `apps/web/src/blender/PatchReviewDialog.tsx`, `fixtures/pedestal_head_and_leg_patch.json`, `verify_m9_roundtrip.py`, `blender-patch.spec.ts`).
 
+### M10 — Composizione cinematica DAG, alberi oscillanti, gerarchia mobile e alberi a gomiti (post-MVP, D019)
+
+* **Deliverable:**
+  * schema `0.8.0` con migrazione `0.7.0 → 0.8.0` e regole strutturali per `shafts[].driven_by`, `shafts[].crank_throws`, `mechanisms[].parent_attach` e `parent_offset` (inclusa `parent_attach_axis_mismatch`);
+  * grafo cinematico DAG con ordinamento topologico e rilevamento cicli (`kinematic_cycle`), alberi oscillanti (`mode: "oscillating"`) con propagazione a `rack_pinion` alternati e meccanismi a valle;
+  * gerarchia mobile `parent_attach` a semantica assoluta (D019) nel core (`mechanismInputAngleDeg`, `mechanismPlaneAt`), collisioni, viste 2D/3D e avviso `parent_attach_off_shaft`;
+  * alberi a gomiti (`crank_throws`) su collisioni M4, viewport 3D, contratto IR `ir_version: 3` (`crank_params`), STL watertight (`manifold-3d`), STEP (`build123d`) e dime 2D di piegatura;
+  * API `pose3d.ts` di M9 estesa agli alberi oscillanti e ai meccanismi figli; in Blender posa campionata per gli organi non riducibili a un driver `shaft_rotation`;
+  * UI editor/valori calcolati aggiornata e 3 nuovi fixture validi (`oscillating_rack_and_chain`, `articulated_koi_spine`, `crankshaft_wire_walker`) + 2 fixture negativi (`kinematic_cycle`, `crank_throw_overlap`), E2E `m10-composition.spec.ts`.
+* **Fatto quando:** tutti i nuovi fixture passano `pnpm validate` senza errori, i negativi falliscono sui codici attesi, la parità 3D viewport ↔ Blender regge su tutti i fixture, l'albero a gomiti esporta STL watertight e STEP valido, e `pnpm check` è verde.
+* **Stato:** completata.
+
 ---
 
-## 3. Dopo M9
+## 3. Dopo M10
 
-Vedi `futures_ideas.md`: streaming live WebSocket verso Blender, catene cinematiche e alberi oscillanti, tiranti flessibili, ingranaggi esclusi da D004, meccanismi intermittenti, anteprima fisica, CAD in WASM.
+Vedi `futures_ideas.md`: streaming live WebSocket verso Blender, tiranti flessibili, ingranaggi esclusi da D004, meccanismi intermittenti, anteprima fisica, CAD in WASM.

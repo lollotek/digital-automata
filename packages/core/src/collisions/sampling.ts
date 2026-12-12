@@ -72,8 +72,8 @@ function hasFastCamPhase(
 ): boolean {
   for (const m of doc.mechanisms) {
     if (!m.enabled || m.kind !== "radial_cam") continue;
-    const phiA = crankAngleDeg(graph, m, thetaA);
-    const phiB = crankAngleDeg(graph, m, thetaB);
+    const phiA = crankAngleDeg(graph, m, thetaA, doc);
+    const phiB = crankAngleDeg(graph, m, thetaB, doc);
     if (phiA === null || phiB === null) continue;
     const lo = Math.min(phiA, phiB);
     const hi = Math.max(phiA, phiB);
