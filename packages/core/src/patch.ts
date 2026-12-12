@@ -412,6 +412,32 @@ export function patchValuesEqual(a: unknown, b: unknown, eps = 1e-3): boolean {
   return false;
 }
 
+function normalizeVec3(v: unknown): [number, number, number] | null {
+  if (
+    !Array.isArray(v) ||
+    v.length !== 3 ||
+    !v.every((x) => typeof x === "number" && Number.isFinite(x))
+  ) {
+    return null;
+  }
+  const len = Math.hypot(v[0] as number, v[1] as number, v[2] as number);
+  if (len < 1e-9) return null;
+  return [(v[0] as number) / len, (v[1] as number) / len, (v[2] as number) / len];
+}
+
+function patchFieldMatchesOldValue(
+  path: string,
+  currentValue: unknown,
+  oldValue: unknown,
+): boolean {
+  if (path.endsWith("/axis")) {
+    const na = normalizeVec3(currentValue);
+    const nb = normalizeVec3(oldValue);
+    if (na && nb) return patchValuesEqual(na, nb);
+  }
+  return patchValuesEqual(currentValue, oldValue);
+}
+
 function formatPatchValueShort(v: unknown): string {
   if (v === undefined) return "assente";
   return JSON.stringify(v);
@@ -426,7 +452,8 @@ export function defaultSelectedPatchOpIds(doc: Automa, patch: AutomaPatchFile): 
   for (const op of patch.operations) {
     if (!isAllowedPatchPath(op.path, op.op)) continue;
     const currentValue = getByJsonPointer(doc, op.path);
-    const hasConflict = op.old_value !== undefined && !patchValuesEqual(currentValue, op.old_value);
+    const hasConflict =
+      op.old_value !== undefined && !patchFieldMatchesOldValue(op.path, currentValue, op.old_value);
     if (!hasConflict) out.add(op.id);
   }
   return out;
@@ -463,7 +490,9 @@ export function applyAutomaPatch(
       : `Percorso "${op.path}" con op "${op.op}" non consentito dall'allowlist D009.`;
     const currentValue = getByJsonPointer(clone, op.path);
     const hasConflict =
-      allowed && op.old_value !== undefined && !patchValuesEqual(currentValue, op.old_value);
+      allowed &&
+      op.old_value !== undefined &&
+      !patchFieldMatchesOldValue(op.path, currentValue, op.old_value);
     const conflictMessage = hasConflict
       ? `Conflitto: valore attuale (${formatPatchValueShort(currentValue)}) diverso da old_value atteso (${formatPatchValueShort(op.old_value)}). Elemento modificato o riordinato dopo l'export.`
       : null;

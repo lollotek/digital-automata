@@ -141,4 +141,31 @@ describe("patch engine (RFC 6902, D009/D018)", () => {
     expect(forced.appliedCount).toBe(1);
     expect(forced.patchedDoc?.mount.exit_ports[0]).toMatchObject({ radius: 5 });
   });
+
+  it("normalizza gli assi nel confronto old_value per evitare falsi conflitti su vettori non unitari", () => {
+    const nonUnitDoc = structuredClone(fixtureDoc);
+    nonUnitDoc.mount.exit_ports[0].axis = [0, 0, 2]; // equivalente a [0, 0, 1]
+    const base = analyzeProject(nonUnitDoc);
+    if (!base.data) throw new Error("setup failed");
+
+    const parsed = parseAutomaPatch({
+      patch_version: 1,
+      project_name: "pedestal_head_and_leg",
+      operations: [
+        {
+          id: "op_axis",
+          op: "replace",
+          path: "/mount/exit_ports/0/axis",
+          value: [0.1, 0, 0.995],
+          old_value: [0, 0, 1],
+        },
+      ],
+    });
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+
+    const preview = previewAutomaPatch(base.data, parsed.patch, undefined, base);
+    expect(preview.conflictCount).toBe(0);
+    expect(preview.appliedCount).toBe(1);
+  });
 });

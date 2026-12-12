@@ -241,11 +241,12 @@ def build_automa_patch(
             ang_delta = _vec3_angle_deg(st.w, ref_w)
             if ang_delta > eps_deg:
                 new_axis = _r3_vec(_vec3_unit(st.w))
+                raw_old_axis = meta.get("axis") if isinstance(meta.get("axis"), list) else ref_w
                 push_op(
                     op="replace",
                     path=f"{base_ptr}/axis",
                     value=new_axis,
-                    old_value=_r3_vec(ref_w),
+                    old_value=_r3_vec(raw_old_axis),
                     category="exit_port",
                     control_id=st.automa_id,
                     summary=f"Ruota asse apertura {st.target_id} di Δ={ang_delta:.1f}°",
@@ -313,11 +314,12 @@ def build_automa_patch(
             ang_delta = _vec3_angle_deg(st.w, ref_w)
             if ang_delta > eps_deg:
                 new_axis = _r3_vec(_vec3_unit(st.w))
+                raw_old_axis = meta.get("axis") if isinstance(meta.get("axis"), list) else ref_w
                 push_op(
                     op="replace",
                     path=f"{base_ptr}/axis",
                     value=new_axis,
-                    old_value=_r3_vec(ref_w),
+                    old_value=_r3_vec(raw_old_axis),
                     category="shaft_axis",
                     control_id=st.automa_id,
                     summary=f"Ruota asse albero {st.target_id} di Δ={ang_delta:.1f}°",

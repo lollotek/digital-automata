@@ -64,6 +64,7 @@ export function PatchReviewDialog({ report }: { report: ProjectReport }) {
   const [fileName, setFileName] = useState<string | null>(null);
   const [parseError, setParseError] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [confirmRisky, setConfirmRisky] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const replaceDoc = useProject((s) => s.replaceDoc);
 
@@ -91,6 +92,7 @@ export function PatchReviewDialog({ report }: { report: ProjectReport }) {
           parsed.patch.operations.filter((o) => isAllowedPatchPath(o.path, o.op)).map((o) => o.id),
         );
     setSelectedIds(initial);
+    setConfirmRisky(false);
   };
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -107,6 +109,7 @@ export function PatchReviewDialog({ report }: { report: ProjectReport }) {
   }, [patch, report, selectedIds]);
 
   const toggleOp = (id: string) => {
+    setConfirmRisky(false);
     setSelectedIds((prev) => {
       const next = new Set(prev);
       if (next.has(id)) next.delete(id);
@@ -117,12 +120,16 @@ export function PatchReviewDialog({ report }: { report: ProjectReport }) {
 
   const selectAllAllowed = () => {
     if (!patch) return;
+    setConfirmRisky(false);
     setSelectedIds(
       new Set(patch.operations.filter((o) => isAllowedPatchPath(o.path, o.op)).map((o) => o.id)),
     );
   };
 
-  const deselectAll = () => setSelectedIds(new Set());
+  const deselectAll = () => {
+    setConfirmRisky(false);
+    setSelectedIds(new Set());
+  };
 
   const hasRiskyImpact = Boolean(
     preview && (!preview.validProject || preview.addedCollisions.length > 0),
@@ -130,12 +137,8 @@ export function PatchReviewDialog({ report }: { report: ProjectReport }) {
 
   const handleApply = () => {
     if (!preview?.patchedDoc || preview.appliedCount === 0) return;
-    if (
-      hasRiskyImpact &&
-      !window.confirm(
-        "La patch selezionata introduce errori cinematici o nuove collisioni. Vuoi applicarla comunque?",
-      )
-    ) {
+    if (hasRiskyImpact && !confirmRisky) {
+      setConfirmRisky(true);
       return;
     }
     replaceDoc(preview.patchedDoc as unknown as ProjectDoc);
@@ -143,6 +146,7 @@ export function PatchReviewDialog({ report }: { report: ProjectReport }) {
     setPatch(null);
     setFileName(null);
     setParseError(null);
+    setConfirmRisky(false);
   };
 
   const canApply = Boolean(preview?.validSchema && preview.patchedDoc && preview.appliedCount > 0);
@@ -391,8 +395,26 @@ export function PatchReviewDialog({ report }: { report: ProjectReport }) {
           </p>
         )}
 
+        {confirmRisky && hasRiskyImpact && (
+          <div
+            role="alert"
+            className="rounded border border-alarm/40 bg-alarm/10 p-2 text-xs text-alarm"
+            data-testid="patch-risky-confirm"
+          >
+            La patch selezionata introduce errori cinematici o nuove collisioni. Clicca di nuovo su{" "}
+            <strong>Conferma e applica</strong> per procedere (annullabile con Ctrl+Z).
+          </div>
+        )}
+
         <div className="flex items-center justify-end gap-2 border-t border-rule pt-3">
-          <Button variant="ghost" size="sm" onClick={() => setOpen(false)}>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              setConfirmRisky(false);
+              setOpen(false);
+            }}
+          >
             Annulla
           </Button>
           <Button
@@ -402,9 +424,11 @@ export function PatchReviewDialog({ report }: { report: ProjectReport }) {
             onClick={handleApply}
             data-testid="patch-apply"
           >
-            {hasRiskyImpact
-              ? `Applica comunque (${preview?.appliedCount ?? 0})`
-              : `Applica selezionate (${preview?.appliedCount ?? 0})`}
+            {confirmRisky && hasRiskyImpact
+              ? `Conferma e applica (${preview?.appliedCount ?? 0})`
+              : hasRiskyImpact
+                ? `Applica comunque (${preview?.appliedCount ?? 0})`
+                : `Applica selezionate (${preview?.appliedCount ?? 0})`}
           </Button>
         </div>
       </DialogContent>
