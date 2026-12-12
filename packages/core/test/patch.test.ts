@@ -109,4 +109,36 @@ describe("patch engine (RFC 6902, D009/D018)", () => {
     expect(preview.validSchema).toBe(true);
     expect(preview.addedCollisions.length).toBeGreaterThan(0);
   });
+
+  it("segnala conflitto e deseleziona di default quando currentValue differisce da old_value", () => {
+    const modifiedDoc = structuredClone(fixtureDoc);
+    // Simula una modifica/riordino avvenuto nella PWA dopo l'export verso Blender
+    modifiedDoc.mount.exit_ports[0].radius = 7;
+
+    const base = analyzeProject(modifiedDoc);
+    const parsed = parseAutomaPatch(fixturePatch);
+    if (!base.data || !parsed.ok) throw new Error("setup failed");
+
+    const preview = previewAutomaPatch(base.data, parsed.patch, undefined, base);
+    expect(preview.conflictCount).toBe(1);
+    expect(preview.appliedCount).toBe(3); // l'op in conflitto resta deselezionata di default!
+
+    const conflictOp = preview.ops.find((o) => o.op.id === "op_exit_port_head_radius");
+    expect(conflictOp?.hasConflict).toBe(true);
+    expect(conflictOp?.selected).toBe(false);
+    expect(conflictOp?.applied).toBe(false);
+    expect(conflictOp?.conflictMessage).toContain("Conflitto");
+    // Il raggio modificato nella PWA NON è stato sovrascritto
+    expect(preview.patchedDoc?.mount.exit_ports[0]).toMatchObject({ radius: 7 });
+
+    // Forzando esplicitamente l'ID in selectedOpIds, l'utente può comunque applicarla
+    const forced = previewAutomaPatch(
+      base.data,
+      parsed.patch,
+      new Set(["op_exit_port_head_radius"]),
+      base,
+    );
+    expect(forced.appliedCount).toBe(1);
+    expect(forced.patchedDoc?.mount.exit_ports[0]).toMatchObject({ radius: 5 });
+  });
 });

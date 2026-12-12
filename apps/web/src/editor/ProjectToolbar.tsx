@@ -123,7 +123,7 @@ export function ProjectToolbar() {
   }, [dirty]);
 
   return (
-    <div className="flex min-w-0 items-center gap-1">
+    <div className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden">
       <div className="flex items-center">
         <Button
           variant="ghost"
@@ -207,7 +207,8 @@ export function ProjectToolbar() {
       </Button>
       {doc && (
         <span
-          className="ml-2 truncate text-xs text-ink-soft"
+          className="ml-2 min-w-0 max-w-44 truncate whitespace-nowrap text-xs text-ink-soft"
+          title={file?.name ?? "senza nome"}
           data-testid="file-name"
           data-dirty={dirty}
         >

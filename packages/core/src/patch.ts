@@ -53,6 +53,8 @@ export interface EvaluatedPatchOp {
   readonly op: AutomaPatchOp;
   readonly allowed: boolean;
   readonly rejectReason: string | null;
+  readonly hasConflict: boolean;
+  readonly conflictMessage: string | null;
   readonly selected: boolean;
   readonly applied: boolean;
   readonly applyError: string | null;
@@ -66,6 +68,7 @@ export interface PatchPreview {
   readonly ops: readonly EvaluatedPatchOp[];
   readonly appliedCount: number;
   readonly rejectedCount: number;
+  readonly conflictCount: number;
   readonly patchedDoc: Automa | null;
   readonly rawPatchedDoc: Record<string, unknown>;
   readonly beforeReport: ProjectReport;
@@ -367,9 +370,69 @@ function collisionKey(c: CollisionEventDerived): string {
   return `${c.code}|${c.target_id}|${c.other_id ?? ""}`;
 }
 
+/** Confronto strutturale tollerante a piccoli arrotondamenti numerici (`eps = 1e-3`). */
+export function patchValuesEqual(a: unknown, b: unknown, eps = 1e-3): boolean {
+  if (Object.is(a, b)) return true;
+  if (typeof a === "number" && typeof b === "number") {
+    return Number.isFinite(a) && Number.isFinite(b) && Math.abs(a - b) <= eps;
+  }
+  if (Array.isArray(a) && Array.isArray(b)) {
+    if (a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) {
+      if (!patchValuesEqual(a[i], b[i], eps)) return false;
+    }
+    return true;
+  }
+  if (
+    a !== null &&
+    b !== null &&
+    typeof a === "object" &&
+    typeof b === "object" &&
+    !Array.isArray(a) &&
+    !Array.isArray(b)
+  ) {
+    const ka = Object.keys(a as Record<string, unknown>);
+    const kb = Object.keys(b as Record<string, unknown>);
+    if (ka.length !== kb.length) return false;
+    for (const k of ka) {
+      if (!Object.hasOwn(b, k)) return false;
+      if (
+        !patchValuesEqual((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k], eps)
+      ) {
+        return false;
+      }
+    }
+    return true;
+  }
+  return false;
+}
+
+function formatPatchValueShort(v: unknown): string {
+  if (v === undefined) return "assente";
+  return JSON.stringify(v);
+}
+
+/**
+ * Calcola gli ID delle operazioni selezionate di default: tutte quelle ammesse
+ * dall'allowlist che NON presentano conflitto tra `old_value` e il valore corrente.
+ */
+export function defaultSelectedPatchOpIds(doc: Automa, patch: AutomaPatchFile): Set<string> {
+  const out = new Set<string>();
+  for (const op of patch.operations) {
+    if (!isAllowedPatchPath(op.path, op.op)) continue;
+    const currentValue = getByJsonPointer(doc, op.path);
+    const hasConflict = op.old_value !== undefined && !patchValuesEqual(currentValue, op.old_value);
+    if (!hasConflict) out.add(op.id);
+  }
+  return out;
+}
+
 /**
  * Applica in modo immutabile le operazioni selezionate e consentite dall'allowlist,
  * restituendo il documento risultante e l'esito per singola operazione.
+ *
+ * Se `selectedOpIds` è omesso, le operazioni con conflitto (`currentValue !== old_value`)
+ * restano deselezionate di default per evitare di sovrascrivere elementi spostati/riordinati.
  */
 export function applyAutomaPatch(
   doc: Automa,
@@ -380,19 +443,28 @@ export function applyAutomaPatch(
   ops: EvaluatedPatchOp[];
   appliedCount: number;
   rejectedCount: number;
+  conflictCount: number;
 } {
   const clone = structuredClone(doc) as unknown as Record<string, unknown>;
   const evaluated: EvaluatedPatchOp[] = [];
   let appliedCount = 0;
   let rejectedCount = 0;
+  let conflictCount = 0;
 
   for (const op of patch.operations) {
     const allowed = isAllowedPatchPath(op.path, op.op);
     const rejectReason = allowed
       ? null
       : `Percorso "${op.path}" con op "${op.op}" non consentito dall'allowlist D009.`;
-    const selected = selectedOpIds ? selectedOpIds.has(op.id) : allowed;
     const currentValue = getByJsonPointer(clone, op.path);
+    const hasConflict =
+      allowed && op.old_value !== undefined && !patchValuesEqual(currentValue, op.old_value);
+    const conflictMessage = hasConflict
+      ? `Conflitto: valore attuale (${formatPatchValueShort(currentValue)}) diverso da old_value atteso (${formatPatchValueShort(op.old_value)}). Elemento modificato o riordinato dopo l'export.`
+      : null;
+    if (hasConflict) conflictCount++;
+
+    const selected = selectedOpIds ? allowed && selectedOpIds.has(op.id) : allowed && !hasConflict;
 
     if (!allowed) {
       rejectedCount++;
@@ -400,6 +472,8 @@ export function applyAutomaPatch(
         op,
         allowed: false,
         rejectReason,
+        hasConflict: false,
+        conflictMessage: null,
         selected: false,
         applied: false,
         applyError: null,
@@ -414,6 +488,8 @@ export function applyAutomaPatch(
         op,
         allowed: true,
         rejectReason: null,
+        hasConflict,
+        conflictMessage,
         selected: false,
         applied: false,
         applyError: null,
@@ -429,6 +505,8 @@ export function applyAutomaPatch(
         op,
         allowed: true,
         rejectReason: null,
+        hasConflict,
+        conflictMessage,
         selected: true,
         applied: false,
         applyError: err,
@@ -441,6 +519,8 @@ export function applyAutomaPatch(
         op,
         allowed: true,
         rejectReason: null,
+        hasConflict,
+        conflictMessage,
         selected: true,
         applied: true,
         applyError: null,
@@ -450,7 +530,7 @@ export function applyAutomaPatch(
     }
   }
 
-  return { rawPatchedDoc: clone, ops: evaluated, appliedCount, rejectedCount };
+  return { rawPatchedDoc: clone, ops: evaluated, appliedCount, rejectedCount, conflictCount };
 }
 
 /**
@@ -464,7 +544,7 @@ export function previewAutomaPatch(
   beforeReportExisting?: ProjectReport,
 ): PatchPreview {
   const beforeReport = beforeReportExisting ?? analyzeProject(doc);
-  const { rawPatchedDoc, ops, appliedCount, rejectedCount } = applyAutomaPatch(
+  const { rawPatchedDoc, ops, appliedCount, rejectedCount, conflictCount } = applyAutomaPatch(
     doc,
     patch,
     selectedOpIds,
@@ -491,6 +571,7 @@ export function previewAutomaPatch(
     ops,
     appliedCount,
     rejectedCount,
+    conflictCount,
     patchedDoc: hasApplyErrors ? null : afterReport.data,
     rawPatchedDoc,
     beforeReport,

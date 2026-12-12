@@ -131,8 +131,14 @@ def main() -> None:
     shell_coll.objects.link(crest)
     bpy.context.view_layer.update()
 
-    # 4. Esporta `automa.patch.json`
-    patch = export_patch_file(root_coll, args.patch_out)
+    # 4. Sposta volutamente la timeline a metà periodo prima di esportare:
+    # `export_patch_file` deve valutare a θ = 0 e poi ripristinare `mid_frame`.
+    scene.frame_set(mid_frame)
+    bpy.context.view_layer.update()
+    patch = export_patch_file(root_coll, args.patch_out, scene=scene)
+    assert scene.frame_current == mid_frame, (
+        f"Il fotogramma corrente non è stato ripristinato ({scene.frame_current} != {mid_frame})"
+    )
     paths = {op["path"] for op in patch["operations"]}
     assert "/mount/exit_ports/0/radius" in paths, f"Manca radius in {paths}"
     assert "/mechanisms/1/ground_pivot" in paths, f"Manca ground_pivot in {paths}"

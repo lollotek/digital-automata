@@ -9,6 +9,7 @@
  */
 import {
   type AutomaPatchFile,
+  defaultSelectedPatchOpIds,
   isAllowedPatchPath,
   type PatchCategory,
   type ProjectReport,
@@ -84,9 +85,11 @@ export function PatchReviewDialog({ report }: { report: ProjectReport }) {
       return;
     }
     setPatch(parsed.patch);
-    const initial = new Set(
-      parsed.patch.operations.filter((o) => isAllowedPatchPath(o.path, o.op)).map((o) => o.id),
-    );
+    const initial = report.data
+      ? defaultSelectedPatchOpIds(report.data, parsed.patch)
+      : new Set(
+          parsed.patch.operations.filter((o) => isAllowedPatchPath(o.path, o.op)).map((o) => o.id),
+        );
     setSelectedIds(initial);
   };
 
@@ -138,12 +141,13 @@ export function PatchReviewDialog({ report }: { report: ProjectReport }) {
         <Button
           size="xs"
           variant="outline"
+          className="shrink-0 whitespace-nowrap"
           disabled={!report.data}
           title="Importa una proposta di modifica automa.patch.json da Blender (D009)"
           data-testid="open-patch-review"
         >
           <FileDiff className="size-3.5" />
-          Importa patch
+          Patch
         </Button>
       </DialogTrigger>
       <DialogContent
@@ -235,6 +239,14 @@ export function PatchReviewDialog({ report }: { report: ProjectReport }) {
               </div>
               <div>
                 Applicate: <strong>{preview.appliedCount}</strong> / {patch.operations.length}
+                {preview.conflictCount > 0 && (
+                  <span
+                    className="ml-1 font-medium text-amber-700"
+                    data-testid="patch-conflict-count"
+                  >
+                    ({preview.conflictCount} conflitti)
+                  </span>
+                )}
                 {preview.rejectedCount > 0 && (
                   <span className="ml-1 text-alarm">({preview.rejectedCount} rifiutate)</span>
                 )}
@@ -277,6 +289,11 @@ export function PatchReviewDialog({ report }: { report: ProjectReport }) {
                         <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium uppercase">
                           {CATEGORY_LABELS[item.op.category]}
                         </span>
+                        {item.hasConflict && (
+                          <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-amber-800">
+                            Conflitto
+                          </span>
+                        )}
                         <span className="font-medium">{item.op.summary}</span>
                       </div>
                       <div className="mt-1 font-mono text-[11px] text-ink-soft">
@@ -289,6 +306,14 @@ export function PatchReviewDialog({ report }: { report: ProjectReport }) {
                           </span>
                         )}
                       </div>
+                      {item.conflictMessage && (
+                        <div
+                          className="mt-1 text-amber-800"
+                          data-testid={`patch-conflict-${item.op.id}`}
+                        >
+                          {item.conflictMessage}
+                        </div>
+                      )}
                       {item.rejectReason && (
                         <div className="mt-1 text-alarm">{item.rejectReason}</div>
                       )}

@@ -98,6 +98,7 @@ if (asJson) {
         valid_project: preview.validProject,
         applied_count: preview.appliedCount,
         rejected_count: preview.rejectedCount,
+        conflict_count: preview.conflictCount,
         added_issues: preview.addedIssues,
         resolved_issues: preview.resolvedIssues,
         added_collisions: preview.addedCollisions,
@@ -111,6 +112,8 @@ if (asJson) {
           category: o.op.category,
           summary: o.op.summary,
           allowed: o.allowed,
+          conflict: o.hasConflict,
+          conflict_message: o.conflictMessage,
           applied: o.applied,
           error: o.rejectReason ?? o.applyError,
         })),
@@ -121,7 +124,7 @@ if (asJson) {
   );
 } else {
   console.log(
-    `Patch "${patch.project_name || "senza nome"}": ${preview.appliedCount} applicate, ${preview.rejectedCount} rifiutate.`,
+    `Patch "${patch.project_name || "senza nome"}": ${preview.appliedCount} applicate, ${preview.conflictCount} conflitti, ${preview.rejectedCount} rifiutate.`,
   );
   for (const item of preview.ops) {
     const tag = !item.allowed
@@ -129,10 +132,15 @@ if (asJson) {
       : item.applyError
         ? "[ERRORE]"
         : item.applied
-          ? "[OK]"
-          : "[SALTATA]";
+          ? item.hasConflict
+            ? "[OK (CONFLITTO FORZATO)]"
+            : "[OK]"
+          : item.hasConflict
+            ? "[CONFLITTO]"
+            : "[SALTATA]";
     console.log(`  ${tag} ${item.op.id} (${item.op.category}): ${item.op.summary}`);
     if (item.rejectReason) console.log(`      motivo: ${item.rejectReason}`);
+    if (item.conflictMessage) console.log(`      conflitto: ${item.conflictMessage}`);
     if (item.applyError) console.log(`      errore: ${item.applyError}`);
   }
   console.log(

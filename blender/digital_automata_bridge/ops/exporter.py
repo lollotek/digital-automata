@@ -136,21 +136,60 @@ def _collect_new_decorative_parts(
     return parts
 
 
-def build_patch_from_collection(root_coll: bpy.types.Collection) -> dict[str, Any]:
-    """Costruisce il dict `automa.patch.json` dallo stato corrente della collezione progetto."""
+def build_patch_from_collection(
+    root_coll: bpy.types.Collection,
+    scene: bpy.types.Scene | None = None,
+) -> dict[str, Any]:
+    """Costruisce `automa.patch.json` valutando la scena a `θ = 0` e ripristinando il fotogramma."""
     if PROP_LAST_MANIFEST not in root_coll:
         raise ValueError(f"Collezione '{root_coll.name}' priva di manifest importato.")
     manifest = json.loads(str(root_coll[PROP_LAST_MANIFEST]))
     automa = json.loads(str(root_coll[PROP_LAST_AUTOMA])) if PROP_LAST_AUTOMA in root_coll else {}
-    control_states = _collect_control_states(root_coll)
-    scene_states, _ = _collect_scene_states(root_coll)
-    new_parts = _collect_new_decorative_parts(root_coll, manifest)
-    return build_automa_patch(manifest, automa, control_states, scene_states, new_parts)
+    target_scene = scene or bpy.context.scene
+    root_obj = next(
+        (o for o in root_coll.all_objects if o.get(PROP_ID) == "automa_root"),
+        None,
+    )
+    period = float(manifest.get("machine_period_deg", 360.0))
+
+    saved_frame = target_scene.frame_current if target_scene is not None else None
+    saved_theta = float(root_obj.get("theta_deg", 0.0)) if root_obj is not None else None
+
+    try:
+        # Porta temporaneamente la scena a θ = 0 così le pose sono confrontate nello stesso frame
+        # del manifest anche se la timeline era ferma su un fotogramma intermedio.
+        if target_scene is not None and saved_frame != target_scene.frame_start:
+            target_scene.frame_set(target_scene.frame_start)
+        if root_obj is not None:
+            root_obj["theta_deg"] = 0.0
+            root_obj.update_tag()
+        evaluate_sampled_objects_at_theta(root_coll, 0.0, period)
+        if bpy.context.view_layer is not None:
+            bpy.context.view_layer.update()
+        bpy.context.evaluated_depsgraph_get().update()
+
+        control_states = _collect_control_states(root_coll)
+        scene_states, _ = _collect_scene_states(root_coll)
+        new_parts = _collect_new_decorative_parts(root_coll, manifest)
+        return build_automa_patch(manifest, automa, control_states, scene_states, new_parts)
+    finally:
+        if target_scene is not None and saved_frame is not None:
+            target_scene.frame_set(saved_frame)
+        if root_obj is not None and saved_theta is not None:
+            root_obj["theta_deg"] = saved_theta
+            root_obj.update_tag()
+            evaluate_sampled_objects_at_theta(root_coll, saved_theta, period)
+        if bpy.context.view_layer is not None:
+            bpy.context.view_layer.update()
 
 
-def export_patch_file(root_coll: bpy.types.Collection, filepath: str | Path) -> dict[str, Any]:
+def export_patch_file(
+    root_coll: bpy.types.Collection,
+    filepath: str | Path,
+    scene: bpy.types.Scene | None = None,
+) -> dict[str, Any]:
     """Calcola e scrive `automa.patch.json` su disco, restituendo il dict esportato."""
-    patch = build_patch_from_collection(root_coll)
+    patch = build_patch_from_collection(root_coll, scene=scene)
     dest = Path(filepath)
     dest.parent.mkdir(parents=True, exist_ok=True)
     dest.write_text(json.dumps(patch, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
@@ -274,7 +313,7 @@ class DA_OT_ExportPatch(bpy.types.Operator, ExportHelper):
             return {"CANCELLED"}
         root_coll = colls[0]
         try:
-            patch = export_patch_file(root_coll, self.filepath)
+            patch = export_patch_file(root_coll, self.filepath, scene=context.scene)
         except Exception as exc:
             self.report({"ERROR"}, f"Errore export patch: {exc}")
             return {"CANCELLED"}
