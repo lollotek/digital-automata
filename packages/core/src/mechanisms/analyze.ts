@@ -10,8 +10,13 @@ import { type Automa, DEFAULT_SETTINGS } from "@da/schema";
 import { analyzeRadialCam, type CamDerived } from "../cams/analyze";
 import { type CamFollowerPose, solveRadialCam } from "../cams/profile";
 import type { Diagnostic } from "../diagnostics";
-import { rackDisplacement } from "../gears/rack";
-import type { KinematicGraph } from "../graph";
+import { rackDisplacementFromAngle } from "../gears/rack";
+import {
+  type KinematicGraph,
+  mechanismInputAngleDeg,
+  resolveShaftAngleDeg,
+  resolveShaftDeltaAngleDeg,
+} from "../graph";
 import { toNumber } from "../rational";
 import { mechanismPlane, type PlaneFrame, type V2 } from "./plane";
 import {
@@ -102,15 +107,24 @@ const isPlanar = (m: Mechanism): m is Extract<Mechanism, { kind: PlanarKind }> =
 const mod = (x: number, T: number): number => ((x % T) + T) % T;
 const angleOf = (p: V2): number => (Math.atan2(p[1], p[0]) * 180) / Math.PI;
 
-/** Angolo di manovella `φ` (gradi) del meccanismo a θ, o `null` se l'albero non è mosso. */
+/**
+ * Angolo di manovella `φ` (gradi) del meccanismo a θ, o `null` se l'albero non è mosso.
+ * Per alberi oscillanti e meccanismi con `parent_attach` serve `doc` (vedi
+ * `mechanismInputAngleDeg`, semantica assoluta D019).
+ */
 export function crankAngleDeg(
   graph: KinematicGraph,
   m: Mechanism,
   thetaDeg: number,
+  doc?: Automa,
 ): number | null {
   const shaft = graph.shafts.get(m.shaft_id);
   if (!shaft) return null;
-  return toNumber(shaft.ratio) * thetaDeg + (m.phase_offset_deg ?? 0);
+  if (shaft.mode === "continuous" && !m.parent_attach) {
+    return toNumber(shaft.ratio) * thetaDeg + (m.phase_offset_deg ?? 0);
+  }
+  if (!doc) return null;
+  return mechanismInputAngleDeg(doc, graph, m, thetaDeg);
 }
 
 /** Primo θ in `[0, 360/|k|)` in cui la manovella si trova all'angolo `phiDeg`. */
@@ -175,7 +189,8 @@ export function analyzeMechanisms(
         derived.status = "not_driven";
         return;
       }
-      const res = analyzeRadialCam(m, toNumber(shaft.ratio), path, {
+      const kCam = shaft.mode === "continuous" ? toNumber(shaft.ratio) : 1;
+      const res = analyzeRadialCam(m, kCam, path, {
         pressureAngleWarnDeg: pressureWarn,
         pressureAngleCriticalDeg: pressureCrit,
       });
@@ -196,6 +211,10 @@ export function analyzeMechanisms(
     const shaft = graph.shafts.get(m.shaft_id);
     if (!shaft) {
       derived.status = "not_driven"; // già segnalato dal grafo
+      return;
+    }
+    if (shaft.mode === "oscillating" || m.parent_attach) {
+      analyzePlanarOnOscillatingShaft(doc, graph, m, planar, path, minMu, derived, out);
       return;
     }
     const k = toNumber(shaft.ratio);
@@ -416,7 +435,7 @@ export function evaluateMechanisms(
   thetaDeg: number,
 ): MechanismState[] {
   return doc.mechanisms.map((m) => {
-    const phi = crankAngleDeg(graph, m, thetaDeg);
+    const phi = crankAngleDeg(graph, m, thetaDeg, doc);
     const solvablePlanar = m.enabled && isPlanar(m) && phi !== null;
     const solvableCam = m.enabled && m.kind === "radial_cam" && phi !== null;
     const solvableWave = m.enabled && m.kind === "multi_phase_wave" && phi !== null;
@@ -445,15 +464,139 @@ export interface ProjectState {
 
 /** Stato del progetto all'angolo θ dell'albero principale: alberi, cremagliere e meccanismi. */
 export function evaluateAt(doc: Automa, graph: KinematicGraph, thetaDeg: number): ProjectState {
+  const angleCache = new Map<string, number | null>();
   const shafts = new Map<string, number>();
-  for (const s of graph.shafts.values()) shafts.set(s.id, toNumber(s.ratio) * thetaDeg);
+  for (const s of graph.shafts.values()) {
+    const a = resolveShaftAngleDeg(doc, graph, s.id, thetaDeg, angleCache);
+    if (a !== null) shafts.set(s.id, a);
+  }
   const racks = new Map<string, number>();
   for (const t of doc.transmissions) {
     if (t.kind !== "rack_pinion") continue;
-    const s = graph.shafts.get(t.driver_shaft_id);
-    if (s) racks.set(t.id, rackDisplacement(t, toNumber(s.ratio), thetaDeg));
+    const da = resolveShaftDeltaAngleDeg(doc, graph, t.driver_shaft_id, thetaDeg, angleCache);
+    if (da !== null) racks.set(t.id, rackDisplacementFromAngle(t, da));
   }
   return { thetaDeg, shafts, racks, mechanisms: evaluateMechanisms(doc, graph, thetaDeg) };
+}
+
+function analyzePlanarOnOscillatingShaft(
+  doc: Automa,
+  graph: KinematicGraph,
+  m: Mechanism,
+  planar: PlanarMechanism,
+  path: string,
+  minMu: number,
+  derived: MechanismDerived,
+  out: MechanismsAnalysis,
+): void {
+  const diagPath = m.kind === "multi_phase_wave" ? `${path}.stage` : path;
+  const period = graph.machinePeriodDeg ?? 360;
+  const step = Math.max(0.5, Math.min(2, doc.timeline.base_step_deg / 4));
+  const steps = Math.max(36, Math.ceil(period / step));
+  const dt = period / steps;
+
+  let minMuSeen = Number.POSITIVE_INFINITY;
+  let maxMuSeen = Number.NEGATIVE_INFINITY;
+  let minMuTheta = 0;
+  let maxMuTheta = 0;
+  const prevAngles = new Map<string, number>();
+  const ranges = new Map<string, MemberRange>();
+
+  for (let i = 0; i <= steps; i++) {
+    const theta = i === steps ? period : i * dt;
+    const phi = crankAngleDeg(graph, m, theta, doc);
+    if (phi === null) {
+      derived.status = "not_closing";
+      out.diagnostics.push({
+        code: "mechanism_not_closing",
+        severity: "error",
+        path: diagPath,
+        message: `"${m.id}": ingresso non risolvibile a θ = ${fmt(theta)}°`,
+        theta_deg: theta,
+      });
+      return;
+    }
+    const pose = solvePlanar(planar, phi);
+    if (!pose.closed) {
+      derived.status = "not_closing";
+      out.diagnostics.push({
+        code: planar.kind === "four_bar" ? "four_bar_not_closing" : "mechanism_not_closing",
+        severity: "error",
+        path: diagPath,
+        message: `"${m.id}": il meccanismo non si chiude a θ = ${fmt(theta)}°`,
+        theta_deg: theta,
+      });
+      return;
+    }
+    if (planar.kind === "four_bar" && pose.points.A && pose.points.G) {
+      const d = Math.hypot(
+        pose.points.A[0] - pose.points.G[0],
+        pose.points.A[1] - pose.points.G[1],
+      );
+      const cosMu =
+        (planar.coupler * planar.coupler + planar.rocker * planar.rocker - d * d) /
+        (2 * planar.coupler * planar.rocker);
+      const mu = (Math.acos(Math.max(-1, Math.min(1, cosMu))) * 180) / Math.PI;
+      if (mu < minMuSeen) {
+        minMuSeen = mu;
+        minMuTheta = theta;
+      }
+      if (mu > maxMuSeen) {
+        maxMuSeen = mu;
+        maxMuTheta = theta;
+      }
+    }
+    for (const [name, mem] of Object.entries(pose.members)) {
+      if (typeof mem.value !== "number") continue;
+      const unit: "deg" | "mm" = name === "slider" || name === "follower" ? "mm" : "deg";
+      let val = mem.value;
+      if (unit === "deg") {
+        const prev = prevAngles.get(name);
+        if (prev !== undefined) val = unwrapDeg(prev, val);
+        prevAngles.set(name, val);
+      }
+      const r = ranges.get(name);
+      if (!r) ranges.set(name, { min: val, max: val, unit });
+      else {
+        if (val < r.min) r.min = val;
+        if (val > r.max) r.max = val;
+      }
+    }
+  }
+
+  if (planar.kind === "four_bar") {
+    const g = Math.hypot(planar.ground_pivot[0], planar.ground_pivot[1]);
+    const info = grashofClass(planar.crank, planar.coupler, planar.rocker, g);
+    const hasMu = Number.isFinite(minMuSeen) && Number.isFinite(maxMuSeen);
+    derived.four_bar = {
+      grashof: info.grashof,
+      change_point: info.changePoint,
+      class: info.class,
+      transmission_angle_deg: hasMu ? [minMuSeen, maxMuSeen] : null,
+      transmission_angle_theta_deg: hasMu ? [minMuTheta, maxMuTheta] : null,
+    };
+    if (hasMu && (minMuSeen < minMu || maxMuSeen > 180 - minMu)) {
+      out.diagnostics.push({
+        code: "transmission_angle_low",
+        severity: "warning",
+        path: diagPath,
+        message: `"${m.id}": angolo di trasmissione fuori [${minMu}°, ${180 - minMu}°] (${fmt(minMuSeen)}°…${fmt(maxMuSeen)}°)`,
+        theta_deg: minMuSeen < minMu ? minMuTheta : maxMuTheta,
+      });
+    }
+  }
+
+  if (m.kind === "multi_phase_wave") {
+    const outMem = waveStageOutputMember(m.stage);
+    const r = ranges.get(outMem);
+    if (r) {
+      for (let sIdx = 0; sIdx < m.segment_count; sIdx++) {
+        derived.members[`segment_${sIdx}`] = { ...r };
+      }
+    }
+  } else {
+    for (const [kName, r] of ranges) derived.members[kName] = r;
+  }
 }
 
 const fmt = (x: number): string => (Math.round(x * 100) / 100).toString().replace(".", ",");

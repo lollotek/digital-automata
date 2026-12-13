@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
-from build123d import Align, Box, Cylinder, Pos, Shape
+from build123d import Align, Box, Cylinder, Pos, Rot, Shape
 
 from app.cad.bevel import build_bevel_gear_solid
 from app.cad.primitives import (
@@ -12,7 +13,7 @@ from app.cad.primitives import (
     extrude_profile,
     max_radius_2d,
 )
-from app.models import FabricationPartIR
+from app.models import CrankshaftParamsIR, FabricationPartIR
 
 
 @dataclass(frozen=True)
@@ -46,9 +47,59 @@ def build_part_solid(part: FabricationPartIR) -> BuildResult:
     )
 
 
+def _build_crankshaft_solid(cp: CrankshaftParamsIR) -> Shape:
+    """Solido B-Rep di un albero a gomiti stampato (perni di banco, guance e perni)."""
+    r_main = cp.diameter_mm / 2.0
+    eps = 0.05
+    pieces: list[Shape] = []
+    cursor = 0.0
+    for th in sorted(cp.throws, key=lambda x: x.span_offset_mm[0]):
+        z0, z1 = th.span_offset_mm
+        if z0 - cursor > 0.1:
+            j_len = (z0 - cursor) + eps
+            pieces.append(
+                Pos(0.0, 0.0, cursor + j_len / 2.0)
+                * Cylinder(r_main, j_len, align=(Align.CENTER, Align.CENTER, Align.CENTER))
+            )
+        web_t = th.web_thickness_mm
+        pin_r = th.pin_diameter_mm / 2.0
+        web_w = max(cp.diameter_mm, th.pin_diameter_mm)
+        web_l = th.radius_mm + web_w
+        rad = math.radians(th.phase_deg)
+        cx = (th.radius_mm / 2.0) * math.cos(rad)
+        cy = (th.radius_mm / 2.0) * math.sin(rad)
+        for z_mid in (z0 + web_t / 2.0, z1 - web_t / 2.0):
+            pieces.append(
+                Pos(cx, cy, z_mid)
+                * Rot(0.0, 0.0, th.phase_deg)
+                * Box(web_l, web_w, web_t + eps, align=(Align.CENTER, Align.CENTER, Align.CENTER))
+            )
+        pin_len = max(0.5, (z1 - z0) - 2.0 * web_t) + 2.0 * eps
+        px = th.radius_mm * math.cos(rad)
+        py = th.radius_mm * math.sin(rad)
+        pieces.append(
+            Pos(px, py, (z0 + z1) / 2.0)
+            * Cylinder(pin_r, pin_len, align=(Align.CENTER, Align.CENTER, Align.CENTER))
+        )
+        cursor = z1
+    if cp.length_mm - cursor > 0.1:
+        j_len = (cp.length_mm - cursor) + eps
+        pieces.append(
+            Pos(0.0, 0.0, cp.length_mm - j_len / 2.0)
+            * Cylinder(r_main, j_len, align=(Align.CENTER, Align.CENTER, Align.CENTER))
+        )
+    solid = pieces[0]
+    for p in pieces[1:]:
+        solid = solid + p
+    return solid
+
+
 def _build_extruded_part(part: FabricationPartIR) -> Shape:
     depth = max(0.2, float(part.thickness_mm))
-    solid: Shape = extrude_profile(part.outer, part.holes, depth_mm=depth, from_z_mm=0.0)
+    if part.category == "shaft" and part.crank_params is not None:
+        solid: Shape = _build_crankshaft_solid(part.crank_params)
+    else:
+        solid = extrude_profile(part.outer, part.holes, depth_mm=depth, from_z_mm=0.0)
     shaft_max_r = max_radius_2d(part.outer) if part.category == "shaft" else 0.0
 
     for op in part.operations:

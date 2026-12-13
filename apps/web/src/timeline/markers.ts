@@ -36,7 +36,8 @@ export function timelineMarkers(report: ProjectReport | null, periodDeg: number)
       });
     const index = /^mechanisms\[(\d+)\]/.exec(d.path)?.[1];
     const m = index === undefined ? undefined : data?.mechanisms[Number(index)];
-    const ratio = m && graph?.shafts.get(m.shaft_id)?.ratio;
+    const shaftNode = m ? graph?.shafts.get(m.shaft_id) : undefined;
+    const ratio = shaftNode?.mode === "continuous" ? shaftNode.ratio : undefined;
     if (!ratio) {
       // Un solo θ (moti, trasmissioni): vale anche alla fine esatta del periodo.
       push(Math.min(d.theta_deg, periodDeg));

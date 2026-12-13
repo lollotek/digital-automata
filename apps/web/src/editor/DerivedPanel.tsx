@@ -103,21 +103,48 @@ export function DerivedPanel({
   }
   if (section === "shafts" && d && id) {
     const s = d.shafts.find((x) => x.id === id);
+    const shaftObj = (doc.shafts as { id?: string; crank_throws?: unknown[] }[] | undefined)?.find(
+      (x) => x.id === id,
+    );
     if (s) {
-      rows.push(
-        <Item key="r" label="Rapporto">
-          {s.ratio}
-        </Item>,
-        <Item key="d" label="Verso">
-          {s.direction}
-        </Item>,
-        <Item key="rpm" label="Giri/min">
-          {fmt(s.rpm)}
-        </Item>,
-        <Item key="via" label="Mosso da">
-          {s.via ?? "drive"}
-        </Item>,
-      );
+      if (s.mode === "oscillating") {
+        rows.push(
+          <Item key="mode" label="Modalità">
+            oscillante
+          </Item>,
+          <Item key="src" label="Sorgente">
+            {s.source ?? "driven_by"}
+          </Item>,
+          <Item key="arc" label="Escursione">
+            {s.range_deg ? `${fmt(s.range_deg[0], 1)}° … ${fmt(s.range_deg[1], 1)}°` : "n/d"}
+          </Item>,
+          <Item key="via" label="Mosso da">
+            {s.via ?? "diretto"}
+          </Item>,
+        );
+      } else {
+        rows.push(
+          <Item key="r" label="Rapporto">
+            {s.ratio}
+          </Item>,
+          <Item key="d" label="Verso">
+            {s.direction}
+          </Item>,
+          <Item key="rpm" label="Giri/min">
+            {fmt(s.rpm)}
+          </Item>,
+          <Item key="via" label="Mosso da">
+            {s.via ?? "drive"}
+          </Item>,
+        );
+      }
+      if (shaftObj?.crank_throws && shaftObj.crank_throws.length > 0) {
+        rows.push(
+          <Item key="throws" label="Albero a gomiti">
+            {shaftObj.crank_throws.length} gomiti
+          </Item>,
+        );
+      }
     } else
       rows.push(
         <Item key="n" label="Stato">

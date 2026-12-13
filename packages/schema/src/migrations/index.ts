@@ -63,9 +63,20 @@ function migrate060To070(doc: Record<string, unknown>): Record<string, unknown> 
   return doc;
 }
 
+/**
+ * 0.7.0 → 0.8.0 (M10, D019):
+ * Aggiunta di campi opzionali (`shafts[].driven_by`, `shafts[].crank_throws`,
+ * `mechanisms[].parent_attach`, `mechanisms[].parent_offset`): tutti i documenti
+ * 0.7.0 sono già validi senza trasformazioni strutturali.
+ */
+function migrate070To080(doc: Record<string, unknown>): Record<string, unknown> {
+  return doc;
+}
+
 export const MIGRATIONS: readonly Migration[] = [
   { from: "0.5.0", to: "0.6.0", up: migrate050To060 },
   { from: "0.6.0", to: "0.7.0", up: migrate060To070 },
+  { from: "0.7.0", to: "0.8.0", up: migrate070To080 },
 ];
 
 export type MigrateResult =

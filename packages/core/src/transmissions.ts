@@ -18,6 +18,7 @@ import {
   type RackPinion,
   type RackPinionGeometry,
   rackEngagementMargin,
+  rackOscillatingTravel,
   rackPinionGeometry,
   rackTotalTravel,
 } from "./gears/rack";
@@ -292,8 +293,14 @@ function checkRackPinion(
 
   const shaft = graph?.shafts.get(t.driver_shaft_id);
   const period = graph?.machinePeriodDeg ?? null;
-  const totalTravel =
-    shaft && period !== null ? rackTotalTravel(t, toNumber(shaft.ratio), period) : null;
+  let totalTravel: number | null = null;
+  if (shaft) {
+    if (shaft.mode === "continuous" && period !== null) {
+      totalTravel = rackTotalTravel(t, toNumber(shaft.ratio), period);
+    } else if (shaft.mode === "oscillating" && shaft.rangeDeg) {
+      totalTravel = rackOscillatingTravel(t, shaft.rangeDeg);
+    }
+  }
   const margin = rackEngagementMargin(g);
   const usableLength = Math.max(0, t.rack_length - 2 * margin);
   if (totalTravel !== null && totalTravel > usableLength + 1e-6) {

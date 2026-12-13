@@ -1,0 +1,98 @@
+{
+  "schema_version": "0.8.0",
+  "meta": {
+    "name": "invalid_kinematic_cycle",
+    "created_at": "2026-12-12",
+    "notes": "Fixture negativo M10: ciclo cinematico driven_by ↔ meccanismo (deve segnalare kinematic_cycle)"
+  },
+  "world": {
+    "gravity": { "direction": [0.0, 0.0, -1.0], "magnitude_mm_s2": 9810.0 }
+  },
+  "mount": {
+    "kind": "pedestal",
+    "size": [140.0, 100.0, 60.0],
+    "safe_zone": { "min": [-60.0, -40.0, 5.0], "max": [60.0, 40.0, 55.0] },
+    "forbidden_zones": [],
+    "exit_ports": []
+  },
+  "timeline": { "master_shaft_id": "shaft_main", "base_step_deg": 5.0 },
+  "tolerances": {
+    "global": {
+      "running_clearance_radial": 0.2,
+      "running_clearance_axial": 0.3,
+      "sliding_clearance_radial": 0.15,
+      "press_fit_radial": -0.1,
+      "panel_slot_clearance": 0.12,
+      "gear_backlash_circular": 0.15
+    },
+    "overrides": []
+  },
+  "fasteners": { "printable_retainers": [] },
+  "calibration_tests": [],
+  "drives": [
+    {
+      "id": "drive_main",
+      "kind": "crank",
+      "shaft_id": "shaft_main",
+      "shaft_end": "min",
+      "rpm": 12.0,
+      "direction": "ccw"
+    }
+  ],
+  "shafts": [
+    {
+      "id": "shaft_main",
+      "position": [0.0, 0.0, 25.0],
+      "axis": [1.0, 0.0, 0.0],
+      "span": [-50.0, 50.0],
+      "diameter": 6.0,
+      "material": "steel_rod",
+      "placement": "internal"
+    },
+    {
+      "id": "shaft_osc_a",
+      "position": [0.0, 20.0, 25.0],
+      "axis": [1.0, 0.0, 0.0],
+      "span": [-40.0, 40.0],
+      "diameter": 6.0,
+      "material": "printed",
+      "placement": "internal",
+      "driven_by": { "mechanism_id": "mech_b", "member": "crank" }
+    },
+    {
+      "id": "shaft_osc_b",
+      "position": [0.0, -20.0, 25.0],
+      "axis": [1.0, 0.0, 0.0],
+      "span": [-40.0, 40.0],
+      "diameter": 6.0,
+      "material": "printed",
+      "placement": "internal",
+      "driven_by": { "mechanism_id": "mech_a", "member": "crank" }
+    }
+  ],
+  "transmissions": [],
+  "mechanisms": [
+    {
+      "id": "mech_a",
+      "kind": "crank_direct",
+      "enabled": true,
+      "placement": "internal",
+      "shaft_id": "shaft_osc_a",
+      "axial_position": 0.0,
+      "u_axis": [0.0, 1.0, 0.0],
+      "radius": 10.0
+    },
+    {
+      "id": "mech_b",
+      "kind": "crank_direct",
+      "enabled": true,
+      "placement": "internal",
+      "shaft_id": "shaft_osc_b",
+      "axial_position": 0.0,
+      "u_axis": [0.0, 1.0, 0.0],
+      "radius": 10.0
+    }
+  ],
+  "motions": [],
+  "parts": []
+}

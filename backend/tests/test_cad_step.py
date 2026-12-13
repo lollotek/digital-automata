@@ -387,3 +387,48 @@ def test_api_export_endpoints() -> None:
         assert manifest["project_name"] == "test_bundle"
         assert len(manifest["parts"]) == 2
         assert zf.read("bushing_shaft_main.step").startswith(b"ISO-10303-21;")
+
+
+def test_crankshaft_step_roundtrip() -> None:
+    from app.models import CrankshaftParamsIR, CrankshaftThrowIR
+
+    crank = FabricationPartIR(
+        id="shaft_crank",
+        label="Albero a gomiti test",
+        category="shaft",
+        process="fdm",
+        exports=["stl", "step"],
+        params_hash="crank1",
+        thickness_mm=100.0,
+        outer=_circle_2d(3.0, ccw=True),
+        holes=[],
+        operations=[ExtrudeOpIR(kind="extrude", depth_mm=100.0)],
+        crank_params=CrankshaftParamsIR(
+            diameter_mm=6.0,
+            length_mm=100.0,
+            throws=[
+                CrankshaftThrowIR(
+                    id="throw_1",
+                    span_offset_mm=(25.0, 45.0),
+                    radius_mm=12.0,
+                    phase_deg=0.0,
+                    pin_diameter_mm=5.0,
+                    web_thickness_mm=3.6,
+                ),
+                CrankshaftThrowIR(
+                    id="throw_2",
+                    span_offset_mm=(55.0, 75.0),
+                    radius_mm=12.0,
+                    phase_deg=180.0,
+                    pin_diameter_mm=5.0,
+                    web_thickness_mm=3.6,
+                ),
+            ],
+        ),
+    )
+    res = export_part_step(crank)
+    assert res.build.is_valid
+    assert res.build.volume_mm3 > 2500.0
+    assert res.build.bbox_mm[2] == pytest.approx(100.0, abs=0.2)
+    re_vol, _ = _reimport_step_metrics(res.data)
+    assert re_vol == pytest.approx(res.build.volume_mm3, rel=0.005)

@@ -31,7 +31,14 @@ export type IssueCode =
   | "follower_unexpected_field"
   | "motion_definition"
   | "calibration_selected_not_in_series"
-  | "retainer_on_non_printed_shaft";
+  | "retainer_on_non_printed_shaft"
+  | "shaft_driven_by_invalid"
+  | "shaft_multiple_inputs"
+  | "parent_attach_invalid"
+  | "parent_attach_axis_mismatch"
+  | "crank_throw_out_of_span"
+  | "crank_throw_overlap"
+  | "retainer_in_crank_throw";
 
 export interface Issue {
   code: IssueCode;
@@ -53,7 +60,11 @@ export const STRUCTURAL_RULES = [
   "cedente coerente con tipo di moto e contatto",
   "moti: keys oppure params, chiavi in ordine",
   "provini: valore scelto presente nella serie",
-  "raccordi d_shaft/circlip solo su alberi stampati",
+  "raccordi d_shaft/circlip solo su alberi stampati e fuori dai gomiti (crank_throws)",
+  "alberi oscillanti (driven_by): sorgente angolare valida, nessun drive diretto sullo stesso albero",
+  "gerarchia mobile (parent_attach): riferimento esistente, diverso da sé e membro valido",
+  "gerarchia mobile (parent_attach): albero del figlio parallelo all'asse della catena",
+  "alberi a gomiti (crank_throws): intervalli dentro span e non sovrapposti",
 ] as const;
 
 const EPS = 1e-9;
@@ -90,6 +101,11 @@ export function checkRules(doc: Automa): Issue[] {
   for (const [name, items] of collections) {
     for (const [i, item] of items.entries()) register(item.id, `${name}[${i}]`);
   }
+  doc.shafts.forEach((s, i) => {
+    s.crank_throws?.forEach((th, j) => {
+      register(th.id, `shafts[${i}].crank_throws[${j}]`);
+    });
+  });
 
   const shafts = new Map(doc.shafts.map((s) => [s.id, s]));
   const mechanisms = new Map(doc.mechanisms.map((m) => [m.id, m]));
@@ -121,9 +137,74 @@ export function checkRules(doc: Automa): Issue[] {
   // --- timeline, drive, alberi ----------------------------------------------
   needShaft(doc.timeline.master_shaft_id, "timeline.master_shaft_id");
   for (const [i, d] of doc.drives.entries()) needShaft(d.shaft_id, `drives[${i}].shaft_id`);
+  const drivenByDrive = new Set(doc.drives.map((d) => d.shaft_id));
   doc.shafts.forEach((s, i) => {
-    if (norm(s.axis) < EPS) add("zero_vector", `shafts[${i}].axis`, "asse nullo");
-    if (!(s.span[0] < s.span[1])) add("invalid_range", `shafts[${i}].span`, "span[0] < span[1]");
+    const p = `shafts[${i}]`;
+    if (norm(s.axis) < EPS) add("zero_vector", `${p}.axis`, "asse nullo");
+    if (!(s.span[0] < s.span[1])) add("invalid_range", `${p}.span`, "span[0] < span[1]");
+    if (s.driven_by) {
+      if (drivenByDrive.has(s.id)) {
+        add(
+          "shaft_multiple_inputs",
+          `${p}.driven_by`,
+          `albero "${s.id}" ha sia un drive diretto sia driven_by`,
+        );
+      }
+      const src = mechanisms.get(s.driven_by.mechanism_id);
+      if (!src) {
+        add(
+          "unknown_reference",
+          `${p}.driven_by.mechanism_id`,
+          `meccanismo "${s.driven_by.mechanism_id}" inesistente`,
+        );
+      } else {
+        const before = issues.length;
+        checkMember(
+          s.driven_by.mechanism_id,
+          s.driven_by.member,
+          `${p}.driven_by`,
+          mechanisms,
+          add,
+        );
+        if (issues.length === before && !isAngularMechanismMember(src, s.driven_by.member)) {
+          add(
+            "shaft_driven_by_invalid",
+            `${p}.driven_by`,
+            `il membro "${s.driven_by.member}" di "${src.id}" non produce una rotazione angolare`,
+          );
+        }
+      }
+    }
+    if (s.crank_throws) {
+      const spans: { idx: number; a: number; b: number; id: string }[] = [];
+      s.crank_throws.forEach((th, j) => {
+        const tp = `${p}.crank_throws[${j}]`;
+        if (!(th.axial_span[0] < th.axial_span[1])) {
+          add("invalid_range", `${tp}.axial_span`, "axial_span[0] < axial_span[1]");
+          return;
+        }
+        if (th.axial_span[0] <= s.span[0] + EPS || th.axial_span[1] >= s.span[1] - EPS) {
+          add(
+            "crank_throw_out_of_span",
+            `${tp}.axial_span`,
+            `il gomito "${th.id}" deve stare strettamente dentro lo span dell'albero [${s.span[0]}, ${s.span[1]}]`,
+          );
+        }
+        spans.push({ idx: j, a: th.axial_span[0], b: th.axial_span[1], id: th.id });
+      });
+      spans.sort((x, y) => x.a - y.a);
+      for (let k = 1; k < spans.length; k++) {
+        const prev = spans[k - 1];
+        const curr = spans[k];
+        if (prev && curr && curr.a < prev.b - EPS) {
+          add(
+            "crank_throw_overlap",
+            `${p}.crank_throws[${curr.idx}].axial_span`,
+            `il gomito "${curr.id}" si sovrappone a "${prev.id}"`,
+          );
+        }
+      }
+    }
   });
 
   // --- trasmissioni ---------------------------------------------------------
@@ -159,8 +240,53 @@ export function checkRules(doc: Automa): Issue[] {
     const p = `mechanisms[${i}]`;
     needShaft(m.shaft_id, `${p}.shaft_id`);
     const shaft = shafts.get(m.shaft_id);
+    if (m.parent_attach) {
+      const pa = m.parent_attach;
+      if ("mechanism_id" in pa) {
+        if (pa.mechanism_id === m.id) {
+          add(
+            "parent_attach_invalid",
+            `${p}.parent_attach`,
+            "un meccanismo non può collegarsi a sé stesso",
+          );
+        } else {
+          checkMember(pa.mechanism_id, pa.member, `${p}.parent_attach`, mechanisms, add);
+        }
+      } else {
+        checkTransmissionMember(
+          pa.transmission_id,
+          pa.member,
+          `${p}.parent_attach`,
+          transmissions,
+          add,
+        );
+      }
+      // Semantica assoluta (D019): il figlio ruota attorno all'asse della catena, quindi il suo
+      // albero deve essere parallelo (o antiparallelo) a quell'asse.
+      const chainAxis = parentChainAxis(m, mechanisms, transmissions, shafts);
+      if (chainAxis && shaft && norm(shaft.axis) > EPS) {
+        const cos = Math.abs(dot(chainAxis, shaft.axis)) / (norm(chainAxis) * norm(shaft.axis));
+        if (cos < 1 - 1e-6) {
+          add(
+            "parent_attach_axis_mismatch",
+            `${p}.shaft_id`,
+            `l'asse dell'albero "${shaft.id}" non è parallelo all'asse di rotazione della catena parent_attach`,
+          );
+        }
+      }
+    }
     if (norm(m.u_axis) < EPS) add("zero_vector", `${p}.u_axis`, "u_axis nullo");
-    else if (shaft && norm(shaft.axis) > EPS) {
+    else if (m.parent_attach) {
+      // Con `parent_attach`, `u_axis` è espresso nel frame locale del padre (perpendicolare a [0, 0, 1]).
+      const cos = Math.abs(m.u_axis[2]) / norm(m.u_axis);
+      if (cos > 1e-6) {
+        add(
+          "u_axis_not_perpendicular",
+          `${p}.u_axis`,
+          "con parent_attach, u_axis deve giacere nel piano locale [u, v] del padre (z = 0)",
+        );
+      }
+    } else if (shaft && norm(shaft.axis) > EPS) {
       const cos = Math.abs(dot(m.u_axis, shaft.axis)) / (norm(m.u_axis) * norm(shaft.axis));
       if (cos > 1e-6) {
         add(
@@ -291,6 +417,22 @@ export function checkRules(doc: Automa): Issue[] {
     if (r.kind === "d_shaft" && !(r.span[0] < r.span[1])) {
       add("invalid_range", `${p}.span`, "span[0] < span[1]");
     }
+    if (shaft?.crank_throws) {
+      for (const th of shaft.crank_throws) {
+        const overlaps =
+          r.kind === "d_shaft"
+            ? r.span[0] < th.axial_span[1] - EPS && r.span[1] > th.axial_span[0] + EPS
+            : r.axial_position > th.axial_span[0] - EPS &&
+              r.axial_position < th.axial_span[1] + EPS;
+        if (overlaps) {
+          add(
+            "retainer_in_crank_throw",
+            p,
+            `${r.kind} "${r.id}" cade nella zona del gomito "${th.id}" [${th.axial_span[0]}, ${th.axial_span[1]}]`,
+          );
+        }
+      }
+    }
   });
   doc.calibration_tests.forEach((t, i) => {
     t.parameters.forEach((par, j) => {
@@ -407,4 +549,39 @@ function checkMember(
   if (!MECHANISM_MEMBERS[m.kind]?.includes(member)) {
     add("invalid_member", `${path}.member`, `membro "${member}" non collegabile a ${m.kind}`);
   }
+}
+
+const ANGULAR_MEMBERS = new Set(["crank", "coupler", "rocker", "lever", "rod"]);
+
+/** Restituisce `true` se `(m, member)` produce una grandezza angolare adatta a pilotare uno `Shaft`. */
+export function isAngularMechanismMember(m: Automa["mechanisms"][number], member: string): boolean {
+  if (m.kind === "radial_cam") return member === "follower" && m.follower.motion === "oscillating";
+  if (m.kind === "multi_phase_wave") {
+    return WAVE_SEGMENT_RE.test(member) && m.stage.kind === "four_bar" && !m.stage.coupler_point;
+  }
+  return ANGULAR_MEMBERS.has(member);
+}
+
+/**
+ * Asse della radice di una catena `parent_attach`: l'albero del primo meccanismo montato sul
+ * telaio, oppure l'albero motore della cremagliera. `null` se la catena è ciclica o incompleta.
+ */
+function parentChainAxis(
+  m: Automa["mechanisms"][number],
+  mechanisms: Map<string, Automa["mechanisms"][number]>,
+  transmissions: Map<string, Automa["transmissions"][number]>,
+  shafts: Map<string, Automa["shafts"][number]>,
+): readonly [number, number, number] | null {
+  let cur: Automa["mechanisms"][number] | undefined = m;
+  for (let depth = 0; cur && depth <= mechanisms.size; depth++) {
+    const pa: Automa["mechanisms"][number]["parent_attach"] = cur.parent_attach;
+    if (!pa) return shafts.get(cur.shaft_id)?.axis ?? null;
+    if ("transmission_id" in pa) {
+      const t = transmissions.get(pa.transmission_id);
+      return t ? (shafts.get(t.driver_shaft_id)?.axis ?? null) : null;
+    }
+    if (pa.mechanism_id === cur.id) return null;
+    cur = mechanisms.get(pa.mechanism_id);
+  }
+  return null;
 }

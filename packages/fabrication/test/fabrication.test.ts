@@ -493,4 +493,18 @@ describe("packages/fabrication: IR completo, meccanismi, coniche, calibrazione, 
       expect(res.volumeMm3, `${name}:${partId}`).toBeGreaterThan(0);
     }
   });
+
+  it("M10: esporta STL watertight per albero a gomiti stampato (crankshaft_wire_walker)", async () => {
+    const ir = buildFabricationIR(
+      analyzeProject(loadFixture("crankshaft_wire_walker.automa.json")),
+    );
+    expect(ir.ir_version).toBe(3);
+    const crank = ir.parts.find((p) => p.id === "shaft_crank");
+    expect(crank?.category).toBe("shaft");
+    expect(crank?.crank_params?.throws).toHaveLength(2);
+    if (!crank) return;
+    const res = await exportPartToStl(crank);
+    expect(res.watertight).toBe(true);
+    expect(res.volumeMm3).toBeGreaterThan(3000);
+  });
 });

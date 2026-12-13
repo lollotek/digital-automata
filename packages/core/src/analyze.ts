@@ -34,6 +34,7 @@ import {
   type MotionDerived,
   type MotionsAnalysis,
 } from "./mechanisms/motions";
+import { checkParentAttachPlacement } from "./pose3d";
 import { formatRational } from "./rational";
 import {
   analyzeTransmissions,
@@ -46,6 +47,7 @@ export const GRAPH_RULES = [
   "grafo: un solo drive per albero, nessun ciclo, ogni albero mosso dal drive principale",
   "trasmissioni: alberi paralleli (spur_pair), perpendicolari e incidenti (bevel_pair_90)",
   "rapporti, versi di rotazione e periodo macchina entro il massimo",
+  "gerarchia mobile (parent_attach): figlio coassiale al proprio albero e dentro il suo span",
 ] as const;
 
 export const CHECKED_RULES = [
@@ -61,11 +63,22 @@ export const CHECKED_RULES = [
 /** Regole di schema_json.md §5 non ancora implementate nel core (tutte coperte da M4). */
 export const PENDING_RULES = [] as const;
 
+export interface DerivedShaft {
+  id: string;
+  mode: "continuous" | "oscillating";
+  ratio: string;
+  direction: "cw" | "ccw" | "oscillating";
+  rpm: number;
+  via: string | null;
+  range_deg?: [number, number] | null;
+  source?: string;
+}
+
 export interface DerivedValues {
   master_shaft_id: string;
   drive_id: string | null;
   machine_period_deg: number | null;
-  shafts: { id: string; ratio: string; direction: "cw" | "ccw"; rpm: number; via: string | null }[];
+  shafts: DerivedShaft[];
   transmissions: TransmissionDerived[];
   mechanisms: MechanismDerived[];
   motions: MotionDerived[];
@@ -132,6 +145,7 @@ export function analyzeProject(input: unknown, options: AnalyzeOptions = {}): Pr
     ...motions.diagnostics,
     ...gravity.diagnostics,
     ...collisions.diagnostics,
+    ...checkParentAttachPlacement(base.data, graph),
   );
   return {
     ...common,
@@ -160,13 +174,28 @@ function deriveValues(
     master_shaft_id: graph.masterShaftId,
     drive_id: graph.driveId,
     machine_period_deg: graph.machinePeriodDeg,
-    shafts: [...graph.shafts.values()].map((s) => ({
-      id: s.id,
-      ratio: formatRational(s.ratio),
-      direction: s.direction,
-      rpm: s.rpm,
-      via: s.via,
-    })),
+    shafts: [...graph.shafts.values()].map(
+      (s): DerivedShaft =>
+        s.mode === "continuous"
+          ? {
+              id: s.id,
+              mode: "continuous",
+              ratio: formatRational(s.ratio),
+              direction: s.direction,
+              rpm: s.rpm,
+              via: s.via,
+            }
+          : {
+              id: s.id,
+              mode: "oscillating",
+              ratio: formatRational(s.transmissionRatio),
+              direction: "oscillating",
+              rpm: 0,
+              via: s.via,
+              range_deg: s.rangeDeg,
+              source: `${s.source.mechanism_id}.${s.source.member}`,
+            },
+    ),
     transmissions: transmissions.derived,
     mechanisms: mechanisms.derived,
     motions: motions.derived,

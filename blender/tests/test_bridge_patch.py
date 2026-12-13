@@ -21,7 +21,7 @@ from digital_automata_bridge.core.state import SceneObjectState  # noqa: E402
 def _sample_manifest() -> dict:
     return {
         "blender_manifest_version": 2,
-        "schema_version": "0.7.0",
+        "schema_version": "0.8.0",
         "project_name": "pedestal_head_and_leg",
         "controls": [
             {
@@ -102,7 +102,7 @@ def _sample_manifest() -> dict:
 
 def _sample_automa() -> dict:
     return {
-        "schema_version": "0.7.0",
+        "schema_version": "0.8.0",
         "meta": {"name": "pedestal_head_and_leg"},
         "parts": [
             {

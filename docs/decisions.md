@@ -9,6 +9,7 @@ Ogni decisione ha un numero stabile. Le decisioni si **sostituiscono** (stato `s
 | D015–D016 | accettate | 2026-12-03 |
 | D017 | accettata | 2026-12-07 |
 | D018 | accettata | 2026-12-12 |
+| D019 | accettata | 2026-12-13 |
 
 ---
 
@@ -77,3 +78,11 @@ Nell'MVP il grafo cinematico resta a un solo livello (`drive → alberi a rotazi
 Il bridge bidirezionale con Blender (**D009**) usa due contratti versionati indipendenti dallo schema di `automa.json`:
 1. **`blender_manifest_version`:** intero monotono (`1` in M8: solo pose a `θ = 0` e driver `shaft_rotation`; `2` in M9: aggiunta di `animation` campionata `sampled_frames` per tutti i membri/parti mobili, `json_pointer_base` sui controlli e ruolo esplicito `parts[].blender.role`). L'addon Blender e il backend dichiarano le versioni supportate e rifiutano esplicitamente versioni sconosciute.
 2. **`automa.patch.json` (`patch_version: 1`):** envelope JSON contenente metadati di tracciabilità (`project_name`, `base_schema_version`, `base_manifest_version`, `generated_at`, `source: "blender_bridge"`) e un elenco `operations[]` di operazioni **JSON Patch RFC 6902** (`op`, `path`, `value`) arricchite con `id`, `old_value`, `control_id`, `category` e `summary`. Il core (`packages/core/src/patch.ts`) accetta anche array RFC 6902 grezzi e applica una **allowlist** restrittiva dei JSON Pointer ammessi (`mount.safe_zone`, `mount.forbidden_zones`, `mount.exit_ports`, `shafts[].position|axis`, `mechanisms[].ground_pivot|lever_pivot|follower.pivot`, `parts[].proxy.offset`, `parts[].blender.*`, aggiunta di nuove `parts`). Blender non scrive mai `automa.json` direttamente.
+
+### D019 — Composizione cinematica DAG, alberi oscillanti, gerarchia mobile e alberi a gomiti (M10)
+Estende **D017** oltre l'MVP mantenendo il core 100% deterministico (`f(θ)`, **D006**), un'unica geometria nel core TS (**D008**) e l'API unica di posa 3D di `pose3d.ts` (D017/D018):
+
+1. **Grafo cinematico DAG (schema `0.8.0`):** `shafts[].driven_by` introduce alberi oscillanti pilotati da un membro angolare di un meccanismo (che azionano anche `rack_pinion` alternati e trasmissioni a valle); `mechanisms[].parent_attach` / `parent_offset` montano un meccanismo sul frame mobile di un membro padre (meccanismo o cremagliera). L'ordinamento topologico di Kahn verifica l'assenza di cicli (`kinematic_cycle`); il periodo macchina resta calcolato sui soli alberi continui (D017 punto 3).
+2. **Semantica assoluta di `parent_attach`:** gli alberi restano oggetti del mondo (posizione, asse e `span` veri). Il piano del figlio è portato dal padre (`u_axis` espresso nel piano `[u, v]` del frame padre, asse del piano = `w` del padre) e ruota con lui di `β(θ)`; l'ingresso locale del figlio vale `φ = s · α(θ) + phase_offset_deg − β(θ)`, con `α` l'angolo dell'albero e `s = ±1` il suo verso rispetto all'asse della catena. Una manovella figlia coassiale al perno del padre segue così l'albero 1:1. L'albero del figlio deve essere parallelo all'asse della catena (`parent_attach_axis_mismatch`, errore) e il centro del piano del figlio deve restare sull'asse dell'albero e dentro il suo `span` lungo tutto il ciclo (`parent_attach_off_shaft`, avviso). Un albero oscillante pilotato da un membro di un figlio riceve l'angolo del membro nel sistema mondo.
+3. **Alberi a gomiti (`shafts[].crank_throws`, IR `ir_version: 3`):** decomposti in perni di banco, guance e perni di manovella in collisioni, viewport 3D, STL (`manifold-3d`) e STEP (`build123d` tramite `crank_params`), con dima 2D di piegatura per tondini metallici.
+4. **Blender:** gli organi solidali ad alberi oscillanti e ai meccanismi figli non hanno un driver lineare `shaft_rotation` ma una posa campionata (`sampled_frames`, D018) sul periodo macchina.

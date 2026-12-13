@@ -1,5 +1,5 @@
 /**
- * Contratto unico di posa 3D nel core (D017, docs/schema_json.md §2).
+ * Contratto unico di posa 3D nel core (D017, D019, docs/schema_json.md §2).
  *
  * Dato un qualsiasi `PartAttach` (`{ mount }`, `{ shaft_id }`, `{ mechanism_id, member }`,
  * `{ transmission_id, member }`) e l'angolo `θ` dell'albero principale, restituisce il
@@ -9,15 +9,16 @@
  * consumano solo questa interfaccia per collocare le parti.
  */
 import type { Automa, Mechanism, Part, Transmission } from "@da/schema";
+import type { Diagnostic } from "./diagnostics";
 
 export type PartAttach = Part["attach"];
 
 import { solveRadialCam } from "./cams/profile";
 import type { BevelPairGeometry } from "./gears/bevel";
 import { bevelLayout, spurPairPlane } from "./gears/layout";
-import { rackDisplacement } from "./gears/rack";
+import { rackDisplacementFromAngle } from "./gears/rack";
 import type { SpurPairGeometry } from "./gears/spur";
-import type { KinematicGraph } from "./graph";
+import { type KinematicGraph, resolveShaftAngleDeg, resolveShaftDeltaAngleDeg } from "./graph";
 import { crankAngleDeg } from "./mechanisms/analyze";
 import { mechanismPlane, type PlaneFrame, type V2 } from "./mechanisms/plane";
 import {
@@ -50,6 +51,17 @@ export interface Pose3DOptions {
 export const DEFAULT_LAYER_STEP_MM = 5;
 
 const DEG2RAD = Math.PI / 180;
+
+/** Angolo (gradi) dell'albero a θ, continuo o oscillante; `0` se non è mosso. */
+function shaftAngleAt(doc: Automa, graph: KinematicGraph, shaftId: string, thetaDeg: number) {
+  return resolveShaftAngleDeg(doc, graph, shaftId, thetaDeg) ?? 0;
+}
+
+/** Rapporto costante dell'albero (solo alberi continui; `0` per oscillanti o non mossi). */
+function continuousRatio(graph: KinematicGraph, shaftId: string): number {
+  const node = graph.shafts.get(shaftId);
+  return node?.mode === "continuous" ? toNumber(node.ratio) : 0;
+}
 
 /** Trasforma un punto locale `[x, y, z]` espresso nel `frame` in coordinate mondo. */
 export function frameToWorld(frame: RigidFrame3D, local: V3): V3 {
@@ -164,6 +176,17 @@ export function resolveAttachFrame(
   thetaDeg: number,
   options: Pose3DOptions = {},
 ): RigidFrame3D | null {
+  return resolveAttachFrameInternal(doc, graph, attach, thetaDeg, options);
+}
+
+function resolveAttachFrameInternal(
+  doc: Automa,
+  graph: KinematicGraph,
+  attach: PartAttach,
+  thetaDeg: number,
+  options: Pose3DOptions,
+  guard?: Set<string>,
+): RigidFrame3D | null {
   const layerStep = options.layerStepMm ?? DEFAULT_LAYER_STEP_MM;
 
   if ("mount" in attach) {
@@ -181,40 +204,28 @@ export function resolveAttachFrame(
     const w = unit(shaft.axis);
     if (!w) return null;
     const base = orthonormalBasisFromW(w);
-    const node = graph.shafts.get(shaft.id);
-    const angleRad = node ? toNumber(node.ratio) * thetaDeg * DEG2RAD : 0;
-    const c = Math.cos(angleRad);
-    const s = Math.sin(angleRad);
-    const u = add(scale(base.u, c), scale(base.v, s));
-    const v = cross(w, u);
-    return { origin: shaft.position, u, v, w };
+    return rotateFrameAroundW(
+      { origin: shaft.position, ...base },
+      shaftAngleAt(doc, graph, shaft.id, thetaDeg),
+    );
   }
 
   if ("transmission_id" in attach) {
     const t = doc.transmissions.find((x) => x.id === attach.transmission_id);
     if (t?.kind !== "rack_pinion" || attach.member !== "rack") return null;
-    const shaft = doc.shafts.find((s) => s.id === t.driver_shaft_id);
-    const node = graph.shafts.get(t.driver_shaft_id);
-    if (!shaft || !node) return null;
-    const w = unit(shaft.axis);
-    const uRaw = unit(t.rack_direction);
-    if (!w || !uRaw) return null;
-    const u = unit(sub(uRaw, scale(w, dot(uRaw, w))));
-    if (!u) return null;
-    const v = cross(w, u);
-    const pitchDist = (t.module * t.teeth_pinion) / 2 + t.profile_shift_pinion * t.module;
-    const disp = rackDisplacement(t, toNumber(node.ratio), thetaDeg);
-    const p0 = add(shaft.position, scale(w, t.axial_position));
-    const origin = add(add(p0, scale(v, -pitchDist)), scale(u, disp));
-    return { origin, u, v, w };
+    return rackFrames(doc, graph, t, thetaDeg)?.rackFrame ?? null;
   }
 
   // { mechanism_id, member }
   const m = doc.mechanisms.find((x) => x.id === attach.mechanism_id);
   if (!m?.enabled) return null;
-  const plane = mechanismPlane(doc, m);
+  const g = guard ?? new Set<string>();
+  if (g.has(m.id)) return null;
+  g.add(m.id);
+  const plane = mechanismPlaneAt(doc, graph, m, thetaDeg, options, g);
+  g.delete(m.id);
   if (!plane) return null;
-  const phi = crankAngleDeg(graph, m, thetaDeg);
+  const phi = crankAngleDeg(graph, m, thetaDeg, doc);
   if (phi === null) return null;
 
   const layerOffset = (m.layer ?? 0) * layerStep;
@@ -258,6 +269,38 @@ export function resolveAttachFrame(
   }
 
   return null;
+}
+
+/**
+ * Piano di lavoro del meccanismo a `thetaDeg` (D019):
+ * - senza `parent_attach`: piano fisso `mechanismPlane(doc, m)`;
+ * - con `parent_attach`: piano portato rigidamente dal frame mobile `P(θ)` del padre, con origine
+ *   in `frameToWorld(P, parent_offset) + P.w · axial_position` e `u_axis` espresso nel piano
+ *   locale `[u, v]` di `P` (asse del piano = `P.w`).
+ */
+export function mechanismPlaneAt(
+  doc: Automa,
+  graph: KinematicGraph,
+  m: Mechanism,
+  thetaDeg: number,
+  options: Pose3DOptions = {},
+  guard?: Set<string>,
+): PlaneFrame | null {
+  if (!m.parent_attach) return mechanismPlane(doc, m);
+  const g = guard ?? new Set<string>();
+  g.add(m.id);
+  const parent = resolveAttachFrameInternal(doc, graph, m.parent_attach, thetaDeg, options, g);
+  g.delete(m.id);
+  if (!parent) return null;
+  const offset = m.parent_offset ?? ([0, 0, 0] as const);
+  const origin = add(frameToWorld(parent, offset), scale(parent.w, m.axial_position));
+  const uLen = Math.hypot(m.u_axis[0], m.u_axis[1]);
+  const u: V3 =
+    uLen > 1e-9
+      ? (unit(add(scale(parent.u, m.u_axis[0] / uLen), scale(parent.v, m.u_axis[1] / uLen))) ??
+        parent.u)
+      : parent.u;
+  return { origin, u, v: cross(parent.w, u), axis: parent.w };
 }
 
 /**
@@ -324,7 +367,10 @@ export interface ShaftFrame3D {
   startFrame: RigidFrame3D;
   midFrame: RigidFrame3D;
   length: number;
+  /** Rapporto costante con segno (solo alberi continui; `0` per alberi oscillanti). */
   ratio: number;
+  /** `true` se l'albero oscilla (`driven_by`): niente driver lineare, serve una posa campionata. */
+  oscillating: boolean;
 }
 
 export function shaftFrameAt(
@@ -338,7 +384,7 @@ export function shaftFrameAt(
   const baseFrame = resolveAttachFrame(doc, graph, { shaft_id: s.id }, thetaDeg);
   if (!baseFrame) return null;
   const node = graph.shafts.get(s.id);
-  const ratio = node ? toNumber(node.ratio) : 0;
+  const ratio = continuousRatio(graph, s.id);
   const length = Math.max(0.5, s.span[1] - s.span[0]);
   const mid = (s.span[0] + s.span[1]) / 2;
   return {
@@ -353,6 +399,7 @@ export function shaftFrameAt(
     },
     length,
     ratio,
+    oscillating: node?.mode === "oscillating",
   };
 }
 
@@ -378,10 +425,8 @@ export function spurPairFramesAt(
   const plane = driver && driven ? spurPairPlane(t, driver, driven) : null;
   if (!driver || !driven || !plane) return null;
 
-  const driverNode = graph.shafts.get(driver.id);
-  const drivenNode = graph.shafts.get(driven.id);
-  const driverRatio = driverNode ? toNumber(driverNode.ratio) : 0;
-  const drivenRatio = drivenNode ? toNumber(drivenNode.ratio) : 0;
+  const driverRatio = continuousRatio(graph, driver.id);
+  const drivenRatio = continuousRatio(graph, driven.id);
   const drivenSense: 1 | -1 = plane.drivenSense === -1 ? -1 : 1;
   const rest2 = 180 + 180 / geom.gears[1].teeth;
 
@@ -395,10 +440,10 @@ export function spurPairFramesAt(
 
   return {
     baseFrame,
-    driverFrame: rotateFrameAroundW(baseFrame, driverRatio * thetaDeg),
+    driverFrame: rotateFrameAroundW(baseFrame, shaftAngleAt(doc, graph, driver.id, thetaDeg)),
     drivenFrame: rotateFrameAroundW(
       { ...baseFrame, origin: c2 },
-      drivenRatio * thetaDeg * drivenSense + rest2,
+      shaftAngleAt(doc, graph, driven.id, thetaDeg) * drivenSense + rest2,
     ),
     driverRatio,
     drivenRatio,
@@ -450,15 +495,14 @@ export function bevelPairFramesAt(
     pitchAngleDeg: number,
     shaftSide: number,
   ): BevelGearFrame3D => {
-    const node = graph.shafts.get(shaftId);
-    const ratio = node ? toNumber(node.ratio) : 0;
+    const ratio = continuousRatio(graph, shaftId);
     const sense: 1 | -1 = shaftSide > 0 ? -1 : 1;
     const towardApex = scale(fromApex, -1);
     const basis = orthonormalBasisFromW(towardApex);
     const coneHeight = Math.max(1, t.face_width * Math.cos(pitchAngleDeg * DEG2RAD));
     const heelOrigin = add(apex, scale(fromApex, heelDist));
     const centerOrigin = add(apex, scale(fromApex, heelDist - coneHeight / 2));
-    const angle = ratio * thetaDeg * sense;
+    const angle = shaftAngleAt(doc, graph, shaftId, thetaDeg) * sense;
     return {
       heelFrame: rotateFrameAroundW({ origin: heelOrigin, ...basis }, angle),
       centerFrame: rotateFrameAroundW({ origin: centerOrigin, ...basis }, angle),
@@ -502,32 +546,35 @@ export function rackPinionFramesAt(
   t: Extract<Transmission, { kind: "rack_pinion" }>,
   thetaDeg: number,
 ): RackPinionFrames3D | null {
+  return rackFrames(doc, graph, t, thetaDeg);
+}
+
+function rackFrames(
+  doc: Automa,
+  graph: KinematicGraph,
+  t: Extract<Transmission, { kind: "rack_pinion" }>,
+  thetaDeg: number,
+): RackPinionFrames3D | null {
   const driver = doc.shafts.find((s) => s.id === t.driver_shaft_id);
-  const node = graph.shafts.get(t.driver_shaft_id);
-  if (!driver || !node) return null;
+  if (!driver || !graph.shafts.has(t.driver_shaft_id)) return null;
   const w = unit(driver.axis);
   const uRaw = unit(t.rack_direction);
   if (!w || !uRaw) return null;
   const u = unit(sub(uRaw, scale(w, dot(uRaw, w))));
   if (!u) return null;
   const v = cross(w, u);
-  const driverRatio = toNumber(node.ratio);
-  const disp = rackDisplacement(t, driverRatio, thetaDeg);
+  // Alberi oscillanti: la traslazione segue `α(θ) − α(0)` per mantenere `s(0) = 0`.
+  const delta = resolveShaftDeltaAngleDeg(doc, graph, driver.id, thetaDeg);
+  if (delta === null) return null;
+  const disp = rackDisplacementFromAngle(t, delta);
+  const pitchDist = (t.module * t.teeth_pinion) / 2 + t.profile_shift_pinion * t.module;
   const p0 = add(driver.position, scale(w, t.axial_position));
   const baseFrame: RigidFrame3D = { origin: p0, u, v, w };
-  const rackFrame = resolveAttachFrame(
-    doc,
-    graph,
-    { transmission_id: t.id, member: "rack" },
-    thetaDeg,
-  );
-  if (!rackFrame) return null;
-
   return {
     baseFrame,
-    pinionFrame: rotateFrameAroundW(baseFrame, driverRatio * thetaDeg),
-    rackFrame,
-    driverRatio,
+    pinionFrame: rotateFrameAroundW(baseFrame, shaftAngleAt(doc, graph, driver.id, thetaDeg)),
+    rackFrame: { origin: add(add(p0, scale(v, -pitchDist)), scale(u, disp)), u, v, w },
+    driverRatio: continuousRatio(graph, driver.id),
     displacement: disp,
   };
 }
@@ -550,8 +597,8 @@ export function radialCamFramesAt(
   options: Pose3DOptions = {},
 ): RadialCamFrames3D | null {
   if (!m.enabled) return null;
-  const plane = mechanismPlane(doc, m);
-  const phi = crankAngleDeg(graph, m, thetaDeg);
+  const plane = mechanismPlaneAt(doc, graph, m, thetaDeg, options);
+  const phi = crankAngleDeg(graph, m, thetaDeg, doc);
   if (!plane || phi === null) return null;
   const layerStep = options.layerStepMm ?? DEFAULT_LAYER_STEP_MM;
   const layerOffset = (m.layer ?? 0) * layerStep;
@@ -584,8 +631,8 @@ export function planarMemberFramesAt(
   options: Pose3DOptions = {},
 ): PlanarMemberFrames3D | null {
   if (!m.enabled) return null;
-  const plane = mechanismPlane(doc, m);
-  const phi = crankAngleDeg(graph, m, thetaDeg);
+  const plane = mechanismPlaneAt(doc, graph, m, thetaDeg, options);
+  const phi = crankAngleDeg(graph, m, thetaDeg, doc);
   if (!plane || phi === null) return null;
   const layerStep = options.layerStepMm ?? DEFAULT_LAYER_STEP_MM;
   const layerOffset = (m.layer ?? 0) * layerStep;
@@ -653,8 +700,8 @@ export function waveStageFramesAt(
   options: Pose3DOptions = {},
 ): WaveFrames3D | null {
   if (!m.enabled) return null;
-  const plane = mechanismPlane(doc, m);
-  const phi = crankAngleDeg(graph, m, thetaDeg);
+  const plane = mechanismPlaneAt(doc, graph, m, thetaDeg, options);
+  const phi = crankAngleDeg(graph, m, thetaDeg, doc);
   if (!plane || phi === null) return null;
   const layerStep = options.layerStepMm ?? DEFAULT_LAYER_STEP_MM;
   const layerOffset = (m.layer ?? 0) * layerStep;
@@ -694,4 +741,179 @@ export function waveStageFramesAt(
   });
 
   return { plane, planeFrame, phi, layerOffset, stages };
+}
+
+// ---------------------------------------------------------------------------
+// Decomposizione 3D di un albero a gomiti (`shafts[].crank_throws`, M9)
+// ---------------------------------------------------------------------------
+
+export type CrankshaftSegment3D =
+  | {
+      readonly kind: "journal" | "pin";
+      readonly key: string;
+      readonly frame: RigidFrame3D;
+      readonly radius: number;
+      readonly length: number;
+    }
+  | {
+      readonly kind: "web";
+      readonly key: string;
+      readonly frame: RigidFrame3D;
+      /** Dimensioni `[lunghezza radiale, larghezza, spessore assiale]` (mm). */
+      readonly size: readonly [number, number, number];
+    };
+
+/** Spessore assiale predefinito delle guance di un gomito (mm). */
+export function crankWebThicknessMm(shaftDiameter: number, throwSpanLen: number): number {
+  return Math.max(1.5, Math.min(Math.max(2, shaftDiameter * 0.6), throwSpanLen * 0.25));
+}
+
+/**
+ * Decompone un albero con `crank_throws` in perni di banco (`journal`), guance (`web`) e
+ * perni di manovella (`pin`) nel riferimento 3D dell'albero a `thetaDeg`.
+ * Condivisa tra viewport 3D (`scene3d.ts`) e collisioni (`envelopes.ts`).
+ */
+export function crankshaftSegments3D(
+  shaft: Automa["shafts"][number],
+  shaftFrame: RigidFrame3D,
+): CrankshaftSegment3D[] {
+  const throws = [...(shaft.crank_throws ?? [])].sort((a, b) => a.axial_span[0] - b.axial_span[0]);
+  if (throws.length === 0) return [];
+
+  const segs: CrankshaftSegment3D[] = [];
+  const rMain = shaft.diameter / 2;
+  let cursor = shaft.span[0];
+  let jIdx = 0;
+
+  const pushJournal = (z0: number, z1: number) => {
+    const len = z1 - z0;
+    if (len < 0.2) return;
+    const mid = (z0 + z1) / 2;
+    segs.push({
+      kind: "journal",
+      key: `j${jIdx++}`,
+      frame: { ...shaftFrame, origin: add(shaftFrame.origin, scale(shaftFrame.w, mid)) },
+      radius: rMain,
+      length: len,
+    });
+  };
+
+  for (const th of throws) {
+    const [z0, z1] = th.axial_span;
+    pushJournal(cursor, z0);
+    const spanLen = z1 - z0;
+    const webT = crankWebThicknessMm(shaft.diameter, spanLen);
+    const pinD = th.pin_diameter ?? shaft.diameter;
+    const rPin = pinD / 2;
+    const webW = Math.max(shaft.diameter, pinD);
+    const webL = th.radius + webW;
+    const rad = th.phase_deg * DEG2RAD;
+    const c = Math.cos(rad);
+    const s = Math.sin(rad);
+    const uDir = add(scale(shaftFrame.u, c), scale(shaftFrame.v, s));
+    const vDir = cross(shaftFrame.w, uDir);
+
+    const pushWeb = (suffix: string, zMid: number) => {
+      const origin = add(
+        add(shaftFrame.origin, scale(shaftFrame.w, zMid)),
+        scale(uDir, th.radius / 2),
+      );
+      segs.push({
+        kind: "web",
+        key: `${th.id}_${suffix}`,
+        frame: { origin, u: uDir, v: vDir, w: shaftFrame.w },
+        size: [webL, webW, webT],
+      });
+    };
+
+    pushWeb("w0", z0 + webT / 2);
+    pushWeb("w1", z1 - webT / 2);
+
+    const pinLen = Math.max(0.5, spanLen - 2 * webT);
+    const pinMid = (z0 + z1) / 2;
+    const pinOrigin = add(
+      add(shaftFrame.origin, scale(shaftFrame.w, pinMid)),
+      scale(uDir, th.radius),
+    );
+    segs.push({
+      kind: "pin",
+      key: `${th.id}_pin`,
+      frame: { origin: pinOrigin, u: uDir, v: vDir, w: shaftFrame.w },
+      radius: rPin,
+      length: pinLen,
+    });
+
+    cursor = z1;
+  }
+
+  pushJournal(cursor, shaft.span[1]);
+  return segs;
+}
+
+// ---------------------------------------------------------------------------
+// Verifica di posizione dei meccanismi figli (`parent_attach`, semantica assoluta D019)
+// ---------------------------------------------------------------------------
+
+/** Distanza massima (mm) ammessa tra il centro del piano di un figlio e l'asse del suo albero. */
+export const PARENT_ATTACH_AXIS_TOLERANCE_MM = 0.5;
+
+/**
+ * Con la semantica assoluta (D019) l'albero `shaft_id` di un meccanismo figlio è un oggetto del
+ * mondo: la manovella del figlio può ricevere il moto solo se il centro del suo piano resta
+ * sull'asse dell'albero e dentro il suo `span` lungo tutto il periodo macchina. Restituisce un
+ * avviso `parent_attach_off_shaft` per ogni figlio che se ne allontana.
+ */
+export function checkParentAttachPlacement(
+  doc: Automa,
+  graph: KinematicGraph,
+  options: Pose3DOptions = {},
+): Diagnostic[] {
+  const out: Diagnostic[] = [];
+  const period = graph.machinePeriodDeg ?? 360;
+  const steps = 72;
+  const fmt = (x: number) => (Math.round(x * 100) / 100).toString().replace(".", ",");
+  doc.mechanisms.forEach((m, i) => {
+    if (!m.enabled || !m.parent_attach) return;
+    const shaft = doc.shafts.find((s) => s.id === m.shaft_id);
+    const axis = shaft ? unit(shaft.axis) : null;
+    if (!shaft || !axis) return;
+    let worst = 0;
+    let worstTheta = 0;
+    let outside: { theta: number; z: number } | null = null;
+    for (let k = 0; k <= steps; k++) {
+      const theta = (k * period) / steps;
+      const plane = mechanismPlaneAt(doc, graph, m, theta, options);
+      if (!plane) continue;
+      const rel = sub(plane.origin, shaft.position);
+      const z = dot(rel, axis);
+      const radial = sub(rel, scale(axis, z));
+      const dist = Math.hypot(radial[0], radial[1], radial[2]);
+      if (dist > worst) {
+        worst = dist;
+        worstTheta = theta;
+      }
+      if (!outside && (z < shaft.span[0] - 1e-6 || z > shaft.span[1] + 1e-6)) {
+        outside = { theta, z };
+      }
+    }
+    if (worst > PARENT_ATTACH_AXIS_TOLERANCE_MM) {
+      out.push({
+        code: "parent_attach_off_shaft",
+        severity: "warning",
+        path: `mechanisms[${i}].parent_attach`,
+        message: `"${m.id}": il centro del piano si allontana fino a ${fmt(worst)} mm dall'asse dell'albero "${shaft.id}" (θ = ${fmt(worstTheta)}°): un albero fisso al telaio aziona un figlio solo se coassiale al suo perno`,
+        theta_deg: worstTheta,
+      });
+    }
+    if (outside) {
+      out.push({
+        code: "parent_attach_off_shaft",
+        severity: "warning",
+        path: `mechanisms[${i}].parent_offset`,
+        message: `"${m.id}": il piano cade a quota ${fmt(outside.z)} mm lungo l'albero "${shaft.id}", fuori dallo span [${shaft.span[0]}, ${shaft.span[1]}]`,
+        theta_deg: outside.theta,
+      });
+    }
+  });
+  return out;
 }

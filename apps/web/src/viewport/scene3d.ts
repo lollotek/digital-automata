@@ -8,6 +8,7 @@ import {
   add,
   bevelPairFramesAt,
   camProfile2D,
+  crankshaftSegments3D,
   cross,
   DEFAULT_LAYER_STEP_MM,
   dot,
@@ -20,9 +21,9 @@ import {
   partWorldFrame,
   planarMemberFramesAt,
   type RigidFrame3D,
-  rackDisplacement,
   rackPinionFramesAt,
   rackProfile2D,
+  rackProfileCenterU,
   radialCamFramesAt,
   resolveAttachFrame,
   scale,
@@ -104,13 +105,25 @@ export function createScene3DCache(report: ProjectReport): Scene3DCache {
       );
       const backlash = derived && derived.kind === "rack_pinion" ? derived.backlash_circular : 0;
       const driverNode = graph.shafts.get(t.driver_shaft_id);
-      const driverRatio = driverNode ? toNumber(driverNode.ratio) : 0;
       const period = graph.machinePeriodDeg ?? 360;
-      const totalDisp = driverNode ? rackDisplacement(t, driverRatio, period) : 0;
+      // Corsa centrata sul periodo macchina, anche per pignoni su alberi oscillanti (D019).
+      const uCenter = driverNode
+        ? rackProfileCenterU(
+            t,
+            driverNode.mode === "continuous"
+              ? { mode: "continuous", ratio: toNumber(driverNode.ratio) }
+              : {
+                  mode: "oscillating",
+                  rangeDeg: driverNode.rangeDeg,
+                  angleAtZeroDeg: driverNode.angleAtZeroDeg,
+                },
+            period,
+          )
+        : 0;
       try {
         cache.rackProfiles.set(t.id, {
           pinion: spurGearProfile(geom.pinion, { backlash: backlash / 2 }),
-          rack: rackProfile2D(geom, { backlash: backlash / 2, uCenter: -totalDisp / 2 }),
+          rack: rackProfile2D(geom, { backlash: backlash / 2, uCenter }),
         });
       } catch {
         // Ignora se non generabile
@@ -251,10 +264,25 @@ export function buildScene3D(
     });
   }
 
-  // 2. Alberi (pose unificate via `shaftFrameAt` — D017)
+  // 2. Alberi diritti o a gomiti (`crank_throws`), pose unificate via `shaftFrameAt` — D017
   doc.shafts.forEach((s, i) => {
     const sf = shaftFrameAt(doc, graph, s.id, thetaDeg);
     if (!sf) return;
+    if (s.crank_throws && s.crank_throws.length > 0) {
+      for (const seg of crankshaftSegments3D(s, sf.baseFrame)) {
+        items.push({
+          key: `shaft:${s.id}:${seg.key}`,
+          path: ["shafts", i],
+          category: "shaft",
+          frame: seg.frame,
+          geometry:
+            seg.kind === "web"
+              ? { type: "box", size: seg.size, anchor: "center" }
+              : { type: "cylinder", radius: seg.radius, height: seg.length },
+        });
+      }
+      return;
+    }
     items.push({
       key: `shaft:${s.id}`,
       path: ["shafts", i],

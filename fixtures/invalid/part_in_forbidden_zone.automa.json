@@ -1,5 +1,5 @@
 {
-  "schema_version": "0.7.0",
+  "schema_version": "0.8.0",
   "meta": {
     "name": "negative_part_in_forbidden_zone",
     "created_at": "2026-12-09",

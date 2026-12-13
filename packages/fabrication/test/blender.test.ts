@@ -125,3 +125,27 @@ describe("M8: buildBlenderManifest", () => {
     expect(seg0?.local_mesh_offset[1]).toBeCloseTo(0, 4);
   });
 });
+
+describe("manifest Blender: alberi oscillanti e meccanismi figli (M10, D019)", () => {
+  it("anima con pose campionate gli organi su alberi oscillanti e dei meccanismi figli", () => {
+    const osc = buildBlenderManifest(loadFixture("oscillating_rack_and_chain.automa.json"));
+    const pinion = osc.objects.find((o) => o.automa_id === "rack_alt_pinion");
+    expect(pinion?.driver).toBeUndefined();
+    expect(pinion?.animation?.kind).toBe("sampled_frames");
+    const oscShaft = osc.objects.find((o) => o.automa_id === "shaft_osc");
+    expect(oscShaft?.driver).toBeUndefined();
+    expect(oscShaft?.animation?.kind).toBe("sampled_frames");
+    // L'albero continuo conserva il driver lineare.
+    expect(osc.objects.find((o) => o.automa_id === "shaft_main")?.driver?.kind).toBe(
+      "shaft_rotation",
+    );
+
+    const koi = buildBlenderManifest(loadFixture("articulated_koi_spine.automa.json"));
+    const childCrank = koi.objects.find((o) => o.automa_id === "spine_seg_1_crank");
+    expect(childCrank?.driver).toBeUndefined();
+    expect(childCrank?.animation?.kind).toBe("sampled_frames");
+    expect(koi.objects.find((o) => o.automa_id === "spine_base_crank")?.driver?.kind).toBe(
+      "shaft_rotation",
+    );
+  });
+});

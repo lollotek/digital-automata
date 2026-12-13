@@ -32,7 +32,7 @@ def test_golden_ir_covers_every_fixture() -> None:
 def test_pydantic_accepts_golden_ir(path: Path) -> None:
     raw = json.loads(path.read_text("utf-8"))
     ir = FabricationIR.model_validate(raw)
-    assert ir.ir_version == 2
+    assert ir.ir_version == 3
     assert len(ir.parts) == len(raw["parts"])
     # Nessun campo perso o aggiunto nel passaggio TS → Pydantic
     dumped = ir.model_dump(mode="json", exclude_unset=True)

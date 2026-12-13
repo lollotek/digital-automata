@@ -90,7 +90,7 @@ function resolveContext(
   const existingShafts: { id: string; ratio: number }[] = [];
   if (graph) {
     for (const [id, s] of graph.shafts) {
-      existingShafts.push({ id, ratio: toNumber(s.ratio) });
+      if (s.mode === "continuous") existingShafts.push({ id, ratio: toNumber(s.ratio) });
     }
   }
 
@@ -98,7 +98,8 @@ function resolveContext(
     ctx.shaftId ?? doc?.timeline.master_shaft_id ?? doc?.shafts[0]?.id ?? "shaft_main";
   const shaftObj = doc?.shafts.find((s) => s.id === shaftId);
   const graphShaft = graph?.shafts.get(shaftId);
-  const shaftRatio = ctx.shaftRatio ?? (graphShaft ? toNumber(graphShaft.ratio) : 1);
+  const shaftRatio =
+    ctx.shaftRatio ?? (graphShaft?.mode === "continuous" ? toNumber(graphShaft.ratio) : 1);
   const shaftDiameter = ctx.shaftDiameter ?? shaftObj?.diameter ?? 8;
   const shaftAxis: Vec3 = shaftObj ? (shaftObj.axis as Vec3) : [1, 0, 0];
   const uAxis = ctx.uAxis ?? orthogonalUAxis(shaftAxis);

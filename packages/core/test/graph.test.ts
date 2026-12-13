@@ -1,10 +1,23 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { buildKinematicGraph, formatRational, shaftAngleDeg, toNumber } from "../src";
+import {
+  buildKinematicGraph,
+  type ContinuousShaftMotion,
+  formatRational,
+  type KinematicGraph,
+  resolveShaftAngleDeg,
+  shaftAngleDeg,
+  toNumber,
+} from "../src";
 import { example, minimal, shaft, spur } from "./helpers";
 
 const codes = (doc: Parameters<typeof buildKinematicGraph>[0]) =>
   buildKinematicGraph(doc).diagnostics.map((d) => `${d.severity}:${d.code}`);
+
+const cont = (g: KinematicGraph, id: string): ContinuousShaftMotion | undefined => {
+  const s = g.shafts.get(id);
+  return s?.mode === "continuous" ? s : undefined;
+};
 
 describe("grafo cinematico: esempio v0.5 (schema_json.md §4.1)", () => {
   const g = buildKinematicGraph(example());
@@ -12,8 +25,8 @@ describe("grafo cinematico: esempio v0.5 (schema_json.md §4.1)", () => {
   it("rapporto 1/2 con verso invertito e periodo macchina di 720°", () => {
     expect(g.diagnostics).toEqual([]);
     expect(g.driveId).toBe("drive_crank");
-    const main = g.shafts.get("shaft_main");
-    const cam = g.shafts.get("shaft_cam");
+    const main = cont(g, "shaft_main");
+    const cam = cont(g, "shaft_cam");
     // Manovella cw attorno a +X: θ avanza in verso cw, quindi k = -1.
     expect(main && formatRational(main.ratio)).toBe("-1");
     expect(main?.direction).toBe("cw");
@@ -35,15 +48,15 @@ describe("grafo cinematico: esempio v0.5 (schema_json.md §4.1)", () => {
     const drive = doc.drives[0];
     if (drive) drive.direction = "ccw";
     const gg = buildKinematicGraph(doc);
-    expect(gg.shafts.get("shaft_main")?.direction).toBe("ccw");
-    expect(gg.shafts.get("shaft_cam")?.direction).toBe("cw");
+    expect(cont(gg, "shaft_main")?.direction).toBe("ccw");
+    expect(cont(gg, "shaft_cam")?.direction).toBe("cw");
   });
 
   it("un asse condotto orientato al contrario cambia il segno ma non il moto fisico", () => {
     const doc = example();
     const cam = doc.shafts[1];
     if (cam) cam.axis = [-1, 0, 0];
-    const k = buildKinematicGraph(doc).shafts.get("shaft_cam")?.ratio;
+    const k = cont(buildKinematicGraph(doc), "shaft_cam")?.ratio;
     expect(k && formatRational(k)).toBe("-1/2"); // cw attorno a -X = ccw attorno a +X
   });
 });
@@ -103,7 +116,7 @@ describe("regole del grafo (schema_json.md §5.2)", () => {
     expect(g.diagnostics.map((d) => `${d.severity}:${d.code}`)).toEqual([
       "warning:transmission_reversed",
     ]);
-    expect(formatRational(g.shafts.get("b")?.ratio ?? { num: 0, den: 1 })).toBe("-3");
+    expect(formatRational(cont(g, "b")?.ratio ?? { num: 0, den: 1 })).toBe("-3");
     expect(g.machinePeriodDeg).toBe(360);
   });
 
@@ -131,10 +144,10 @@ describe("regole del grafo (schema_json.md §5.2)", () => {
     doc.timeline.master_shaft_id = "b";
     const g = buildKinematicGraph(doc);
     expect(g.diagnostics).toEqual([]);
-    expect(formatRational(g.shafts.get("b")?.ratio ?? { num: 0, den: 1 })).toBe("-1");
-    expect(formatRational(g.shafts.get("a")?.ratio ?? { num: 0, den: 1 })).toBe("3");
-    expect(g.shafts.get("a")?.rpm).toBe(10);
-    expect(g.shafts.get("b")?.rpm).toBeCloseTo(10 / 3, 12);
+    expect(formatRational(cont(g, "b")?.ratio ?? { num: 0, den: 1 })).toBe("-1");
+    expect(formatRational(cont(g, "a")?.ratio ?? { num: 0, den: 1 })).toBe("3");
+    expect(cont(g, "a")?.rpm).toBe(10);
+    expect(cont(g, "b")?.rpm).toBeCloseTo(10 / 3, 12);
     expect(g.machinePeriodDeg).toBe(360);
   });
 });
@@ -162,15 +175,13 @@ describe("coppia conica a 90°", () => {
     // Ruota motrice su +X, condotta su +Z: v = ω×r nel contatto impone ω2 = -(z1/z2)·ω1.
     const g = bevel({});
     expect(g.diagnostics).toEqual([]);
-    expect(formatRational(g.shafts.get("b")?.ratio ?? { num: 0, den: 1 })).toBe("-1/2");
+    expect(formatRational(cont(g, "b")?.ratio ?? { num: 0, den: 1 })).toBe("-1/2");
     expect(g.machinePeriodDeg).toBe(720);
   });
 
   it("ruota motrice o condotta sull'altro lato del vertice: verso opposto", () => {
-    expect(toNumber(bevel({}, -10).shafts.get("b")?.ratio ?? { num: 0, den: 1 })).toBe(0.5);
-    expect(toNumber(bevel({ span: [-30, 0] }).shafts.get("b")?.ratio ?? { num: 0, den: 1 })).toBe(
-      0.5,
-    );
+    expect(toNumber(cont(bevel({}, -10), "b")?.ratio ?? { num: 0, den: 1 })).toBe(0.5);
+    expect(toNumber(cont(bevel({ span: [-30, 0] }), "b")?.ratio ?? { num: 0, den: 1 })).toBe(0.5);
   });
 
   it("albero condotto che attraversa il vertice: avviso", () => {
@@ -224,7 +235,7 @@ describe("proprietà: periodo macchina", () => {
         expect(inPhase(period)).toBe(true);
         for (let n = 1; n < period / 360; n++) expect(inPhase(360 * n)).toBe(false);
         // Ogni coppia esterna inverte il verso rispetto all'asse comune.
-        const last = g.shafts.get(`s${stages.length}`);
+        const last = cont(g, `s${stages.length}`);
         const axisSign = stages[stages.length - 1]?.flip ? -1 : 1;
         const physical = Math.sign(toNumber(last?.ratio ?? { num: 0, den: 1 })) * axisSign;
         const expected = (dir === "ccw" ? 1 : -1) * (stages.length % 2 === 0 ? 1 : -1);
@@ -282,5 +293,86 @@ describe("overflow dei rapporti", () => {
     expect(g.diagnostics.map((d) => d.code)).toEqual(["ratio_overflow"]);
     expect(g.machinePeriodDeg).toBeNull();
     expect(g.shafts.size).toBe(0);
+  });
+});
+
+describe("M10 — alberi oscillanti (driven_by) e rilevamento cicli DAG", () => {
+  it("propaga l'oscillazione di un bilanciere 4-bar a un albero oscillante e a una cremagliera alternata", () => {
+    const doc = minimal();
+    doc.mechanisms.push({
+      id: "rocker_drive",
+      kind: "four_bar",
+      enabled: true,
+      placement: "internal",
+      shaft_id: "a",
+      axial_position: 0,
+      u_axis: [0, 1, 0],
+      crank: 10,
+      coupler: 36,
+      rocker: 28,
+      ground_pivot: [36, 0],
+      assembly_branch: "open",
+    });
+    doc.shafts.push(
+      shaft("osc", {
+        position: [0, 36, 0],
+        driven_by: { mechanism_id: "rocker_drive", member: "rocker", angle_offset_deg: 0 },
+      }),
+    );
+    const g = buildKinematicGraph(doc);
+    expect(g.diagnostics).toEqual([]);
+    expect(g.machinePeriodDeg).toBe(360);
+    const osc = g.shafts.get("osc");
+    expect(osc?.mode).toBe("oscillating");
+    if (osc?.mode === "oscillating") {
+      expect(osc.rangeDeg).not.toBeNull();
+      const span = (osc.rangeDeg?.[1] ?? 0) - (osc.rangeDeg?.[0] ?? 0);
+      expect(span).toBeGreaterThan(20);
+      expect(span).toBeLessThan(120);
+    }
+    const a0 = resolveShaftAngleDeg(doc, g, "osc", 0);
+    const a360 = resolveShaftAngleDeg(doc, g, "osc", 360);
+    expect(a0).not.toBeNull();
+    expect(a360).toBeCloseTo(a0 ?? 0, 5);
+  });
+
+  it("rileva un ciclo cinematico driven_by ↔ meccanismo come errore kinematic_cycle", () => {
+    const doc = minimal();
+    doc.shafts.push(
+      shaft("osc_a", {
+        position: [0, 30, 0],
+        driven_by: { mechanism_id: "m_b", member: "crank" },
+      }),
+      shaft("osc_b", {
+        position: [0, 60, 0],
+        driven_by: { mechanism_id: "m_a", member: "crank" },
+      }),
+    );
+    doc.mechanisms.push(
+      {
+        id: "m_a",
+        kind: "crank_direct",
+        enabled: true,
+        placement: "internal",
+        shaft_id: "osc_a",
+        axial_position: 0,
+        u_axis: [0, 1, 0],
+        radius: 10,
+      },
+      {
+        id: "m_b",
+        kind: "crank_direct",
+        enabled: true,
+        placement: "internal",
+        shaft_id: "osc_b",
+        axial_position: 0,
+        u_axis: [0, 1, 0],
+        radius: 10,
+      },
+    );
+    const g = buildKinematicGraph(doc);
+    expect(g.diagnostics.some((d) => d.severity === "error" && d.code === "kinematic_cycle")).toBe(
+      true,
+    );
   });
 });

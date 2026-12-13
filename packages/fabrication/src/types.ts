@@ -9,8 +9,9 @@ export type { Automa, RigidFrame3D, V2 };
 /**
  * Versione del contratto IR (TS ↔ modelli Pydantic del backend).
  * 2: `bevel_params.heel_profile_mm` obbligatorio (contorno dei denti calcolato dal core, D008).
+ * 3: `crank_params` opzionale per alberi a gomiti stampati (`shafts[].crank_throws`, M10).
  */
-export const IR_VERSION = 2;
+export const IR_VERSION = 3;
 
 /** Punto 3D in mm. */
 export type V3 = readonly [number, number, number];
@@ -52,6 +53,22 @@ export interface BevelGearParamsIR {
    * verso il vertice, primitivo al tallone su `z = 0`, vertice in `z = heel_distance_mm`.
    */
   readonly heel_profile_mm: readonly V3[];
+}
+
+export interface CrankshaftThrowIR {
+  readonly id: string;
+  /** Intervallo [z0, z1] relativo a `span[0]` dell'albero (mm). */
+  readonly span_offset_mm: readonly [number, number];
+  readonly radius_mm: number;
+  readonly phase_deg: number;
+  readonly pin_diameter_mm: number;
+  readonly web_thickness_mm: number;
+}
+
+export interface CrankshaftParamsIR {
+  readonly diameter_mm: number;
+  readonly length_mm: number;
+  readonly throws: readonly CrankshaftThrowIR[];
 }
 
 export type OperationIR =
@@ -110,6 +127,8 @@ export interface FabricationPartIR {
   readonly frame?: RigidFrame3D;
   /** Parametri conici completi per il backend STEP M7 (`category: "bevel_gear"`). */
   readonly bevel_params?: BevelGearParamsIR;
+  /** Parametri gomiti per alberi a gomiti stampati (`category: "shaft"`, M10). */
+  readonly crank_params?: CrankshaftParamsIR;
   /** Eventuale nota informativa per la UI (es. solido dentato conico in M7). */
   readonly note?: string;
 }

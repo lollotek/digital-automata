@@ -460,7 +460,7 @@ def build_automa_patch(
         "patch_version": PATCH_VERSION,
         "project_name": str(manifest.get("project_name", automa.get("meta", {}).get("name", ""))),
         "base_schema_version": str(
-            manifest.get("schema_version", automa.get("schema_version", "0.7.0"))
+            manifest.get("schema_version", automa.get("schema_version", "0.8.0"))
         ),
         "base_manifest_version": int(manifest.get("blender_manifest_version", 2)),
         "generated_at": ts,

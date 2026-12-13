@@ -1,7 +1,7 @@
 {
   "patch_version": 1,
   "project_name": "pedestal_head_and_leg",
-  "base_schema_version": "0.7.0",
+  "base_schema_version": "0.8.0",
   "base_manifest_version": 2,
   "generated_at": "2026-12-12T18:00:00Z",
   "source": "blender_bridge",

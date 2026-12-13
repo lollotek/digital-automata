@@ -3,7 +3,7 @@
  * Funziona sia in Node/Vitest sia offline nel browser (PWA).
  */
 import Module, { type Manifold, type ManifoldToplevel, type Mesh } from "manifold-3d";
-import type { FabricationPartIR, V2 } from "./types";
+import type { CrankshaftParamsIR, FabricationPartIR, V2 } from "./types";
 
 let manifoldPromise: Promise<ManifoldToplevel> | null = null;
 
@@ -120,6 +120,62 @@ function addEmbossedLabel(
   return next;
 }
 
+function buildCrankshaftManifold(
+  ManifoldCls: ManifoldToplevel["Manifold"],
+  cp: CrankshaftParamsIR,
+): Manifold {
+  const rMain = cp.diameter_mm / 2;
+  const eps = 0.05;
+  const pieces: Manifold[] = [];
+  let cursor = 0;
+
+  const pushCyl = (x: number, y: number, zMid: number, r: number, len: number) => {
+    const c = ManifoldCls.cylinder(len, r, r, 48, true);
+    pieces.push(c.translate([x, y, zMid]));
+    c.delete();
+  };
+
+  for (const th of [...cp.throws].sort((a, b) => a.span_offset_mm[0] - b.span_offset_mm[0])) {
+    const [z0, z1] = th.span_offset_mm;
+    if (z0 - cursor > 0.1) {
+      const jLen = z0 - cursor + eps;
+      pushCyl(0, 0, cursor + jLen / 2, rMain, jLen);
+    }
+    const webT = th.web_thickness_mm;
+    const pinR = th.pin_diameter_mm / 2;
+    const webW = Math.max(cp.diameter_mm, th.pin_diameter_mm);
+    const webL = th.radius_mm + webW;
+    const rad = (th.phase_deg * Math.PI) / 180;
+    const cx = (th.radius_mm / 2) * Math.cos(rad);
+    const cy = (th.radius_mm / 2) * Math.sin(rad);
+    for (const zMid of [z0 + webT / 2, z1 - webT / 2]) {
+      const b = ManifoldCls.cube([webL, webW, webT + eps], true);
+      const rot = b.rotate([0, 0, th.phase_deg]);
+      b.delete();
+      pieces.push(rot.translate([cx, cy, zMid]));
+      rot.delete();
+    }
+    const pinLen = Math.max(0.5, z1 - z0 - 2 * webT) + 2 * eps;
+    pushCyl(
+      th.radius_mm * Math.cos(rad),
+      th.radius_mm * Math.sin(rad),
+      (z0 + z1) / 2,
+      pinR,
+      pinLen,
+    );
+    cursor = z1;
+  }
+
+  if (cp.length_mm - cursor > 0.1) {
+    const jLen = cp.length_mm - cursor + eps;
+    pushCyl(0, 0, cp.length_mm - jLen / 2, rMain, jLen);
+  }
+
+  const merged = ManifoldCls.union(pieces);
+  for (const p of pieces) p.delete();
+  return merged;
+}
+
 /**
  * Costruisce il solido `Manifold` 3D a partire da una `FabricationPartIR`, applicando
  * estrusione, fori passanti, tasche/canali (`pocket` per camme `positive`), piatto `d_flat`
@@ -130,10 +186,18 @@ export async function buildPartManifold(part: FabricationPartIR): Promise<Manifo
   const wasm = await initManifold();
   const { CrossSection, Manifold: ManifoldCls } = wasm;
 
-  const contours: [number, number][][] = [toVec2Array(part.outer), ...part.holes.map(toVec2Array)];
-  const baseSection = new CrossSection(contours, "EvenOdd");
-  let solid = baseSection.extrude(Math.max(0.2, part.thickness_mm));
-  baseSection.delete();
+  let solid: Manifold;
+  if (part.category === "shaft" && part.crank_params && part.crank_params.throws.length > 0) {
+    solid = buildCrankshaftManifold(ManifoldCls, part.crank_params);
+  } else {
+    const contours: [number, number][][] = [
+      toVec2Array(part.outer),
+      ...part.holes.map(toVec2Array),
+    ];
+    const baseSection = new CrossSection(contours, "EvenOdd");
+    solid = baseSection.extrude(Math.max(0.2, part.thickness_mm));
+    baseSection.delete();
+  }
 
   const shaftMaxR = part.category === "shaft" ? maxRadiusOf(part.outer) : 0;
 
