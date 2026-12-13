@@ -652,7 +652,7 @@ export function mechanismInputAngleDeg(
   const beta = attachRotationDeg(doc, graph, m.parent_attach, thetaDeg, g);
   g.delete(m.id);
   if (beta === null) return null;
-  return shaftSenseInPlane(doc, m) * alpha + phase - beta;
+  return shaftSenseInPlane(doc, m) * alpha + phase - (beta + uAxisAngleInParentDeg(m));
 }
 
 /**

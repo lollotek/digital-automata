@@ -213,7 +213,7 @@ export function analyzeMechanisms(
       derived.status = "not_driven"; // già segnalato dal grafo
       return;
     }
-    if (shaft.mode === "oscillating") {
+    if (shaft.mode === "oscillating" || m.parent_attach) {
       analyzePlanarOnOscillatingShaft(doc, graph, m, planar, path, minMu, derived, out);
       return;
     }
@@ -511,7 +511,7 @@ function analyzePlanarOnOscillatingShaft(
         code: "mechanism_not_closing",
         severity: "error",
         path: diagPath,
-        message: `"${m.id}": l'albero oscillante "${m.shaft_id}" non è risolvibile a θ = ${fmt(theta)}°`,
+        message: `"${m.id}": ingresso non risolvibile a θ = ${fmt(theta)}°`,
         theta_deg: theta,
       });
       return;
@@ -523,7 +523,7 @@ function analyzePlanarOnOscillatingShaft(
         code: planar.kind === "four_bar" ? "four_bar_not_closing" : "mechanism_not_closing",
         severity: "error",
         path: diagPath,
-        message: `"${m.id}": il meccanismo non si chiude lungo l'arco dell'albero oscillante a θ = ${fmt(theta)}°`,
+        message: `"${m.id}": il meccanismo non si chiude a θ = ${fmt(theta)}°`,
         theta_deg: theta,
       });
       return;

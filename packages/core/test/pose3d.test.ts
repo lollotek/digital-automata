@@ -12,11 +12,13 @@ import {
   DEFAULT_LAYER_STEP_MM,
   dot,
   frameToWorld,
+  mechanismInputAngleDeg,
   norm,
   partWorldFrame,
   type RigidFrame3D,
   resolveAttachFrame,
   resolveShaftAngleDeg,
+  solvePlanar,
 } from "../src";
 
 const FIXTURES_DIR = resolve(import.meta.dirname, "../../../fixtures");
@@ -291,5 +293,60 @@ describe("parent_attach a semantica assoluta (D019)", () => {
       "parent_attach_axis_mismatch",
       "mechanisms[1].shaft_id",
     ]);
+  });
+
+  it("compensa u_axis del figlio in mechanismInputAngleDeg e calcola θ reale in analyzeMechanisms", () => {
+    const doc = loadFixture("articulated_koi_spine.automa.json");
+    const child = doc.mechanisms.find((m) => m.id === "spine_seg_1");
+    if (child?.kind !== "four_bar") throw new Error("fixture senza spine_seg_1");
+
+    const baseGraph = buildKinematicGraph(doc);
+    const crank0Base = resolveAttachFrame(
+      doc,
+      baseGraph,
+      { mechanism_id: "spine_seg_1", member: "crank" },
+      0,
+    );
+
+    // Ruotare `u_axis` del figlio di +90° nel piano padre non deve spostare la fase assoluta della manovella a θ = 0.
+    child.u_axis = [0, 1, 0];
+    const rotGraph = buildKinematicGraph(doc);
+    const crank0Rot = resolveAttachFrame(
+      doc,
+      rotGraph,
+      { mechanism_id: "spine_seg_1", member: "crank" },
+      0,
+    );
+    expect(crank0Base).not.toBeNull();
+    expect(crank0Rot).not.toBeNull();
+    if (crank0Base && crank0Rot) {
+      expect(wrap(signedAngle(crank0Base.u, crank0Rot.u, crank0Rot.w))).toBeCloseTo(0, 6);
+    }
+
+    // L'angolo θ riportato per l'estremo di μ del figlio corrisponde al reale φ(θ) = s·α(θ) − β(θ).
+    const report = analyzeProject(doc);
+    const derivedChild = report.derived?.mechanisms.find((m) => m.id === "spine_seg_1");
+    const minMuTheta = derivedChild?.four_bar?.transmission_angle_theta_deg?.[0];
+    const minMu = derivedChild?.four_bar?.transmission_angle_deg?.[0];
+    expect(minMuTheta).toBeTypeOf("number");
+    expect(minMu).toBeTypeOf("number");
+    if (minMuTheta !== undefined && minMu !== undefined && report.graph) {
+      const phi = mechanismInputAngleDeg(doc, report.graph, child, minMuTheta);
+      expect(phi).not.toBeNull();
+      if (phi !== null) {
+        const pose = solvePlanar(child, phi);
+        expect(pose.closed).toBe(true);
+        const a = pose.points.A;
+        const g = pose.points.G;
+        if (a && g) {
+          const d = Math.hypot(a[0] - g[0], a[1] - g[1]);
+          const cosMu =
+            (child.coupler * child.coupler + child.rocker * child.rocker - d * d) /
+            (2 * child.coupler * child.rocker);
+          const actualMu = (Math.acos(Math.max(-1, Math.min(1, cosMu))) * 180) / Math.PI;
+          expect(actualMu).toBeCloseTo(minMu, 2);
+        }
+      }
+    }
   });
 });
